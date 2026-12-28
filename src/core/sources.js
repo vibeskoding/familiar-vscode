@@ -11,8 +11,10 @@ const { CopyFinder, firstMessageOf } = require('./forks');
 const { SingleFlight } = require('./util');
 const { countPending } = require('./work-scan');
 const { SessionFiles } = require('./terminal-waiting');
-const { transcriptOf, findTranscript, locateTranscript, isMissing } = require('./transcript-file');
+const { transcriptOf, findTranscript, isMissing } = require('./transcript-file');
 
+/** How long a session without a transcript is taken for empty while its row does not change, before every project folder is looked in again. */
+const MISS_MAX_AGE_MS = 60000;
 
 /** `rows` itself when `out` holds the same rows: a reused listing stays the same array. */
 const unlessSame = (rows, out) => (out.some((s, i) => s !== rows[i]) ? out : rows);
@@ -65,6 +67,8 @@ class AgentsSource {
     this.pending = new Map();
     this.forks = new Map();
     this.copies = new CopyFinder();
+    /** Session id -> the row (what of it changes with a first message) and the time at which no project folder held its transcript. */
+    this.misses = new Map();
     this.flight = new SingleFlight();
     this.sessionFiles = new SessionFiles(configDir, { sleep });
   }
@@ -199,8 +203,8 @@ class AgentsSource {
    */
   async withPendingTasks(s) {
     if (!model.isIdleWorking(s)) return s;
-    const file = await locateTranscript(s.sessionId, { configDir: this.configDir, hint: s.cwd });
-    const count = file ? await countPending(file, s.startedAt).catch(() => undefined) : undefined;
+    const at = await this.transcriptAt(s).catch(() => undefined);
+    const count = at ? await countPending(at.file, s.startedAt).catch(() => undefined) : undefined;
     if (count > 0) this.pending.set(s.id, count);
     else this.pending.delete(s.id);
     return this.withKnownPending(s);
@@ -214,24 +218,41 @@ class AgentsSource {
 
   /**
    * Add `lastActivity` (the transcript's last write), and `file` when the transcript is not under the row's own folder; `empty` only when no project
-   * folder holds one (no message sent). Any other failure (no permission, a busy file) leaves the row as it is: an open chat must not vanish over a
-   * read error. One stat; `findTranscript` only for a row without a transcript where the listing says.
+   * folder holds one (no message sent). Any other failure (no permission, a busy file) leaves the row as it is: an open chat must not vanish over a read error.
    */
   async withLastActivity(s) {
     const own = transcriptOf(s.sessionId, s.cwd, this.configDir);
     if (!own) return s;
-    const lastActivityOf = async (file) => (await fs.promises.stat(file)).mtimeMs;
     try {
-      return { ...s, lastActivity: await lastActivityOf(own) };
-    } catch (e) {
-      if (!isMissing(e)) return s;
-    }
-    try {
-      const file = await findTranscript(s.sessionId, { configDir: this.configDir });
-      return file ? { ...s, file, lastActivity: await lastActivityOf(file) } : { ...s, empty: true };
+      const at = await this.transcriptAt(s);
+      return at ? { ...s, ...(at.file === own ? {} : { file: at.file }), lastActivity: at.mtimeMs } : { ...s, empty: true };
     } catch {
       return s;
     }
+  }
+
+  /**
+   * `{ file, mtimeMs }` of the transcript of row `s`, undefined when no project folder holds one; rejects when that cannot be told. One stat where the
+   * listing says, else `findTranscript`. A miss is kept while the row stays the same (a first message changes its status), for at most MISS_MAX_AGE_MS:
+   * the poll does not look in every project folder each time for a chat without a message.
+   */
+  async transcriptAt(s) {
+    const own = transcriptOf(s.sessionId, s.cwd, this.configDir);
+    if (!own) return undefined;
+    const at = async (file) => ({ file, mtimeMs: (await fs.promises.stat(file)).mtimeMs });
+    try {
+      return await at(own);
+    } catch (e) {
+      if (!isMissing(e)) throw e;
+    }
+    const key = JSON.stringify([s.cwd, s.pid, s.state, s.status]);
+    const miss = this.misses.get(s.sessionId);
+    const now = this.clock();
+    if (miss && miss.key === key && now >= miss.at && now - miss.at < MISS_MAX_AGE_MS) return undefined;
+    const file = await findTranscript(s.sessionId, { configDir: this.configDir });
+    if (file) this.misses.delete(s.sessionId);
+    else this.misses.set(s.sessionId, { key, at: now });
+    return file && at(file);
   }
 
   /**
@@ -263,10 +284,10 @@ class AgentsSource {
     return { marks: copiedFrom ? { copiedFrom } : {}, settled: true };
   }
 
-  /** Drop the fork marks of sessions that are no longer listed. */
+  /** Drop the fork marks and misses of sessions that are no longer listed. */
   forgetForksNotIn(rows) {
     const listed = new Set(rows.map((r) => r.sessionId));
-    for (const id of this.forks.keys()) if (!listed.has(id)) this.forks.delete(id);
+    for (const known of [this.forks, this.misses]) for (const id of known.keys()) if (!listed.has(id)) known.delete(id);
   }
 
   /** Add `summary` and `updatedAt` from the job's state file, re-parsed only when it changed. */

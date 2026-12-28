@@ -88,6 +88,41 @@ test('a transcript found elsewhere is not searched for again, until it moves', a
   assert.deepEqual([await find(), scans], [own, 2], 'the listed folder comes first');
 });
 
+test('a poll looks in all project folders for a missing transcript once, then again when the row changes or after a minute', async () => {
+  const cfg = h.tempDir();
+  transcript(cfg, MAIN, 9);
+  const rows = [job(1), job(2, { pid: h.fakePid(1), state: 'working', status: 'idle' })];
+  let now = 1000000;
+  const src = new sources.AgentsSource(() => 'claude', { table: NOTHING, configDir: cfg, clock: () => now, runner: async () => JSON.stringify(rows) });
+  const { readdir } = fs.promises;
+  let scans = 0;
+  const poll = async () => {
+    scans = 0;
+    const out = await src.list();
+    return [scans, ...out.map((r) => Boolean(r.empty))];
+  };
+  try {
+    fs.promises.readdir = (dir, ...rest) => { if (String(dir) === path.join(cfg, 'projects')) scans += 1; return readdir(dir, ...rest); };
+    assert.deepEqual(await poll(), [2, true, true]);
+    now += 5000;
+    assert.deepEqual(await poll(), [0, true, true]);
+    transcript(cfg, TREE, 2);
+    rows[1].status = 'busy';
+    assert.deepEqual(await poll(), [1, true, false], 'its first message');
+    transcript(cfg, MAIN, 1);
+    assert.deepEqual(await poll(), [0, false, false], 'where the listing says: at once');
+    fs.rmSync(fileIn(cfg, MAIN, 1));
+    now += 60000;
+    transcript(cfg, TREE, 1);
+    assert.deepEqual(await poll(), [1, false, false], 'after a minute');
+    rows.length = 0;
+    await poll();
+    assert.equal(src.misses.size, 0);
+  } finally {
+    fs.promises.readdir = readdir;
+  }
+});
+
 test('conversationOf names the folder the conversation can be resumed in', async () => {
   const cfg = h.tempDir();
   transcript(cfg, MAIN, 1);

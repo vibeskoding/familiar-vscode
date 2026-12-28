@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Fixed
 
 - Chat panel: a failed Edit, Write or Read shows the reason and no longer looks like a change that was made; its group shows how many calls failed, and a call you declined says so.
+- Chat panel: the end of the chat stays in view when the panel gets shorter, for example when the terminal opens.
 - Chat panel: a row that opens and closes (thought, tool call, group of calls, finished agent, command output, compaction and the like) reacts to the pointer only from its text to its chevron; the empty rest of the line does nothing.
 
 ## [2.3.0] - 2026-12-29

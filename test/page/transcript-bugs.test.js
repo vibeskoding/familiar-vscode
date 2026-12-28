@@ -79,3 +79,24 @@ test('failed file calls: the closed group says so in red, each row opens on its 
     assert.equal(await page.evaluate("document.querySelectorAll('.block.diff, .row .figs > *').length"), 0);
   });
 });
+
+test('a panel that gets shorter keeps the end of the chat in view; a reader who scrolled up stays where they are', { skip }, async () => {
+  await on(reply(Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}.`).join('\n\n')), { name: 'shorter-panel' }, async (page) => {
+    const resize = async (height) => {
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 600, height, deviceScaleFactor: 1, mobile: false });
+      await page.frames();
+      await page.frames();
+    };
+    const view = () => page.evaluate("(() => { const s = document.getElementById('tx-scroller'); return { below: Math.round(s.scrollHeight - s.scrollTop - s.clientHeight), top: Math.round(s.scrollTop), jump: !document.getElementById('tx-latest').hidden }; })()");
+    assert.equal((await view()).below, 0, 'the chat opens at its end');
+    for (const height of [500, 320, 700]) {
+      await resize(height);
+      const at = await view();
+      assert.deepEqual([at.below, at.jump], [0, false], `at the end at ${height} px`);
+    }
+    await page.evaluate("(document.getElementById('tx-scroller').scrollTop = 200, true)");
+    await page.frames();
+    await resize(500);
+    assert.deepEqual([(await view()).top, (await view()).jump], [200, true], 'the reading position is kept');
+  });
+});

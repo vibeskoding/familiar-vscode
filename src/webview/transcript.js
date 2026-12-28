@@ -421,12 +421,17 @@ const WINDOW_ITEMS = 60;
     const box = el.latest.parentElement;
     box.style.setProperty('--familiar-tx-column-centre', `${column.left - box.getBoundingClientRect().left + column.width / 2}px`);
   };
-  new ResizeObserver(placeLatest).observe(el.scroller);
-  placeLatest();
-  // The header or the dock changed height (panel.js sets the paddings in the same frame): a view at the end stays at the end, so the last line never slips under the composer.
-  window.addEventListener('familiar:layout', () => {
+  // The panel, the header or the dock changed height (panel.js sets the paddings in the same frame): a view at the end stays at the end, so the last
+  // line never slips under the composer. A reader who scrolled up is not moved.
+  const keepEnd = () => {
     if (list && list.stick) list.scrollToEnd();
-  });
+  };
+  new ResizeObserver(() => {
+    placeLatest();
+    keepEnd();
+  }).observe(el.scroller);
+  placeLatest();
+  window.addEventListener('familiar:layout', keepEnd);
 
   const tail = h('div', { class: 'tx-tail' });
   el.scroller.append(tail);

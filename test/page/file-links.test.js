@@ -46,7 +46,7 @@ async function open(transcript, { width = 600, height = 700, states } = {}) {
 
 const q = (page, expression) => page.evaluate(expression);
 const sent = (stand, type) => stand.received.filter((m) => m.type === type);
-const links = (page) => q(page, "[...document.querySelectorAll('.fpath')].map((e) => ({ tag: e.tagName, cls: e.className, text: e.textContent, path: e.dataset.path, orig: e.dataset.orig, line: e.dataset.line, col: e.dataset.col, title: e.title, kids: e.children.length }))");
+const links = (page) => q(page, "[...document.querySelectorAll('.fpath')].map((e) => ({ tag: e.tagName, cls: e.className, text: e.textContent, path: e.dataset.path, orig: e.dataset.orig, line: e.dataset.line, col: e.dataset.col, title: e.title, kids: e.querySelectorAll(':not(wbr)').length }))");
 
 function story() {
   const t = new Transcript();
@@ -87,7 +87,7 @@ test('paths in prose, chips, lists, tables, headings and bubbles are links; nega
     }
     assert.equal(await q(page, "document.querySelectorAll('a .fpath, .fpath .fpath').length"), 0);
     assert.deepEqual(await q(page, "[...document.querySelectorAll('pre .fpath')].map((e) => e.textContent)"), ['src/in/fence.js']);
-    assert.ok(all.every((l) => l.kids === 0), 'one element per path, with no child elements');
+    assert.ok(all.every((l) => l.kids === 0), 'one element per path, with no child elements but the line breaks a table cell allows after a slash');
     const chip = all.find((l) => l.orig === 'docs/chat-panel/design/decision-digest.md');
     assert.deepEqual([chip.tag, chip.cls], ['CODE', 'inline fpath']);
   } finally {

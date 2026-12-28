@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - After Stop before the first word of a reply, the next message goes out alone. The CLI puts the stopped message back into its input box, and only its last line was cleared, or nothing when you typed on within 2 seconds.
 - Compact that could not be sent no longer leaves the chat "compacting" with every new message held.
 - A session that stops or ends while it compacts no longer holds your messages for good: the chat says that the compaction did not finish, and the next message goes out.
+- One failed read of the terminal size no longer closes the hidden connection to a session, which could happen in the middle of a send, and no longer restarts the reader of the reply being written.
 
 ## [2.3.0] - 2026-12-29
 

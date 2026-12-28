@@ -32,6 +32,7 @@ const { RecordTail } = require('../core/record-tail');
 const { locateTranscript } = require('../core/panel-follow');
 const { readLines } = require('../core/util');
 const { isTrusted, requireTrust } = require('./cli');
+const { sizeWatch } = require('./panel-stream');
 
 const TERMINAL_NAME = 'Familiar input';
 const TAIL_BYTES = 262144;
@@ -92,7 +93,8 @@ function wrap(terminal, closed, signal) {
 /**
  * Closes `channelTerminal` once `sizeNow()` no longer answers `size`: another client resized the session or attached at its own size, and
  * an attach left at the old size would be the one the CLI falls back to when a further client detaches. Its end also ends the job's other
- * Familiar attaches, and theirs ends it (core/attach-group.js). One timer at a time.
+ * Familiar attaches, and theirs ends it (core/attach-group.js). A size that cannot be read is looked at again (`sizeWatch`), and never ends an
+ * attach that is being written to. One timer at a time.
  */
 function closedOnResize(channelTerminal, jobId, size, sizeNow, everyMs) {
   let timer;
@@ -108,10 +110,11 @@ function closedOnResize(channelTerminal, jobId, size, sizeNow, everyMs) {
   let shown = false;
   let busy = false;
   leave = attachGroup.join(jobId, end, () => shown || busy);
+  const fits = sizeWatch(size, () => busy);
   const check = async () => {
     const now = await sizeNow().catch(() => undefined);
     if (ended) return;
-    if (now && now.cols === size.cols && now.rows === size.rows && !channelTerminal.isClosed()) (timer = setTimeout(check, everyMs)).unref();
+    if (fits(now) && !channelTerminal.isClosed()) (timer = setTimeout(check, everyMs)).unref();
     else end();
   };
   (timer = setTimeout(check, everyMs)).unref();

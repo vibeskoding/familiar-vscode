@@ -188,6 +188,20 @@ test('a resized terminal replaces the reader; a reader that ends by itself is st
   s.stream.dispose();
 });
 
+test('a size that cannot be read for a moment does not replace the reader; one that stays unknown does', async () => {
+  const good = { cols: 100, rows: 30 };
+  let reads = 0;
+  const answers = [good, undefined, undefined, good, undefined, undefined, good];
+  const s = setup({ sizeOf: async () => { reads += 1; const next = answers.length ? answers.shift() : good; if (next instanceof Error) throw next; return next; } });
+  const e = s.entry();
+  s.stream.sync(e);
+  while (reads < 9) await wait(5);
+  assert.deepEqual([s.readers.length, s.running().length], [1, 1]);
+  answers.push(undefined, new Error('the size cannot be read'), undefined);
+  while (s.readers.length < 2) await wait(5);
+  assert.equal(s.running().length, 1, 'read again from the start');
+});
+
 test('a reader has a hard lifetime', async () => {
   const s = setup({ lifeMs: 10 });
   const e = s.entry();

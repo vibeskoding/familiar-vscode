@@ -259,13 +259,16 @@ async function run(file, args, { cwd, timeoutMs = EXEC_TIMEOUT_MS, maxBuffer = M
   });
 }
 
-/** Seconds a process group gets to end after SIGTERM before SIGKILL. */
+/** Time a process group gets to end after SIGTERM before SIGKILL. */
 const GROUP_GRACE_MS = 2000;
+/** How long the output of a program that has ended may stay silent before it counts as complete: a child of it can hold the pipe open for hours. */
+const DRAIN_MS = 300;
 
 /**
  * `run` for a program that starts children of its own (the CLI starts the user's hook and MCP servers): the program leads its own process
  * group; on timeout the whole group gets SIGTERM and, after GROUP_GRACE_MS, SIGKILL, and when the program ends the group is ended too, so
- * nothing it started outlives the call. POSIX only: `run` keeps the single-process kill on Windows.
+ * nothing it started outlives the call. The call ends when the program has ended and its output is read, not when every child has closed the
+ * output. POSIX only: `run` keeps the single-process kill on Windows.
  */
 function runInGroup(plan, options, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -276,6 +279,9 @@ function runInGroup(plan, options, timeoutMs) {
     let stderr = '';
     let failure;
     let hardKill;
+    let settled = false;
+    /** What the program ended with, once it has. */
+    let ended;
     const killGroup = (signalName) => {
       try {
         process.kill(-child.pid, signalName);
@@ -284,6 +290,10 @@ function runInGroup(plan, options, timeoutMs) {
       }
     };
     const timer = setTimeout(() => {
+      if (ended) {
+        cutOff();
+        return;
+      }
       failure = { code: 'ETIMEDOUT', message: `timed out after ${timeoutMs} ms` };
       killGroup('SIGTERM');
       hardKill = setTimeout(() => killGroup('SIGKILL'), GROUP_GRACE_MS);
@@ -299,6 +309,8 @@ function runInGroup(plan, options, timeoutMs) {
       if (stderr.length < MAX_ERROR_CHARS) stderr += data.toString('utf8');
     });
     const finish = (code, err) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       clearTimeout(hardKill);
       killGroup('SIGTERM');
@@ -307,7 +319,29 @@ function runInGroup(plan, options, timeoutMs) {
       if (code !== 0) return reject(runError(Object.assign(new Error('exit'), { code }), stderr, timeoutMs, plan.file, Buffer.concat(chunks).toString('utf8')));
       return resolve(Buffer.concat(chunks).toString('utf8'));
     };
+    /** End the call of a program that has ended although something it started still holds its output open: that is ended too. */
+    const cutOff = () => {
+      finish(ended.code);
+      child.stdout.destroy();
+      child.stderr.destroy();
+      setTimeout(() => killGroup('SIGKILL'), GROUP_GRACE_MS).unref();
+    };
+    /** `cutOff` once the output brought nothing new for DRAIN_MS. */
+    const drain = () => {
+      const read = bytes + stderr.length;
+      setTimeout(() => setImmediate(() => {
+        // The immediate runs after the event loop looked at the pipes: output that waited behind a busy moment is counted.
+        if (settled) return;
+        if (bytes + stderr.length === read) cutOff();
+        else drain();
+      }), DRAIN_MS);
+    };
     child.on('error', (err) => finish(undefined, err));
+    child.on('exit', (code) => {
+      ended = { code };
+      // After a timeout or too much output the group is being killed: its own steps end the call.
+      if (!failure) drain();
+    });
     child.on('close', (code) => finish(code));
   });
 }

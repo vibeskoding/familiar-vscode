@@ -1,7 +1,7 @@
 'use strict';
 // Transcript search: the query box, the debounce, the index prebuild and the results view.
 const vscode = require('vscode');
-const { model, search, sources } = require('../core');
+const { model, search, sources, text } = require('../core');
 
 const SEARCH_DEBOUNCE_MS = 250;
 const INDEX_DELAY_MS = 20000;
@@ -33,7 +33,7 @@ class Searching {
       const known = byId.get(s.sessionId) || {};
       byId.set(s.sessionId, { ...known, ...s, title: known.title });
     }
-    return [...byId.values()].filter((s) => s.cwd).map((s) => ({ session: s, file: sources.transcriptOf(s.sessionId, s.cwd) }));
+    return [...byId.values()].filter((s) => s.cwd).map((s) => ({ session: s, file: s.file || sources.transcriptOf(s.sessionId, s.cwd) }));
   }
 
   /** Cancel the search that is running now (a newer keystroke makes its answer stale). */
@@ -87,7 +87,9 @@ class Searching {
     const matched = await search.searchEntriesChunked(entries, query, { isCancelled: cancelled });
     if (!matched || cancelled()) return;
     provider.results = matched.map((r) => ({ session: byKey.get(r.key), hits: r.hits, count: r.count }));
-    view.description = `"${query.trim()}" · ${provider.results.length} session(s)`;
+    // An empty tree says nothing, and the other sections are hidden while a search is on.
+    view.message = provider.results.length ? undefined : `No session matches "${text.cleanDisplay(query)}".`;
+    view.description = `"${query.trim()}" · ${text.plural(provider.results.length, 'session')}`;
     provider.changed();
   }
 

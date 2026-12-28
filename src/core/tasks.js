@@ -3,7 +3,7 @@
 // commands. Stopping the session's process kills them, and they are not restored, so a hand-off must know about them.
 // Read from the transcript and the sub-agents' files (`work-scan.js`); the shapes it relies on are described at `pendingBackgroundWork`.
 const model = require('./model');
-const sources = require('./sources');
+const { locateTranscript } = require('./transcript-file');
 const { countPending } = require('./work-scan');
 
 const MIN_REREAD_MS = 15000;
@@ -52,10 +52,10 @@ async function pendingBackgroundWork(transcriptPath, { since } = {}) {
 
 /**
  * `pendingBackgroundWork` for session `s` (`sessionId`, `cwd`, and `startedAt`, when its row has one, as the start of its
- * current process); undefined when its transcript location cannot be built.
+ * current process); undefined when no transcript of it is found.
  */
 async function pendingFor(s, { configDir } = {}) {
-  const file = s && sources.transcriptOf(s.sessionId, s.cwd, configDir);
+  const file = s && await locateTranscript(s.sessionId, { configDir, hint: s.cwd });
   return file ? pendingBackgroundWork(file, { since: s.startedAt }) : undefined;
 }
 

@@ -19,7 +19,7 @@ const MAX_TITLES_SHOWN = 8;
 const RECENT_LIST_MS = 1000;
 
 /** The detail line of every delete question: the files are moved, not erased, and where to get them back. */
-const trashLine = (files, root) => `${files} file(s) move to Familiar's trash (${root}); ${RESTORE_COMMAND_TITLE} brings them back:`;
+const trashLine = (files, root) => `${text.plural(files, 'file')} ${files === 1 ? 'moves' : 'move'} to Familiar's trash (${root}); ${RESTORE_COMMAND_TITLE} brings ${files === 1 ? 'it' : 'them'} back:`;
 
 /** True while the row's process runs anywhere: a background pid, a terminal, or a chat panel here or in another window. */
 const isRunningRow = (r) => Boolean(r.inPanel || r.inOtherWindow || model.hasPid(r) || model.isLiveJob(r));
@@ -333,7 +333,7 @@ class Deletion {
     }
     const busy = await this.busyOf(planned);
     const stops = planned.filter((i) => i.running.length).length;
-    const question = `Delete ${planned.length} session(s) of "${name}"?`;
+    const question = `Delete ${text.plural(planned.length, 'session')} of "${name}"?`;
     if (!await this.deps.confirm(question, this.manyDetail(planned, busy, stops, folder), stops ? STOP_AND_DELETE : DELETE)) return;
     if (this.deps.claim) for (const i of planned) await this.deps.claim(i.s);
     let results;
@@ -427,7 +427,7 @@ class Deletion {
   async stopAll(toStop, failures, releases) {
     if (!toStop.length) return undefined;
     let done = 0;
-    await this.withProgress(`Stopping ${toStop.length} session(s)…`, (report) => util.mapLimit(toStop, CONCURRENCY, async (i) => {
+    await this.withProgress(`Stopping ${text.plural(toStop.length, 'session')}…`, (report) => util.mapLimit(toStop, CONCURRENCY, async (i) => {
       const { release, why } = await this.holdSession(i.s, i.title);
       if (release) releases.set(i, release);
       try {

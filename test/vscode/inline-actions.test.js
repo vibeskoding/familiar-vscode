@@ -75,7 +75,7 @@ test('Stop All on a custom group asks once and stops that group\'s running jobs 
     const billing = await nodeLabelled(t, 'background', 'billing');
     await t.command('familiar.group.stop', billing);
     assert.equal(warnings(t).length, 1);
-    assert.ok(warnings(t)[0].message.startsWith('Stop 2 session(s) of "billing"?'));
+    assert.ok(warnings(t)[0].message.startsWith('Stop 2 sessions of "billing"?'));
     assert.deepEqual(t.stub.jobCalls().map((c) => c.join(' ')).sort(), ['stop ab12cd01', 'stop ab12cd02'], 'Ungrouped\'s job 3 is not touched');
     assert.equal(infos(t).at(-1).message, 'Stopped 2 of 2 sessions of "billing".');
   } finally {
@@ -89,7 +89,7 @@ test('Kill All on a custom group asks once and kills that group\'s running jobs 
   try {
     const ungrouped = await nodeLabelled(t, 'background', 'Ungrouped');
     await t.command('familiar.group.kill', ungrouped);
-    assert.ok(warnings(t)[0].message.startsWith('Kill 1 session(s) of "Ungrouped"?'));
+    assert.ok(warnings(t)[0].message.startsWith('Kill 1 session of "Ungrouped"?'));
     assert.deepEqual(kill.pids, [DEAD_PID], 'job 3 only: job 4 has no process');
     assert.match(infos(t).at(-1).message, /^Killed 1 of 2 sessions of "Ungrouped"; skipped 1 \(not running\)/);
   } finally {
@@ -104,7 +104,7 @@ test('Delete All on a custom group stops its running jobs first and deletes ever
     const ungrouped = await nodeLabelled(t, 'background', 'Ungrouped');
     await t.command('familiar.group.delete', ungrouped);
     const [ask] = warnings(t);
-    assert.ok(ask.message.startsWith('Delete 2 session(s) of "Ungrouped"?'));
+    assert.ok(ask.message.startsWith('Delete 2 sessions of "Ungrouped"?'));
     assert.match(ask.detail, /1 of them run in Background and are stopped first/);
     assert.match(ask.detail, /Only the conversations are deleted: no folder or project file is touched\./, 'a group has no folder to name');
     assert.deepEqual(t.stub.jobCalls().filter((c) => c[0] === 'stop'), [['stop', 'ab12cd03']]);
@@ -319,7 +319,7 @@ test('Delete All skips and counts sessions open in a chat panel, a terminal or a
     const both = listed(t, 6, a);
     t.rows.push({ kind: 'interactive', sessionId: sid(6), cwd: a, name: 'Chat 6', pid: DEAD_PID, inPanel: true });
     await t.command('familiar.group.delete', { folder: { section: 'projects', label: 'proj-a', path: a, sessions: [saved, running, inPanel, terminal, otherWindow, both] } });
-    assert.ok(warnings(t)[0].message.startsWith('Delete 2 session(s) of "proj-a"?'), warnings(t)[0].message);
+    assert.ok(warnings(t)[0].message.startsWith('Delete 2 sessions of "proj-a"?'), warnings(t)[0].message);
     assert.deepEqual(t.stub.jobCalls().filter((c) => c[0] === 'stop'), [['stop', 'ab12cd02']]);
     for (const n of [1, 2]) assert.equal(fs.existsSync(t.transcriptIn(a, sid(n))), false, `session ${n} deleted`);
     for (const n of [3, 4, 5, 6]) assert.equal(fs.existsSync(t.transcriptIn(a, sid(n))), true, `session ${n} kept`);

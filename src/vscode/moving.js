@@ -45,7 +45,7 @@ function leftJobNote(row) {
   return `its new job is ${waiting ? 'waiting for you' : 'still working'} and Familiar left it as it is: attach to it (Open in Terminal) to ${waiting ? 'see what it needs' : 'follow it'}.`;
 }
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const { plural } = text;
 
 /**
  * Why some background jobs of moved sessions are still listed: `claude rm` would have deleted their own worktree. `kept`:

@@ -37,7 +37,8 @@ test('a failing subscriber does not keep the others from hearing; a disposed one
 
 test('the queued line: absent for none, names the count otherwise', () => {
   assert.equal(queuedLine(0), undefined);
-  assert.equal(queuedLine(2), '2 queued message(s) of its chat tab are discarded.');
+  assert.equal(queuedLine(1), '1 queued message of its chat tab is discarded.');
+  assert.equal(queuedLine(2), '2 queued messages of its chat tab are discarded.');
 });
 
 // ---------- the panel's answers ----------
@@ -151,6 +152,48 @@ test('a restored tab whose session is gone closes; one whose session is there st
   }
 });
 
+test('after a reload a tab whose job another window removed closes but keeps its queued messages and plan comments; a deleted one loses them', async () => {
+  for (const [name, onDisk, kept] of [['handed off or dismissed', true, true], ['deleted', false, false]]) {
+    const w = watching([]);
+    const t = setup({ rows: { sessions: [] } });
+    try {
+      if (onDisk) fs.writeFileSync(path.join(w.configDir, 'projects', 'p', `${panelSid(1)}.jsonl`), '{}\n');
+      t.panels.goneReason = (state) => w.watch.goneReason(state);
+      const dropped = [];
+      t.panels.planReview.store.drop = (id) => dropped.push(id);
+      await t.context.globalState.update(QUEUE_KEY, { [panelSid(1)]: [held('later')] });
+      await t.panels.open({ sessionId: panelSid(1), name: 'Session 1', cwd: DOCS });
+      const state = { ...t.panels.entries.get(panelSid(1)).state, jobId: 'abcd0001' };
+      t.all.at(-1).dispose();
+      const restored = t.fake.vscode.window.createWebviewPanel('familiar.panel', state.title, {}, {});
+      await t.fake.state.serializers.get('familiar.panel').deserializeWebviewPanel(restored, state);
+      await waitFor(() => restored.disposed, `${name}: the tab to close`);
+      await flush();
+      assert.deepEqual(dropped, kept ? [] : [panelSid(1)], name);
+      const queued = () => Boolean(t.context.globalState.get(QUEUE_KEY)[panelSid(1)]);
+      if (kept) assert.ok(queued(), name);
+      else await waitFor(() => !queued(), `${name}: the queue to be discarded`);
+    } finally {
+      t.cleanup();
+      w.cleanup();
+    }
+  }
+});
+
+test('a config folder that cannot be read is no delete', async () => {
+  const w = watching([]);
+  const { readdir } = fs.promises;
+  try {
+    fs.promises.readdir = async () => { throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); };
+    assert.equal(await w.watch.goneReason({ sessionId: panelSid(1) }), undefined);
+    await w.watch.transcriptGone(path.join(w.configDir, 'projects', 'p', `${panelSid(1)}.jsonl`));
+    assert.deepEqual(w.gone(), []);
+  } finally {
+    fs.promises.readdir = readdir;
+    w.cleanup();
+  }
+});
+
 test('a restored preview of a deleted session closes; of a session that is there it is drawn again', async () => {
   for (const [reason, open] of [[REASONS.deleted, false], [undefined, true]]) {
     const t = setup();
@@ -245,6 +288,27 @@ test('a job removed outside is a dismiss; not when Familiar removed it, when it 
   }
 });
 
+test('a job another window removed after a hand-off is no dismiss while a process has the session; without one its held messages are kept', async () => {
+  const chat = { sessionId: panelSid(1), kind: 'interactive', pid: DEAD_PID };
+  const cases = [
+    ['handed to a chat panel', [chat], true, []],
+    ['a process of another session', [{ ...chat, sessionId: panelSid(2) }], true, [[REASONS.dismissed, false]]],
+    ['dismissed, the conversation is on disk', [], true, [[REASONS.dismissed, false]]],
+    ['dismissed, no conversation', [], false, [[REASONS.dismissed, true]]],
+  ];
+  for (const [name, rows, onDisk, expected] of cases) {
+    const w = watching(rows);
+    try {
+      if (onDisk) fs.writeFileSync(path.join(w.configDir, 'projects', 'p', `${panelSid(1)}.jsonl`), '{}\n');
+      w.jobs.deleted.fire(w.uri('jobs', 'abcd0001'));
+      await w.settled();
+      assert.deepEqual(w.seen.filter((e) => e.type === 'gone').map((e) => [e.reason, e.purge]), expected, name);
+    } finally {
+      w.cleanup();
+    }
+  }
+});
+
 test('a job state write is a change only when its name, state, session or folder differ', async () => {
   const w = watching();
   try {
@@ -273,6 +337,8 @@ test('goneReason: deleted, dismissed, present, and unknown when the listing fail
     fs.writeFileSync(path.join(w.configDir, 'projects', 'p', `${panelSid(1)}.jsonl`), '{}\n');
     assert.equal(await gone({ sessionId: panelSid(1) }), undefined, 'a saved session');
     assert.equal(await gone({ sessionId: panelSid(1), jobId: 'abcd0001' }), REASONS.dismissed);
+    w.watch.list = async () => [{ sessionId: panelSid(1), kind: 'interactive', pid: DEAD_PID }];
+    assert.equal(await gone({ sessionId: panelSid(1), jobId: 'abcd0001' }), undefined, 'a chat panel has it now');
     w.watch.list = async () => { throw new Error('no CLI'); };
     assert.equal(await gone({ sessionId: panelSid(2) }), undefined);
   } finally {
@@ -318,7 +384,7 @@ test('sidebar Delete closes the open tab, and the question names the queued mess
     await t.command('familiar.deletePermanently', rowOf(2));
     await waitFor(() => panel.disposed, 'the tab to close');
     assert.equal(other.disposed, false);
-    assert.match(t.messages('warning')[0].detail, /2 queued message\(s\) of its chat tab are discarded\./);
+    assert.match(t.messages('warning')[0].detail, /2 queued messages of its chat tab are discarded\./);
     assert.equal(t.run.context.globalState.get(QUEUE_KEY)[sid(2)], undefined);
   } finally {
     t.cleanup();

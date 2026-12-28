@@ -29,6 +29,18 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Approval cards: after `/clear` in an open chat tab, a card that was open can still be answered, and the approvals button no longer says that the session is not watched.
 - Plan review: after `/clear` in an open chat tab, the comments and the note on an open plan stay with it, so **Send feedback** still sends them.
 - New session: a session that takes more than 5 seconds to be listed, or whose window is reloaded while it starts, gets its tab as soon as it is listed, and Retry looks for it first. Before, Retry started a second session.
+- A background session whose conversation is kept under another folder than the one it is listed with (its job worked in a worktree) stays in Background and in search, opens, and keeps running when its tab closes. It was taken for an empty chat and offered for removal. Remove on an empty chat no longer removes a job that may have a worktree of its own.
+- Renaming a session that waits for an answer, then stopping it, no longer starts it again to apply the name.
+- Renaming a stopped session that cannot be started (its folder is gone) shows one error and the old name, not the same error again at every change.
+- Delete and the hand-offs are no longer refused for up to 20 seconds after a rename.
+- With two Claude Code chats of the same title, Rename Session, Send to Background and showing the open chat no longer act on the wrong one.
+- A session handed over in another window no longer closes its Familiar tab here, and its queued messages are kept, after a window reload as well.
+- A side question or command that finished is no longer reported as timed out when a server it started keeps its output open.
+- Search Sessions says when no session matches; the sidebar was left empty.
+- The sidebar shows a session active less than a minute ago as "now", as the session picker does, and the search count reads "1 session" instead of "1 session(s)".
+- New Group says when a group of that name already exists.
+- The diff of an edit opens for a session whose conversation is kept under another folder.
+- Questions and notices say "1 session" or "2 files" instead of "session(s)" and "file(s)".
 
 ## [2.3.0] - 2026-12-29
 

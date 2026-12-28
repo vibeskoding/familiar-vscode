@@ -112,7 +112,7 @@ test('Stop All skips the sessions with background tasks and counts them separate
     t.rows.push(job(3, { cwd: a }));
     const node = await groupNode(t, 'proj-a');
     const opened = await countingOpens(() => t.command('familiar.group.stop', node));
-    assert.ok(warnings(t)[0].message.startsWith('Stop 1 session(s) of "proj-a"?'));
+    assert.ok(warnings(t)[0].message.startsWith('Stop 1 session of "proj-a"?'));
     assert.deepEqual(t.stub.jobCalls().map((c) => c.join(' ')), ['stop ab12cd02']);
     assert.equal(infos(t).at(-1).message, 'Stopped 1 of 3 sessions of "proj-a"; skipped 1 (not running); skipped 1 (still running background tasks).');
     assert.deepEqual([...opened.values()], [1, 1]);
@@ -130,7 +130,7 @@ test('Stop All with only busy sessions asks nothing and says so', async () => {
     await t.command('familiar.group.stop', node);
     assert.equal(warnings(t).length, 0);
     assert.deepEqual(t.stub.jobCalls(), []);
-    assert.equal(infos(t).at(-1).message, 'Nothing to stop in "proj-a": 1 session(s) skipped (still running background tasks).');
+    assert.equal(infos(t).at(-1).message, 'Nothing to stop in "proj-a": 1 session skipped (still running background tasks).');
   } finally {
     t.cleanup();
   }
@@ -288,7 +288,7 @@ test('an unreadable launch record: Stop All with only that session asks nothing 
     await t.command('familiar.group.stop', node);
     assert.equal(warnings(t).length, 0);
     assert.deepEqual(t.stub.jobCalls(), []);
-    assert.equal(infos(t).at(-1).message, 'Nothing to stop in "proj-a": 1 session(s) skipped (background tasks Familiar cannot read).');
+    assert.equal(infos(t).at(-1).message, 'Nothing to stop in "proj-a": 1 session skipped (background tasks Familiar cannot read).');
   } finally {
     t.cleanup();
   }

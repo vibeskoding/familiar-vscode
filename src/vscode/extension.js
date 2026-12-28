@@ -24,7 +24,7 @@ const { GroupActions } = require('./batch');
 const { SessionDrops } = require('./dragdrop');
 const { createStopJob } = require('./stopjob');
 const { ClaudeHold } = require('./claude-hold');
-const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
+const { Handoff, tabsTitled, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
 const { Heartbeat, NO_START_KEY } = require('./heartbeat');
 const { createStatusIcons } = require('./status-icons');
 const { stableRows } = require('./stable-rows');
@@ -316,7 +316,7 @@ function activate(context) {
     const now = data.background().filter((s) => model.needsUser(s) && !data.archived(s, snapshot));
     const fresh = now.filter((s) => !waiting.has(model.keyOf(s)));
     waiting = new Set(now.map(model.keyOf));
-    views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${waiting.size} session(s) need input` } : undefined;
+    views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${text.plural(waiting.size, 'session')} ${waiting.size === 1 ? 'needs' : 'need'} input` } : undefined;
     // One window tells, and leads to the tab where the session already is, in this window or another (needs-notice.js).
     needsNotice.announce(first ? [] : fresh, waiting).catch(() => undefined);
   };
@@ -854,10 +854,11 @@ function activate(context) {
     if (!s) return;
     await claim(s);
     if (s.inPanel) {
-      // Open in this window's chat panel: the Claude Code extension renames its own tab.
-      const tab = chatTabs().find((t) => t.label === s.name);
-      if (tab) {
-        await focusTab(tab);
+      // Open in this window's chat panel: the Claude Code extension renames its own tab. That names no session, so with two chats of one title the name is
+      // asked here instead and goes to this session by its id.
+      const { tabs, sure } = tabsTitled(s, data.sessions);
+      if (sure) {
+        await focusTab(tabs[0]);
         await vscode.commands.executeCommand('claude-vscode.renameSessionTab');
         tick();
         return;
@@ -976,7 +977,12 @@ function activate(context) {
         status('Background now uses custom groups.');
       }
       const name = model.cleanName(await vscode.window.showInputBox({ title: 'New group', placeHolder: 'e.g. backend' }));
-      if (name) await store.update((st) => { if (!st.groups.includes(name)) st.groups.push(name); }).then(redraw);
+      if (!name) return;
+      if (store.get().groups.includes(name)) {
+        notify.info(`There is already a group named "${name}".`);
+        return;
+      }
+      await store.update((st) => { if (!st.groups.includes(name)) st.groups.push(name); }).then(redraw);
     },
     'familiar.renameGroup': async (arg) => {
       const old = arg && arg.label;

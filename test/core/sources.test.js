@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const sources = require('../../src/core/sources');
 const model = require('../../src/core/model');
+const { conversationOf } = require('../../src/core/transcript-file');
 const h = require('./helpers');
 
 test.after(h.cleanup);
@@ -38,22 +39,22 @@ const tableOf = (rows) => ({
   },
 });
 
-test('transcriptOf and hasConversation: invalid ids and folders give undefined / false', async () => {
+test('transcriptOf and conversationOf: invalid ids and folders give undefined / false', async () => {
   const cfg = h.tempDir();
   const cwd = path.join(h.REPO, 'work', 'repo');
   const file = sources.transcriptOf(SID, cwd, cfg);
   assert.equal(file, path.join(cfg, 'projects', model.encodeProjectDir(cwd), `${SID}.jsonl`));
   for (const bad of ['../x', 'u', '', undefined, `${SID}/../x`, `${SID}.jsonl`]) assert.equal(sources.transcriptOf(bad, cwd, cfg), undefined, String(bad));
   for (const bad of ['relative/dir', '', undefined, null, 'a\0b']) assert.equal(sources.transcriptOf(SID, bad, cfg), undefined, String(bad));
-  assert.equal(await sources.hasConversation('../x', cwd, cfg), false);
-  assert.equal(await sources.hasConversation(SID, 'relative', cfg), false);
-  assert.equal(await sources.hasConversation(SID, cwd, cfg), false, 'no transcript');
+  assert.equal((await conversationOf('../x', cwd, cfg)).conversation, false);
+  assert.equal((await conversationOf(SID, 'relative', cfg)).conversation, false);
+  assert.equal((await conversationOf(SID, cwd, cfg)).conversation, false, 'no transcript');
   h.writeJsonl(file, []);
-  assert.equal(await sources.hasConversation(SID, cwd, cfg), false, '0-byte transcript');
+  assert.equal((await conversationOf(SID, cwd, cfg)).conversation, false, '0-byte transcript');
   h.writeJsonl(file, [{ type: 'last-prompt' }, h.user('<command-name>/clear</command-name>')]);
-  assert.equal(await sources.hasConversation(SID, cwd, cfg), false, 'only meta and command echoes');
+  assert.equal((await conversationOf(SID, cwd, cfg)).conversation, false, 'only meta and command echoes');
   h.writeJsonl(file, [h.user('hello'), h.assistant('hi')]);
-  assert.equal(await sources.hasConversation(SID, cwd, cfg), true);
+  assert.equal((await conversationOf(SID, cwd, cfg)).conversation, true);
 });
 
 test('AgentsSource.list: one snapshot, runs from the home folder, marks panel / other window, carries startKey', async () => {

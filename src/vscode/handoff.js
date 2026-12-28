@@ -5,6 +5,7 @@ const notify = require('./notify');
 const { host, ids, model, sources, target: folderTarget, tasks, text, 'resume-copy': resumeCopy } = require('../core');
 const { cfg, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, RECENT_LIST_MS, status } = require('./editor');
 const { cliMessage, isTrusted, requireTrust } = require('./cli');
+const { conversationOf, findTranscript } = require('../core/transcript-file');
 const switches = require('./switches');
 const agentView = require('./agent-view');
 
@@ -46,6 +47,21 @@ function backgroundArgs(s, name, prompt) {
 }
 
 /**
+ * The chat tabs titled like session `s`, and whether that names one tab for sure: exactly one carries the title and no other chat of this window's
+ * panel (`rows`, a listing) has the same name. A title is all a tab tells about its session. O(tabs + rows).
+ */
+function tabsTitled(s, rows) {
+  const tabs = s.name ? chatTabs().filter((t) => t.label === s.name) : [];
+  return { tabs, sure: tabs.length === 1 && !model.panelChatWithLabel(rows.filter((r) => r.inPanel), s.name, s.sessionId) };
+}
+
+/** Where a tab is, for a choice between tabs of one title. */
+function placeOf(tab) {
+  const group = vscode.window.tabGroups.all.find((g) => g.tabs.includes(tab));
+  return group ? `Editor group ${group.viewColumn}, tab ${group.tabs.indexOf(tab) + 1}` : '';
+}
+
+/**
  * Where a session opens, and how it moves between the chat panel, the background and a terminal.
  * `deps`: life, agents (AgentsSource), data, globalState, terminals, runClaude(args, cwd), runJob(verb, id, cwd),
  * openInFamiliarPanel(session), inFolderWindow(folder, action), moveHere(session, options), moveToFolder(session), acquireLock(sessionId),
@@ -74,6 +90,15 @@ class Handoff {
   async closeOwnTab(tab) {
     this.suppressed.set(tab.label, Date.now() + SUPPRESS_MS);
     await vscode.window.tabGroups.close(tab);
+  }
+
+  /** The Claude Code chat tab of `s`: `undefined` when none has its title, `null` when more than one chat could be meant and the user picked none. */
+  async tabOf(s) {
+    const { tabs, sure } = tabsTitled(s, (this.deps.data && this.deps.data.sessions) || []);
+    if (sure || !tabs.length) return tabs[0];
+    const items = tabs.map((tab) => ({ label: text.cleanDisplay(tab.label), description: placeOf(tab), tab }));
+    const chosen = await vscode.window.showQuickPick(items, { placeHolder: 'More than one chat has this title: which tab is it?' });
+    return chosen ? chosen.tab : null;
   }
 
   closedByUs(tab) {
@@ -280,7 +305,7 @@ class Handoff {
     const rows = listed.length ? listed : [s];
     const here = rows.find((r) => r.inPanel);
     if (here) {
-      const tab = chatTabs().find((t) => t.label === here.name);
+      const tab = await this.tabOf(here);
       if (tab) await focusTab(tab);
       return true;
     }
@@ -336,11 +361,22 @@ class Handoff {
     }
   }
 
-  /** A session without a transcript (closed before its first message) cannot be opened: offer to remove its row. */
+  /**
+   * A session without a transcript (closed before its first message) cannot be opened: offer to remove its row. `claude rm` also deletes a
+   * worktree of the job's own, so only a job known to have none is removed. The question can wait under the bell for hours, so the session is looked at
+   * again when it is answered.
+   */
   async refuseEmpty(s) {
     const choice = await notify.info(
       `"${model.labelOf(s)}" is an empty chat: no message was sent, so there is nothing to open.`, 'Remove');
-    if (choice === 'Remove') await this.deps.runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
+    if (choice === 'Remove') {
+      const stillEmpty = await findTranscript(s.sessionId, { hint: s.cwd }).then((file) => !file, () => false);
+      const why = !stillEmpty ? 'it may hold a conversation by now'
+        : await sources.jobSharesFolder(host.configDir(), s.id) ? undefined
+          : 'its background job has a worktree of its own (or a state Familiar cannot read), and removing the job could delete that worktree';
+      if (why) notify.info(`"${text.forNotice(model.labelOf(s))}" was not removed: ${why}.`);
+      else await this.deps.runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
+    }
     this.deps.tick();
   }
 
@@ -563,9 +599,11 @@ class Handoff {
       const reopened = chatTabs().some((t) => t.label === label) && !model.panelChatWithLabel(now, label, s.sessionId);
       if (now.some((x) => x.sessionId === s.sessionId && model.runsElsewhere(x, s.pid))) return;
       if (reopened) return 'tab';
-      if (!await sources.hasConversation(s.sessionId, s.cwd)) return;
+      // A conversation continues only in the folder it is kept under, which is not the listed one after a `/cd` or in a worktree.
+      const { conversation, cwd } = await conversationOf(s.sessionId, s.cwd);
+      if (!conversation) return;
       const prompt = !explicit && wasBusy && cfg().get('continueOnClose') ? CONTINUE_PROMPT : undefined;
-      const { copy } = await this.resumeInBackground(s, s.name || label, prompt, now);
+      const { copy } = await this.resumeInBackground({ ...s, cwd }, s.name || label, prompt, now);
       if (copy) {
         // The panel says it under its box for the user's own Send or Continue here.
         if (!explicit) this.sayCopy(s.name || label, copy);
@@ -628,7 +666,8 @@ class Handoff {
   async sendToBackground(s) {
     if (switches.refuseIfOff(switches.OFFICIAL_PANEL)) return;
     if (!requireTrust('Send to Background')) return;
-    const tab = chatTabs().find((t) => t.label === s.name);
+    const tab = await this.tabOf(s);
+    if (tab === null) return;
     const wasBusy = s.status === 'busy';
     if (tab) await this.closeOwnTab(tab);
     if (!await host.waitForExit(s.pid, EXIT_TIMEOUT_MS)) {
@@ -639,4 +678,4 @@ class Handoff {
   }
 }
 
-module.exports = { Handoff, backgroundArgs, panelRefused, RESUME_PROMPT, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY };
+module.exports = { Handoff, tabsTitled, backgroundArgs, panelRefused, RESUME_PROMPT, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY };

@@ -52,7 +52,7 @@ class GroupActions {
     const skipped = total - list.length - held - unreadable;
     if (!list.length) {
       const why = [skipped && spec.why, held && BUSY_WHY, unreadable && UNREADABLE_WHY].filter(Boolean).join(', ');
-      notify.info(`Nothing to ${spec.verb.toLowerCase()} in "${label}": ${total} session(s) skipped (${why}).`);
+      notify.info(`Nothing to ${spec.verb.toLowerCase()} in "${label}": ${text.plural(total, 'session')} skipped (${why}).`);
       return;
     }
     if (spec.detail && !await this.askOnce(spec, label, list, notes)) return;
@@ -79,7 +79,7 @@ class GroupActions {
     const more = list.length > MAX_TITLES_SHOWN ? [`and ${list.length - MAX_TITLES_SHOWN} more`] : [];
     const busy = notes.size ? [...tasks.batchLossLines([...notes.values()]), ''] : [];
     const queued = spec.discards && this.deps.queuedOf ? queuedLine(list.reduce((n, s) => n + this.deps.queuedOf(s.sessionId), 0)) : undefined;
-    return this.deps.confirm(`${spec.verb} ${list.length} session(s) of "${label}"?`, [spec.detail, ...(queued ? [queued] : []), '', ...busy, ...titles, ...more].join('\n'), spec.verb);
+    return this.deps.confirm(`${spec.verb} ${text.plural(list.length, 'session')} of "${label}"?`, [spec.detail, ...(queued ? [queued] : []), '', ...busy, ...titles, ...more].join('\n'), spec.verb);
   }
 
   stop(folder) {

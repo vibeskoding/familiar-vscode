@@ -7,6 +7,8 @@
 //   hold  a process Familiar cannot type into (a terminal, a chat of the Claude Code panel): the same append now, and once more when the process has ended,
 //         because a running CLI writes its older `agent-name` back at the end of its next turn; never while its last line is still open
 //   defer a card or dialog waits, or the job cannot be woken now: nothing is written; applied when the state allows
+// Only a job that already had no process when the user asked is woken. One that ended since, while its rename waited, is not started again (the user may
+// have stopped it): the title is appended as for `hold`, the name stays shown, and the job takes it by `type` once it runs again.
 // Until the CLI shows the name it is kept in global state and laid over the listed rows, so a reload loses nothing.
 const fs = require('fs');
 const host = require('../core/host');
@@ -21,7 +23,9 @@ const KEY_PREFIX = 'familiar.rename.';
 /** How much of a transcript's end is read for its current title. */
 const TITLE_TAIL_BYTES = 262144;
 const CONFIRM_MS = 20000;
+/** The wait before the CLI's listing is read again for the new name: doubled each time from the first to the last. */
 const CONFIRM_POLL_MS = 500;
+const CONFIRM_POLL_MAX_MS = 4000;
 
 const isJob = (row) => row.kind === 'background' && ids.isJobId(row.id);
 /** A card or dialog waits: whatever is typed could answer it. `state: blocked` alone is the normal idle job (input-channel.js). */
@@ -46,6 +50,9 @@ const idleAlone = (rows) => rows.some(isJob)
 
 /** What one listed row is known by from one listing to the next. */
 const rowKey = (row) => row.id || `pid:${row.pid}`;
+
+/** Whether `row` is listed under the pending name. */
+const showsName = (row, entry) => row.name === text.cleanDisplay(entry.name);
 
 /** The rows listed under a name that is neither the one they had when the rename was asked nor one of Familiar's. O(rows + names). */
 function renamedSince(rows, entry) {
@@ -170,6 +177,8 @@ class SessionRenames {
     this.stamp = Math.max(this.now(), this.stamp + 1);
     await this.memento.update(KEY_PREFIX + sessionId, {
       name, cwd, at: this.stamp, from,
+      // Whether the job had no process already: only then may a later try start one.
+      asleep: routeOf(rows) === 'wake',
       // The names the session has had: a title that is none of these was set by someone else, later, and theirs wins.
       known: clean([title, session.name, ...rows.map((r) => r.name), earlier.name, ...earlier.known]),
       // The names a row may still move to by itself (the title, and what Familiar is applying), and each row's listed name now: any other listed name later is someone's rename.
@@ -187,12 +196,18 @@ class SessionRenames {
     if (!waiting.size) return;
     for (const row of rows) if (waiting.has(row.sessionId)) waiting.get(row.sessionId).push(row);
     for (const [id, mine] of waiting) {
-      if (this.tried.get(id) === signatureOf(mine)) continue;
-      const { name } = this.get(id);
+      const entry = this.get(id);
+      if (this.tried.get(id) === signatureOf(mine) || (this.isGiven(entry) && !mine.some((r) => showsName(r, entry)))) continue;
+      const { name } = entry;
       const outcome = await this.apply(id).catch((e) => this.deps.failed(e));
       if (outcome === 'done') this.deps.applied(name);
       else if (outcome === 'replaced') this.deps.replaced(name);
     }
+  }
+
+  /** Whether the CLI was given the name less than `confirmMs` ago (a clock set back does not make that last longer). */
+  isGiven(entry) {
+    return entry.given !== undefined && Math.abs(this.now() - entry.given) < this.confirmMs;
   }
 
   /** One try at a time per session, in one window at a time; a newer name that arrived meanwhile is tried right after, and this one is `replaced`. */
@@ -206,10 +221,14 @@ class SessionRenames {
       if (release) {
         try {
           outcome = await this.step(sessionId);
+          // Saved before the release: the next holder of the lock, also in another window, waits for the name to show instead of giving it again.
+          if (outcome.confirm) await this.settle(sessionId, outcome.confirm, { ...outcome.confirm, given: this.now() });
         } finally {
           await release();
         }
       }
+      // The CLI has the name: showing it can take a while, and a Delete or a hand-off must not be refused meanwhile.
+      if (outcome.confirm) outcome = await this.confirm(sessionId, outcome.confirm);
     } finally {
       this.busy.delete(sessionId);
     }
@@ -242,6 +261,7 @@ class SessionRenames {
     return false;
   }
 
+  /** One try under the session's lock: its outcome, or `{ confirm }` with the entry whose name the CLI was given and still has to show. */
   async step(sessionId) {
     const entry = this.get(sessionId);
     if (!entry) return 'done';
@@ -252,6 +272,7 @@ class SessionRenames {
       if (gone) return 'gone';
       return seen.shown ? 'done' : 'replaced';
     }
+    if (this.isGiven(entry)) return 'pending';
     // With no listing nothing is known about the processes: only the append is safe then.
     const route = seen.rows ? routeOf(seen.rows) : 'hold';
     if (seen.rows) this.tried.set(sessionId, signatureOf(seen.rows));
@@ -260,38 +281,44 @@ class SessionRenames {
       await this.settle(sessionId, entry);
       return 'done';
     }
-    if (route === 'hold') {
+    const ended = route === 'wake' && !entry.asleep;
+    if (route === 'hold' || ended) {
       if (seen.file && !(entry.written && seen.title === seen.name)) {
-        if (await this.write(seen.file, sessionId, entry, { live: true })) await this.settle(sessionId, entry, { ...entry, written: true });
+        if (await this.write(seen.file, sessionId, entry, { live: !ended })) await this.settle(sessionId, entry, { ...entry, written: true });
         // The last line is still being written: look again at the next listing, changed or not.
         else this.tried.delete(sessionId);
       }
       return 'hold';
     }
     if (route === 'defer' || !this.deps.ready()) return 'defer';
-    const wake = (rows) => this.deps.wake({ sessionId, cwd: entry.cwd, name: entry.name, rows });
-    if (route === 'wake') return await wake(seen.rows) ? this.confirm(sessionId, entry) : 'defer';
+    const wake = (rows) => this.orDrop(sessionId, entry, () => this.deps.wake({ sessionId, cwd: entry.cwd, name: entry.name, rows }));
+    if (route === 'wake') return await wake(seen.rows) ? { confirm: entry } : 'defer';
     const sent = await this.deps.send(sessionId, `/rename ${entry.name}`);
-    if (sent.status === 'sent' || sent.status === 'queued' || sent.wrote) return this.confirm(sessionId, entry);
+    if (sent.status === 'sent' || sent.status === 'queued' || sent.wrote) return { confirm: entry };
     // The job could not be typed into at all: it is woken instead only when a fresh listing shows nothing but idle jobs.
     const rows = sent.status === 'failed' ? await this.deps.rows(sessionId).catch(() => []) : [];
-    return idleAlone(rows) && await wake(rows) ? this.confirm(sessionId, entry) : 'defer';
+    return idleAlone(rows) && await wake(rows) ? { confirm: entry } : 'defer';
   }
 
-  /** writeTitle for the pending `entry`. A name that could not be written is not shown as if it had been: it is dropped and the error goes to the caller. */
-  async write(file, sessionId, entry, options) {
+  /** writeTitle for the pending `entry`. */
+  write(file, sessionId, entry, options) {
+    return this.orDrop(sessionId, entry, () => writeTitle(file, sessionId, entry.name, options));
+  }
+
+  /** `apply()` for the pending `entry`. A name that could not be applied is not shown as if it had been, nor tried again: it is dropped and the error goes to the caller. */
+  async orDrop(sessionId, entry, apply) {
     try {
-      return await writeTitle(file, sessionId, entry.name, options);
+      return await apply();
     } catch (e) {
       await this.settle(sessionId, entry);
       throw e;
     }
   }
 
-  /** Wait for the CLI to show the name; `pending` when it has not within `confirmMs` (it is looked for again when the session changes) or a newer one took over. */
+  /** Wait for the CLI to show the name; `pending` when it has not within `confirmMs` (it is looked for again when the session changes) or a newer one took over. Reads only, so it holds no lock: O(log(confirmMs)) listings, then one per CONFIRM_POLL_MAX_MS. */
   async confirm(sessionId, entry) {
     const end = this.now() + this.confirmMs;
-    for (;;) {
+    for (let wait = CONFIRM_POLL_MS; ; wait = Math.min(wait * 2, CONFIRM_POLL_MAX_MS)) {
       const current = this.get(sessionId);
       if (!current) return 'done';
       if (current.at !== entry.at) return 'pending';
@@ -301,7 +328,7 @@ class SessionRenames {
         return 'done';
       }
       if (this.now() >= end || this.deps.stopped()) return 'pending';
-      await this.deps.sleep(CONFIRM_POLL_MS);
+      await this.deps.sleep(wait);
     }
   }
 }

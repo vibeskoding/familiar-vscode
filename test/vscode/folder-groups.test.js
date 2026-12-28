@@ -86,11 +86,11 @@ test('a session below its group\'s root shows that folder first in its descripti
     const roots = await t.settled('background', 5);
     const here = roots.slice(0, 2);
     const byName = Object.fromEntries(here.map((i) => [i.session.name, i.description]));
-    assert.match(byName['Chat 1'], /^· \d+m$/, 'at the root: just the age');
-    assert.match(byName['Chat 2'], new RegExp(`^${path.join('sub', 'deep').replace(/\\/g, '\\\\')} · \\d+m$`), 'below the root: the folder below it');
+    assert.match(byName['Chat 1'], /^· (now|\d+m)$/, 'at the root: just the age');
+    assert.match(byName['Chat 2'], new RegExp(`^${path.join('sub', 'deep').replace(/\\/g, '\\\\')} · (now|\\d+m)$`), 'below the root: the folder below it');
     const project = roots[2].children();
     assert.deepEqual(project.map((i) => i.session.name), ['Chat 3', 'Chat 4']);
-    assert.match(project[1].description, /^pkg · \d+m$/);
+    assert.match(project[1].description, /^pkg · (now|\d+m)$/);
   } finally {
     t.cleanup();
   }
@@ -407,6 +407,21 @@ test('New Group… in folder mode switches to custom groups first and says so', 
     assert.equal(t.run.fake.state.userSettings['familiar.background.groupBy'], 'custom');
     assert.ok(t.run.fake.state.status.some((s) => /Background now uses custom groups\./.test(s)));
     assert.deepEqual(t.run.context.globalState.get('familiar.groups'), ['billing']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('New Group… with a name that is taken says so and adds nothing; a new or empty name says nothing', async () => {
+  const t = setup();
+  try {
+    for (const [input, notes, groups] of [['billing', 0, ['billing']], [' billing ', 1, ['billing']], ['Billing', 1, ['billing', 'Billing']], ['', 1, ['billing', 'Billing']]]) {
+      t.run.fake.state.input = input;
+      await t.command('familiar.newGroup');
+      const said = t.run.fake.state.messages.map((m) => m.message);
+      assert.deepEqual(said, Array(notes).fill('There is already a group named "billing".'), `"${input}"`);
+      assert.deepEqual(t.run.context.globalState.get('familiar.groups'), groups);
+    }
   } finally {
     t.cleanup();
   }

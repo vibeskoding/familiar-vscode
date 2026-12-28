@@ -7,6 +7,8 @@
 //   { type: 'jobRemoved', jobId }                          Familiar itself removed this job: nothing may read its absence as a dismiss
 // Publishing is synchronous, O(subscribers); a subscriber that throws does not keep the others from hearing the event.
 
+const { plural } = require('./text');
+
 const TYPES = Object.freeze({ changed: 'changed', gone: 'gone', back: 'back', jobRemoved: 'jobRemoved' });
 const REASONS = Object.freeze({ deleted: 'deleted', dismissed: 'dismissed' });
 
@@ -49,6 +51,6 @@ class SessionEvents {
 }
 
 /** The line every delete and dismiss question carries when `n` messages are still held for the session's chat tab; undefined when none are. */
-const queuedLine = (n) => (n > 0 ? `${n} queued message(s) of its chat tab are discarded.` : undefined);
+const queuedLine = (n) => (n > 0 ? `${plural(n, 'queued message')} of its chat tab ${n === 1 ? 'is' : 'are'} discarded.` : undefined);
 
 module.exports = { SessionEvents, TYPES, REASONS, queuedLine };

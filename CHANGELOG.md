@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Report Issue no longer lists "An unexpected error was thrown in the page" on a narrow chat panel where nothing was thrown.
 - Chat panel, 220 to 320 px wide: Stop stays inside the message box, the More options menu stays in the panel with its labels whole, nothing in the header lies over anything else, and a second click on Bookmarks closes the pane instead of opening History.
 - Chat panel: one running task or agent reads "1 background task running" and "1 agent running", not "1 background tasks running".
+- Chat panel: with many attached files or a notice in a short panel, Send and the footer stay inside the message box; the files shrink to one row that scrolls.
 
 ## [2.3.0] - 2026-12-29
 

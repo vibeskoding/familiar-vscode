@@ -209,6 +209,25 @@ for (const [tasks, words] of [[1, '1 background task running. Open the list'], [
   }));
 }
 
+// ---------- the box in a short panel ----------
+
+const LINES = (n) => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n');
+const FILES = Array.from({ length: 6 }, (_, i) => ({ id: String(i), kind: 'file', name: `some-attached-file-number-${i}.js` }));
+
+for (const height of [220, 250, 300, 350, 600]) {
+  test(`${height} px high: with six files, a 16-line draft and a notice, the footer stays inside the box and a row of files and a line of text show`, { skip }, () => withPage([600, height], async (page) => {
+    await typeText(page, LINES(16));
+    await page.post({ type: 'composer.attachments', items: FILES });
+    await page.post({ type: 'composer.notice', text: 'Waiting for the session to answer', tone: 'wait' });
+    await page.frames();
+    const [edge, footer, chips, words, header] = [await box(page, '#cmp-box'), await box(page, '#cmp-footer'), await box(page, '#cmp-chips'), await box(page, '#cmp-text'), await box(page, '#header')];
+    assert.ok(footer.bottom <= edge.bottom, `the footer ends at ${footer.bottom}, the box at ${edge.bottom}`);
+    assert.ok(edge.bottom <= height && edge.top >= header.bottom, 'the box is in the panel');
+    assert.ok(chips.height >= 36 && chips.top >= edge.top, `a row of files shows (${chips.height})`);
+    assert.ok(words.height >= 37 && words.top >= chips.bottom - 0.5 && words.bottom <= footer.top, `a line of text shows (${words.height}) between them`);
+  }));
+}
+
 test('Report Issue lists an error the page threw, and not the notice of a size observer', { skip }, () => withPage([600, 500], async (page) => {
   const faults = [];
   page.onMessage = (m) => { if (m.type === 'report.fault') faults.push(m.kind); };

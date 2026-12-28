@@ -271,15 +271,30 @@ body:has(#cmp-box[data-drop="true"]) {
   display: flex;
   flex-direction: column;
   /* At most the share of the panel, and at most what leaves the transcript its strip under the header; never less than the floor: the box, plus the first choices
-     of a card while there is one. */
+     of a card while there is one, and one row of the attachments, the shell line and the size line while they show. */
   --dock-floor-cards: 0px;
   --dock-floor-bar: 0px;
-  max-height: min(calc(100% - var(--familiar-hdr-h, var(--familiar-header-height))), max(min(var(--familiar-dock-max-share), calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-dock-tx-min))), calc(var(--familiar-dock-floor) + var(--dock-floor-cards) + var(--dock-floor-bar))));
+  --dock-floor-chips: 0px;
+  --dock-floor-shell: 0px;
+  --dock-floor-size: 0px;
+  max-height: min(calc(100% - var(--familiar-hdr-h, var(--familiar-header-height))), max(min(var(--familiar-dock-max-share), calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-dock-tx-min))), calc(var(--familiar-dock-floor) + var(--dock-floor-cards) + var(--dock-floor-bar) + var(--dock-floor-chips) + var(--dock-floor-shell) + var(--dock-floor-size))));
   background: var(--familiar-bg);
 }
 
 .dock:has(.crd-card) {
   --dock-floor-cards: calc(var(--familiar-crd-min-height) + var(--familiar-crd-gap));
+}
+
+.dock:has(.cmp-chip-item) {
+  --dock-floor-chips: calc(var(--familiar-cmp-chips-top) + var(--familiar-cmp-chip-height));
+}
+
+.dock:has(.cmp-shell:not([hidden])) {
+  --dock-floor-shell: calc(var(--familiar-cmp-pop-gap) + var(--familiar-tx-body-line));
+}
+
+.dock:has(.cmp-size:not([hidden])) {
+  --dock-floor-size: var(--familiar-cmp-strip-height);
 }
 
 .dock:has(.crd-bar:not([hidden])) {

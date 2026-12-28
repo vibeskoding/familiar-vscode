@@ -201,6 +201,12 @@ body.vscode-high-contrast .cmp-box {
   flex: none;
 }
 
+/* In a short panel the attachments give way with the text, down to one row that scrolls, so the footer never leaves the box. */
+.cmp-box > .cmp-chips {
+  flex: 0 1 auto;
+  min-height: var(--familiar-cmp-chip-height);
+}
+
 .cmp-text {
   flex: 0 1 auto;
   box-sizing: border-box;

@@ -70,7 +70,6 @@ module.exports = {
   'diagram-viewer': require('./diagram-viewer'),
   'dialog-reader': require('./dialog-reader'),
   'mode-screen': require('./mode-screen'),
-  'session-rename': require('./session-rename'),
   'session-screen': require('./session-screen'),
   'dialog-signatures': require('./dialog-signatures'),
   diffrebuild: require('./diffrebuild'),

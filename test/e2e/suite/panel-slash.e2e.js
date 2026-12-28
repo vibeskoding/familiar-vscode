@@ -31,7 +31,8 @@ const commandView = (page, name, command) => page.wait(`the view of ${command}`,
 async function choose(page, id) {
   await page.click('#cmp-cmds');
   await page.wait('the menu', (d) => Boolean(d.querySelector('#cmp-pop .cmp-row')));
-  assert.ok(await page.pointer(`#cmp-opt-${id}`), `the ${id} row is on top where it is clicked`);
+  // The menu can still be filling (commands arrive after it opens), which moves its rows: wait for the row instead of looking once.
+  await waitFor(`the ${id} row on top where it is clicked`, () => page.pointer(`#cmp-opt-${id}`), { timeoutMs: SEND_BOUND_MS });
 }
 
 describe('Chat panel: the / menu (E4)', needs('e2', 'e3', 'e4'), () => {

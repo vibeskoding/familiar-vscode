@@ -324,6 +324,61 @@ for (const [theme, edge] of [['vscode-high-contrast vscode-high-contrast-light',
   }));
 }
 
+// ---------- no row highlighted by opening ----------
+
+const HOVER = { vars: { '--vscode-list-hoverBackground': '#2a2d2e' } };
+const CLEAR = 'rgba(0, 0, 0, 0)';
+const FILLED = 'rgb(42, 45, 46)';
+const activeRow = async (page, pop) => {
+  await settled(page);
+  return page.evaluate(`(() => { const rows = [...document.querySelectorAll('${pop} [aria-selected="true"]')]; return { n: rows.length, fill: rows[0] && getComputedStyle(rows[0]).backgroundColor }; })()`);
+};
+const key = async (page, name) => {
+  for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: { ArrowDown: 40 }[name] });
+  await page.frames();
+};
+
+for (const [button, width, session] of [['#cmp-cmds', 600, {}], ['#cmp-more', 240, CROWDED]]) {
+  test(`${button}: a mouse open highlights no row; the arrow keys do`, { skip }, () => withPage([width, 700, { ...HOVER, session }], async (page) => {
+    await press(page, button);
+    assert.deepEqual(await activeRow(page, '#cmp-pop'), { n: 1, fill: CLEAR });
+    await key(page, 'ArrowDown');
+    assert.equal((await activeRow(page, '#cmp-pop')).fill, FILLED);
+  }));
+}
+
+test('the command menu shows the row that Enter runs while words are typed, in its filter or in the box', { skip }, () => withPage([600, 700, HOVER], async (page) => {
+  await press(page, '#cmp-cmds');
+  await page.send('Input.insertText', { text: 'mod' });
+  await page.frames();
+  assert.equal((await activeRow(page, '#cmp-pop')).fill, FILLED);
+  await page.evaluate("(() => { const f = document.querySelector('.cmp-filter'); f.value = ''; f.dispatchEvent(new Event('input')); })(), true");
+  assert.equal((await activeRow(page, '#cmp-pop')).fill, CLEAR, 'and none once the filter is empty');
+  await press(page, '#cmp-cmds');
+  await page.evaluate("document.getElementById('cmp-text').focus(), true");
+  await page.send('Input.insertText', { text: '/' });
+  await page.frames();
+  assert.equal((await activeRow(page, '#cmp-pop')).fill, FILLED);
+}));
+
+test('History: a mouse open highlights no row; the arrow keys and typed words do, and the next open starts clean', { skip }, () => withPage([600, 700, HOVER], async (page) => {
+  const rows = Array.from({ length: 3 }, (_, i) => ({ n: i, i, role: 'you', label: `Message ${i}`, marks: [], lead: false, trail: false, pics: 0, time: '5m', tip: '' }));
+  page.onMessage = (m) => { if (m.type === 'history.open' || m.type === 'history.query') say(page, 'history', { query: m.query || '', state: 'ready', mode: 'recent', more: false, rows }).catch(() => undefined); };
+  const drawn = () => page.waitFor("document.querySelectorAll('.history-option').length === 3", { what: 'the messages' });
+  await press(page, '#history');
+  await drawn();
+  assert.deepEqual(await activeRow(page, '#history-pop'), { n: 1, fill: CLEAR });
+  await key(page, 'ArrowDown');
+  assert.equal((await activeRow(page, '#history-pop')).fill, FILLED);
+  await press(page, '#history');
+  await press(page, '#history');
+  await drawn();
+  assert.equal((await activeRow(page, '#history-pop')).fill, CLEAR);
+  await page.send('Input.insertText', { text: 'mess' });
+  await page.frames();
+  assert.equal((await activeRow(page, '#history-pop')).fill, FILLED);
+}));
+
 test('Report Issue lists an error the page threw, and not the notice of a size observer', { skip }, () => withPage([600, 500], async (page) => {
   const faults = [];
   page.onMessage = (m) => { if (m.type === 'report.fault') faults.push(m.kind); };

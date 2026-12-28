@@ -820,7 +820,7 @@ body.vscode-high-contrast :is(.bubble, .agt-prompt, .agt-trace-prompt) {
   background: var(--familiar-list-hover);
 }
 
-.history-option[aria-selected="true"] {
+.history[data-keys="true"] .history-option[aria-selected="true"] {
   background: var(--familiar-list-hover);
 }
 
@@ -882,7 +882,7 @@ body.vscode-high-contrast :is(.bubble, .agt-prompt, .agt-trace-prompt) {
     outline: var(--familiar-focus-width) solid ButtonText;
   }
 
-  .history-option[aria-selected="true"] {
+  .history[data-keys="true"] .history-option[aria-selected="true"] {
     outline: var(--familiar-focus-width) solid Highlight;
   }
 

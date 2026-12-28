@@ -38,6 +38,9 @@
   const isRow = (row) => isObject(row) && Number.isInteger(row.n) && Number.isInteger(row.i) && (row.role === 'you' || row.role === 'ai') && typeof row.label === 'string'
     && typeof row.time === 'string' && typeof row.tip === 'string' && Number.isInteger(row.pics) && Array.isArray(row.marks) && row.marks.every(isPair);
 
+  /** The highlighted row shows once the keys move or words are typed (Enter then jumps to it), never because the popover opened (owner, 2026-12-25). */
+  const showActive = (on) => { el.pop.dataset.keys = String(on); };
+
   function setActive(index, { scroll = true } = {}) {
     active = rows.length ? (index + rows.length) % rows.length : -1;
     for (const option of el.list.children) option.setAttribute('aria-selected', String(Number(option.dataset.n) === active));
@@ -180,6 +183,7 @@
     asked = 0;
     shownQuery = '';
     el.search.value = '';
+    showActive(false);
     el.list.replaceChildren();
     el.status.textContent = '';
     el.pop.hidden = false;
@@ -229,12 +233,14 @@
     else open();
   });
   el.search.addEventListener('input', () => {
+    showActive(el.search.value !== '');
     window.clearTimeout(timer);
     timer = window.setTimeout(() => bridge.post('history.query', { query: el.search.value }), DEBOUNCE_MS);
   });
   el.list.addEventListener('scroll', wantMore, { passive: true });
   el.search.addEventListener('keydown', (event) => {
     if (event.isComposing) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') showActive(true);
     if (event.key === 'ArrowDown') {
       setActive(active + 1);
       if (active === rows.length - 1) wantMore();

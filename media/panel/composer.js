@@ -727,6 +727,7 @@
     if (!popKind) popOrigin = document.activeElement && document.activeElement !== el.text && !el.pop.contains(document.activeElement) && document.activeElement !== document.body ? document.activeElement : undefined;
     // Another popover in its place (a row of the commands menu opens the model picker) opens with no highlighted row on show.
     if (kind !== popKind) delete el.pop.dataset.keys;
+    delete el.pop.dataset.typed;
     popKind = kind;
     el.pop.removeAttribute('style');
     el.pop.dataset.kind = PICKER_KINDS.includes(kind) ? kind : small ? 'small' : 'wide';
@@ -906,6 +907,8 @@
     el.pop.replaceChildren(filter, list, h('div', { cls: 'cmp-version', text: menuVersion, attrs: menuVersionTitle ? { title: menuVersionTitle } : {} }));
     filter.value = initialFilter || '';
     const draw = () => {
+      // Typed words pick a row, which Enter runs: it shows. A menu opened by its button shows none until the keys move (owner, 2026-12-25).
+      el.pop.dataset.typed = String(initialFilter !== undefined || filter.value !== '');
       list.replaceChildren(...menuRows(filter.value));
       setActive(0);
     };
@@ -1654,6 +1657,7 @@
     // The same question answered again keeps the row the arrows were on.
     const held = popKind === 'mention' && mentionState.answered ? options()[active] : undefined;
     openPop('mention');
+    el.pop.dataset.typed = 'true';
     mentionState.answered = true;
     const list = h('ul', { cls: 'cmp-list cmp-files', attrs: { role: 'listbox', 'aria-label': t('cmp.mention.aria') } });
     let keep = 0;

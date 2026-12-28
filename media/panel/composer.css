@@ -725,9 +725,9 @@ body.vscode-high-contrast .cmp-box {
   outline-offset: calc(var(--familiar-focus-width) * -1);
 }
 
-/* In the pickers the check alone marks the current row: the highlighted row shows only while the keys drive the popover, never after a mouse
-   open or pick; hover stays (owner, 2026-12-24). */
-.cmp-pop:is([data-kind="mode"], [data-kind="model"]):not([data-keys="true"]) .cmp-row[aria-selected="true"]:not(:hover) {
+/* No row is highlighted just because a popover opened: the highlighted row shows only while the keys drive the popover or typed words chose it, never
+   after a mouse open or pick; hover stays (owner, 2026-12-24 and 2026-12-25). In the pickers the check alone marks the current row. */
+.cmp-pop:not([data-keys="true"], [data-typed="true"]) .cmp-row[aria-selected="true"]:not(:hover) {
   background: none;
 }
 

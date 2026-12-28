@@ -15,6 +15,8 @@ const { transcriptOf, findTranscript, isMissing } = require('./transcript-file')
 
 /** How long a session without a transcript is taken for empty while its row does not change, before every project folder is looked in again. */
 const MISS_MAX_AGE_MS = 60000;
+/** While nothing works and nothing was written, a timer lists again only this often: the safety net for a change that no file told of. */
+const REST_MS = 60000;
 
 /** `rows` itself when `out` holds the same rows: a reused listing stays the same array. */
 const unlessSame = (rows, out) => (out.some((s, i) => s !== rows[i]) ? out : rows);
@@ -52,14 +54,18 @@ class AgentsSource {
   /**
    * `claudePath` is a function returning the program; `table` a host.ProcessTable (one per extension); `windows` a
    * function (sync or async) returning the other windows' `{ pid, startKey }` heartbeats (windows.WindowRegistry.others); `sleep(ms)` is `life.sleep`.
+   * `watched()` says whether the CLI's files are watched now, with `changed()` called for each write (session-watch.js); without it no listing rests.
    */
-  constructor(claudePath, { table = new host.ProcessTable(), configDir = host.configDir(), runner = host.run, windows, clock = Date.now, sleep } = {}) {
+  constructor(claudePath, { table = new host.ProcessTable(), configDir = host.configDir(), runner = host.run, windows, clock = Date.now, sleep, watched = () => false, isAlive = host.alive } = {}) {
     this.claudePath = claudePath;
     this.table = table;
     this.configDir = configDir;
     this.runner = runner;
     this.windows = windows;
     this.clock = clock;
+    this.watched = watched;
+    this.isAlive = isAlive;
+    this.changedAt = -Infinity;
     this.last = undefined;
     this.lastLight = undefined;
     this.jobs = new Map();
@@ -115,11 +121,41 @@ class AgentsSource {
     });
   }
 
+  /** One of the CLI's files was written: the next listing may differ from the last one. O(1). */
+  changed() {
+    this.changedAt = this.clock();
+  }
+
+  /**
+   * True while a new full listing would say what the last one said: nothing works in it, every process it named still runs (a killed one writes
+   * nothing), and no file was written and no light listing made since it began. False while the files are not watched. One signal 0 per process, no file is read.
+   */
+  isSettled() {
+    const { last, lastLight } = this;
+    if (!last || last.works || !this.watched() || this.changedAt >= last.startedAt || (lastLight && lastLight.at > last.at)) return false;
+    return last.pids.every((pid) => this.isAlive(pid));
+  }
+
+  /** True while a timer that shows `rows` needs no new listing: they are the settled one, younger than REST_MS. */
+  atRest(rows) {
+    if (!this.last || this.last.rows !== rows) return false;
+    const age = this.clock() - this.last.at;
+    return age >= 0 && age < REST_MS && this.isSettled();
+  }
+
+  /** The age a timer may accept: `ms`, or while the listing is settled long enough to leave the safety listing to the views' poll. Never for a user's action. */
+  timedAge(ms) {
+    return this.isSettled() ? Math.max(ms, 2 * REST_MS) : ms;
+  }
+
   /** The run in flight, or a new one (`runStartedAt` is its start time while it runs). */
   run() {
     return this.flight.run('list', () => {
       this.runStartedAt = this.clock();
-      return this.listNow(this.runStartedAt).finally(() => { this.runStartedAt = undefined; });
+      return this.listNow(this.runStartedAt).catch((e) => {
+        this.changed();
+        throw e;
+      }).finally(() => { this.runStartedAt = undefined; });
     });
   }
 
@@ -141,7 +177,8 @@ class AgentsSource {
     this.forgetJobsNotIn(rows);
     const result = await Promise.all(rows.map(async (s) => this.withForks(await this.withLastActivity(await this.enrich(await this.withPendingTasks(s))))));
     this.forgetForksNotIn(result);
-    this.last = { at: answeredAt, startedAt, rows: result };
+    const pids = result.map((s) => s.pid).filter(this.isAlive);
+    this.last = { at: answeredAt, startedAt, rows: result, pids, works: result.some((s) => s.status === 'busy' || model.statusOf(s) === 'running') };
     return result;
   }
 
@@ -329,4 +366,4 @@ async function jobSharesFolder(configDir, id) {
   return Boolean(read && read.job) && read.job.bgIsolation === 'none';
 }
 
-module.exports = { AgentsSource, transcriptOf, readJobState, jobSharesFolder, MAX_STATE_BYTES };
+module.exports = { AgentsSource, transcriptOf, readJobState, jobSharesFolder, MAX_STATE_BYTES, REST_MS };

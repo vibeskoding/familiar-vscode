@@ -1332,7 +1332,7 @@
           "type": "number",
           "default": 5,
           "minimum": 2,
-          "description": "Seconds between refreshes while a Familiar view or a Claude chat tab is open."
+          "description": "Seconds between refreshes while a Familiar view or a Claude chat tab is open. While no session works, claude agents runs once a minute and whenever a file of Claude Code changes."
         },
         "familiar.hiddenPollSeconds": {
           "type": "number",

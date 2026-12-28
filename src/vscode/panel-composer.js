@@ -334,7 +334,9 @@ class PanelComposer {
     if (this.disposed || entry.disposed) return;
     const every = composer.fast ? HOLDER_POLL_MS : REFRESH_MS;
     if (this.status) this.status.start(entry);
-    composer.timer = setInterval(() => this.refresh(entry, { maxAgeMs: composer.fast ? HOLDER_POLL_MS : REFRESH_MS * 3 }).catch(NOOP), every);
+    const maxAgeMs = composer.fast ? HOLDER_POLL_MS : REFRESH_MS * 3;
+    const timedAge = () => (typeof this.input.timedAge === 'function' ? this.input.timedAge(maxAgeMs) : maxAgeMs);
+    composer.timer = setInterval(() => this.refresh(entry, { maxAgeMs: timedAge() }).catch(NOOP), every);
   }
 
   /** Read-only sessions are read at the holder poll rate, others at the slow one; the timer restarts only when that changes. */

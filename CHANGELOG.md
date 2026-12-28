@@ -48,6 +48,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - A file that a `workbench.editorAssociations` entry sends to Familiar's editor for session rows opens as text. Its tab closed before, or a listed session opened instead.
 - Battery: a working session no longer redraws the window all the time. The dots and rings of the chat panel take one step a second instead of moving at the display's rate, and stand still while the window is in the background; the sidebar's orange arc stands still.
 - Battery: while a session works, the chat panel no longer reads the whole transcript again every two seconds, looks through a long turn again with every call, or runs `claude agents` more than about once in two seconds.
+- Battery: while no session works, Familiar runs `claude agents` once a minute instead of every five seconds, and otherwise only when a file of Claude Code changes or you act. A session that starts, ends or needs input shows within two seconds.
 - Chat panel: the model picker, the command menu and the other popovers over the message box shrink and scroll in a short panel; their first rows ran off its top.
 - Report Issue no longer lists "An unexpected error was thrown in the page" on a narrow chat panel where nothing was thrown.
 - Chat panel, 220 to 320 px wide: Stop stays inside the message box, the More options menu stays in the panel with its labels whole, nothing in the header lies over anything else, and a second click on Bookmarks closes the pane instead of opening History.

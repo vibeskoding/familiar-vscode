@@ -122,7 +122,7 @@ function activate(context) {
   });
   const table = new host.ProcessTable();
   const registry = new windows.WindowRegistry(path.join(context.globalStorageUri.fsPath, 'windows.json'));
-  const agents = new AgentsSource(claudePath, { table, configDir: host.configDir(), windows: () => registry.others(process.pid), sleep: (ms) => life.sleep(ms) });
+  const agents = new AgentsSource(claudePath, { table, configDir: host.configDir(), windows: () => registry.others(process.pid), sleep: (ms) => life.sleep(ms), watched: () => sessionWatch.isWatching() });
   const projectsSource = new projects.ProjectsSource({ configDir: host.configDir() });
   // The one session-change event (core/session-events.js): every action and every outside change is heard by every surface.
   const sessionEvents = new SessionEvents();
@@ -263,6 +263,7 @@ function activate(context) {
   };
   const sessionWatch = new SessionWatch({
     events: sessionEvents, life, configDir: host.configDir(), list: () => agents.list({ maxAgeMs: 0 }),
+    noted: () => agents.changed(),
     sessionOfJob: (jobId) => (data.sessions.find((s) => s.id === jobId) || {}).sessionId,
   });
   const panels = new ChatPanels({
@@ -323,6 +324,10 @@ function activate(context) {
   };
 
   let forceFresh = false;
+  /** Set by everything but the poll's own timer: an event or a user's action always lists. */
+  let asked = false;
+  /** The listing the views show. */
+  let shown;
   let backgroundBefore = new Set();
   // What each running background session still had in flight when last read: the notice below needs it after the move.
   const pendingTracker = new tasks.PendingTracker({ configDir: host.configDir() });
@@ -352,8 +357,20 @@ function activate(context) {
     pendingTracker.retain(backgroundBefore);
   };
 
+  /** The timer's turn while nothing can have changed (sources.js `atRest`): no listing, only what other windows need or wrote, and the ages of the rows. */
+  async function restingPoll() {
+    removals.load();
+    Object.values(providers).forEach((p) => p.changed());
+    await beat();
+  }
+
   /** The cheap poll: the agents list, which feeds the "needs input" badge and the Background view. */
   async function pollAgents() {
+    if (!asked && !forceFresh && agents.atRest(shown) && !renames.isConfirming()) {
+      await restingPoll();
+      return;
+    }
+    asked = false;
     const startedAt = Date.now();
     try {
       // A refresh within a second of the last listing reuses it: tab events and actions come in bursts, and a listing is a process snapshot.
@@ -363,6 +380,7 @@ function activate(context) {
       removals.load();
       const rows = await agents.list({ maxAgeMs });
       data.setSessions(rows);
+      shown = rows;
       // Not awaited: applying a pending rename types into a session, and the poll does not wait for that.
       renames.observe(rows).catch(() => undefined);
       // Only a listing that began after a removal finished can tell whether its job is gone: a reused one is up to maxAgeMs old.
@@ -417,7 +435,10 @@ function activate(context) {
   const nextPollMs = () => secondsToMs(pollSeconds(anyVisible() || chatTabs().length > 0 ? 'pollSeconds' : 'hiddenPollSeconds'));
   const agentsLoop = new Loop(life, pollAgents, nextPollMs);
   const projectsLoop = new Loop(life, scanProjects, () => (projectsWanted() ? secondsToMs(PROJECTS_POLL_SECONDS) : undefined));
-  const tick = () => agentsLoop.trigger();
+  const tick = () => {
+    asked = true;
+    return agentsLoop.trigger();
+  };
   /** Refresh the agents list, and the project scan when a view that shows it is visible. */
   const refreshAll = () => {
     tick();

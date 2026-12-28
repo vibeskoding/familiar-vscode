@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { setTimeout: delay } = require('node:timers/promises');
 const { setup, sid: panelSid, DOCS } = require('./panel-fixture');
 const { window, job, sid, FOLDER, DEAD_PID } = require('./folders-fixture');
 const { FakeTabInputWebview } = require('./fake-vscode');
@@ -521,5 +522,42 @@ test('custom grouping lists the sessions directly while there is no group; the f
     await until(['Chat 1', 'Chat 2'], 'the flat list again');
   } finally {
     t.cleanup();
+  }
+});
+
+test('a session file is a change when its session starts, does something else or ends; a wait that a hook answers at once is none', async () => {
+  const w = watching();
+  const dir = path.join(w.configDir, 'sessions');
+  const file = path.join(dir, '4242.json');
+  const write = (status, more = {}) => fs.writeFileSync(file, JSON.stringify({ pid: 4242, sessionId: panelSid(1), status, statusUpdatedAt: Date.now(), ...more }));
+  const changes = () => w.seen.filter((e) => e.type === 'changed').length;
+  const next = async (act, what) => {
+    const before = changes();
+    act();
+    await waitFor(() => changes() > before, what, 2000);
+    await w.settled();
+  };
+  const still = async (act, what) => {
+    const before = changes();
+    act();
+    await delay(400);
+    assert.equal(changes(), before, what);
+  };
+  try {
+    assert.equal(w.watch.isWatching(), false, 'no folder yet');
+    fs.mkdirSync(dir);
+    assert.equal(w.watch.isWatching(), true, 'watched once it is there');
+    await next(() => write('busy'), 'a start');
+    await still(() => write('busy', { tokens: 5 }), 'other fields do not count');
+    await still(() => { write('waiting', { waitingFor: 'permission prompt' }); setTimeout(() => write('busy'), 200); }, 'answered at once');
+    await delay(700);
+    await next(() => write('waiting', { waitingFor: 'permission prompt' }), 'a wait that stays');
+    await next(() => write('idle'), 'the end of a turn');
+    await next(() => fs.unlinkSync(file), 'the end of the session');
+    fs.rmdirSync(dir);
+    await waitFor(() => w.watch.sessions === undefined, 'the watcher of a deleted folder to close');
+    assert.equal(w.watch.isWatching(), false);
+  } finally {
+    w.cleanup();
   }
 });

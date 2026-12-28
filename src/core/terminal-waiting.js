@@ -94,6 +94,11 @@ class SessionFiles {
     this.cache.delete(name);
   }
 
+  /** The file names the last scan found. */
+  names() {
+    return [...this.cache.keys()];
+  }
+
   /** The parsed file `name`, from the cache when it did not change. A file that cannot be read or parsed is `undefined`. */
   async read(name) {
     const target = path.join(this.dir, name);

@@ -239,6 +239,11 @@ class PanelInput {
     return { jobId: row.id, cwd: row.cwd, state: model.stateOf({ ...row, inPanel: false, inOtherWindow: false }), waitingFor: typeof row.waitingFor === 'string' ? row.waitingFor : undefined, row };
   }
 
+  /** The listing age a timer may accept (`AgentsSource.timedAge`). */
+  timedAge(ms) {
+    return typeof this.agents.timedAge === 'function' ? this.agents.timedAge(ms) : ms;
+  }
+
   /** Who holds the session outside Familiar (`session-state.holderOf`): a name for the read-only line, or null. A listing that fails says nobody. */
   async holder(sessionId, { maxAgeMs = 0 } = {}) {
     const rows = await this.agents.list({ maxAgeMs }).catch(() => []);

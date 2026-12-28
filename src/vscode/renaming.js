@@ -205,6 +205,11 @@ class SessionRenames {
     }
   }
 
+  /** Whether a name was given to the CLI and no listing has shown it yet: the listing decides whether it is tried again. O(keys). */
+  isConfirming() {
+    return this.pending().some((id) => this.get(id).given !== undefined);
+  }
+
   /** Whether the CLI was given the name less than `confirmMs` ago (a clock set back does not make that last longer). */
   isGiven(entry) {
     return entry.given !== undefined && Math.abs(this.now() - entry.given) < this.confirmMs;

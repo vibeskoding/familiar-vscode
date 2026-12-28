@@ -14,7 +14,7 @@ Describes Familiar 2.0.1. Familiar has **no telemetry** and makes **no network c
 
 Familiar never uses, stores or sends credentials. A Claude Code state file may contain such a value; Familiar keeps only the status fields and discards the rest. It does not read or change the official Claude Code extension.
 
-Reading is automatic, on a timer (`familiar.pollSeconds`, `familiar.hiddenPollSeconds`) and when you act.
+Reading is automatic, on a timer (`familiar.pollSeconds`, `familiar.hiddenPollSeconds`), when Claude Code writes one of its files, and when you act. While no session works, `claude agents` runs once a minute and after such a write.
 
 ## What Familiar runs
 

@@ -602,13 +602,15 @@
     el.list.scrollTop = at;
   }
 
-  /** What the pinned choices must leave of the list: one line of the request, so it can be read by scrolling under them. */
-  const READ_PX = 20;
+  /** What the pinned choices must leave of the list: the letters of one line of the request, so it can be read by scrolling under them. Four plain
+   *  choices on a 320 px panel leave exactly this and stay pinned (dock-height.test.js D2). */
+  const READ_PX = 14;
 
-  /** Choices that would cover the request (a wrapped rule in a short or narrow panel) are not pinned: the card is laid out as one with a long rule. O(1) layout. */
+  /** Choices that would cover the request (a wrapped rule in a short or narrow panel) are not pinned: the card is laid out as one with a long rule. A card can
+   *  have two such rows (a file edit: its editor button, then the choices), both held at the bottom: the tallest one counts. O(rows of the card). */
   function markTall(node) {
-    const press = node.querySelector('.crd-options, .crd-actions');
-    if (press && el.list.clientHeight - press.offsetHeight < READ_PX) node.setAttribute('data-tall', 'true');
+    const covered = Math.max(0, ...[...node.children].filter((part) => /\bcrd-(options|actions)\b/.test(part.className)).map((part) => part.offsetHeight));
+    if (covered && el.list.clientHeight - covered < READ_PX) node.setAttribute('data-tall', 'true');
     else node.removeAttribute('data-tall');
   }
 

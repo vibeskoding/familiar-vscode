@@ -227,7 +227,18 @@ function makeWindow(state) {
   return {
     createTreeView: (id, options) => {
       const visibility = new FakeEmitter();
-      const view = { id, options, visible: false, onDidChangeVisibility: visibility.event, visibility, dispose() { this.disposed = true; } };
+      const [expand, collapse, selected] = [new FakeEmitter(), new FakeEmitter(), new FakeEmitter()];
+      const view = {
+        id, options, visible: false, onDidChangeVisibility: visibility.event, visibility, dispose() { this.disposed = true; },
+        onDidExpandElement: expand.event, onDidCollapseElement: collapse.event, onDidChangeSelection: selected.event, expand, collapse, selection: [], revealed: [],
+        /** The selection changes, by the user or the tree. */
+        select(...rows) { this.selection = rows; selected.fire({ selection: rows }); },
+        async reveal(row, options_) {
+          if (typeof options.treeDataProvider.getParent !== 'function') throw new Error('reveal needs getParent');
+          this.revealed.push({ row, options: options_ });
+          this.select(row);
+        },
+      };
       state.views[id] = view;
       return view;
     },
@@ -290,10 +301,6 @@ function makeWindow(state) {
     onDidCloseTerminal: new FakeEmitter().event,
     activeTerminal: undefined,
     onDidChangeActiveTerminal: state.activeTerminalChanged.event,
-    registerFileDecorationProvider: (provider) => {
-      state.decorationProviders.add(provider);
-      return { dispose: () => state.decorationProviders.delete(provider) };
-    },
     onDidChangeWindowState: state.windowState.event,
     onDidChangeActiveColorTheme: state.colorTheme.event,
     tabGroups: { all: state.tabGroups, activeTabGroup: { activeTab: undefined }, onDidChangeTabs: state.tabsChanged.event, onDidChangeTabGroups: state.tabGroupsChanged.event, close: async (tab) => { state.closedTabs.push(tab.label); return true; } },
@@ -352,7 +359,7 @@ function createFake(options = {}) {
     configChanged: new FakeEmitter(),
     colorTheme: new FakeEmitter(), windowState: new FakeEmitter(),
     tabsChanged: new FakeEmitter(), tabGroupsChanged: new FakeEmitter(), activeTerminalChanged: new FakeEmitter(),
-    decorationProviders: new Set(), customEditors: new Map(),
+    customEditors: new Map(),
     saved: new FakeEmitter(),
     closedDocs: new FakeEmitter(),
     cspSource: options.cspSource,
@@ -391,7 +398,6 @@ function createFake(options = {}) {
     ExtensionMode: { Production: 1, Development: 2, Test: 3 },
     TabInputWebview: FakeTabInputWebview,
     TabInputTerminal: FakeTabInputTerminal,
-    FileDecoration: class { constructor(badge, tooltip, color) { this.badge = badge; this.tooltip = tooltip; this.color = color; } },
     TerminalLocation: { Panel: 1, Editor: 2 },
     ConfigurationTarget: { Global: 1 },
     ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },

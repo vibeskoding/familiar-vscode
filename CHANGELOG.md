@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- The session you are in is now marked with the list's own selection, as the Explorer marks the file you edit, instead of a text colour and an arrow. Every section on screen that shows the session selects its row, scrolls to it when it is out of sight and takes no focus; no closed folder or section is opened for it: a closed folder that holds the session is selected instead, and the selection moves to the row when you open it. What you select yourself stays until you go to another session. Visual Studio Code cannot clear a selection for an extension, so the last selected row stays while a file is the active editor.
+
 ### Removed
 
 - Chat panel: the limit of 30 open chat tabs in one window. As many sessions as you like can be open.
@@ -41,6 +45,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - New Group says when a group of that name already exists.
 - The diff of an edit opens for a session whose conversation is kept under another folder.
 - Questions and notices say "1 session" or "2 files" instead of "session(s)" and "file(s)".
+- A file that a `workbench.editorAssociations` entry sends to Familiar's editor for session rows opens as text. Its tab closed before, or a listed session opened instead.
 
 ## [2.3.0] - 2026-12-29
 

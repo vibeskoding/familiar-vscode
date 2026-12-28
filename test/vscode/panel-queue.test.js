@@ -637,3 +637,22 @@ test('a message held for a draft is kept when the draft becomes a session', asyn
   assert.deepEqual(Object.keys(stored.get(QUEUE_KEY)), [sid(9)]);
   assert.deepEqual(queue.of(entry).queue.list().map((i) => i.id), ['d1']);
 });
+
+test('a queue that emptied and holds again still ends its poll with the panel', async () => {
+  const { t, panel, entry, queue } = await open();
+  try {
+    const running = new Set();
+    queue.timers = { set: (fn) => { const handle = { fn }; running.add(handle); return handle; }, clear: (handle) => running.delete(handle) };
+    sendMsg(panel, 'first', 'q1');
+    await waitFor(() => running.size === 1, 'the poll');
+    queue.remove(entry, 'q1');
+    for (const handle of [...running]) handle.fn();
+    assert.equal(running.size, 0, 'nothing is held: the poll ended');
+    sendMsg(panel, 'second', 'q2');
+    await waitFor(() => running.size === 1, 'the second poll');
+    queue.dispose();
+    assert.equal(running.size, 0, 'dispose ends it');
+  } finally {
+    t.cleanup();
+  }
+});

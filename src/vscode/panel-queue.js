@@ -47,6 +47,7 @@ class PanelQueue {
     this.clock = clock;
     this.timers = timers;
     this.entries = new WeakMap();
+    /** The panels whose poll runs. */
     this.live = new Set();
     /** What this window last wrote and what left a queue here, by session: the editor can read a window an older value than it wrote. */
     this.own = new Map();
@@ -65,7 +66,6 @@ class PanelQueue {
     if (!held) {
       held = { queue: new SendQueue(), outbox: new Map(), removed: [], timer: undefined, loaded: false, releasing: false, holdUntil: 0, base: new Map(), dispatching: new Set() };
       this.entries.set(entry, held);
-      this.live.add(entry);
     }
     return held;
   }
@@ -355,6 +355,7 @@ class PanelQueue {
       if (entry.disposed || !held.queue.first()) this.stop(entry);
       else this.pump(entry).catch(NOOP);
     }, POLL_MS);
+    this.live.add(entry);
     // The poll never keeps the process alive by itself.
     if (held.timer && typeof held.timer.unref === 'function') held.timer.unref();
   }

@@ -156,6 +156,34 @@ test('a stopped job is woken with the name; a wake that is not possible now keep
   }
 });
 
+test('a job that ended while its rename waited is not started again: the title is appended, the name stays shown, and it is typed once the job runs', async () => {
+  const queued = async () => ({ status: 'queued' });
+  for (const [name, row, send] of [['behind a card', job(card), undefined], ['typed but not taken yet', job({ state: 'working', status: 'busy' }), queued]]) {
+    const rows = [row];
+    const t = harness({ rows });
+    try {
+      const typed = t.cli.send;
+      if (send) t.cli.send = send;
+      await t.renames.request(session, 'New name');
+      t.seen.typed.length = 0;
+      Object.assign(rows[0], { pid: undefined, status: undefined, waitingFor: undefined, state: 'stopped' });
+      await t.poll();
+      rows[0].state = 'done';
+      await t.poll();
+      assert.deepEqual([t.seen.woken, t.seen.typed], [[], []], name);
+      assert.equal(await currentTitle(t.file), 'New name', name);
+      assert.equal(titleRecords(t.file).length, 3, `${name}: written once`);
+      assert.equal(t.renames.overlay(t.listing())[0].name, 'New name', name);
+      t.cli.send = typed;
+      Object.assign(rows[0], { pid: 4242, status: 'idle' });
+      await t.poll();
+      assert.deepEqual([t.seen.typed, t.renames.pending()], [['/rename New name'], []], name);
+    } finally {
+      t.cleanup();
+    }
+  }
+});
+
 test('a saved conversation gets both title records appended, with no CLI run; a last line without a newline is closed first', async () => {
   const t = harness();
   try {

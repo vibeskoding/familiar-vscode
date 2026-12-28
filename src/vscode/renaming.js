@@ -7,6 +7,8 @@
 //   hold  a process Familiar cannot type into (a terminal, a chat of the Claude Code panel): the same append now, and once more when the process has ended,
 //         because a running CLI writes its older `agent-name` back at the end of its next turn; never while its last line is still open
 //   defer a card or dialog waits, or the job cannot be woken now: nothing is written; applied when the state allows
+// Only a job that already had no process when the user asked is woken. One that ended since, while its rename waited, is not started again (the user may
+// have stopped it): the title is appended as for `hold`, the name stays shown, and the job takes it by `type` once it runs again.
 // Until the CLI shows the name it is kept in global state and laid over the listed rows, so a reload loses nothing.
 const fs = require('fs');
 const host = require('../core/host');
@@ -170,6 +172,8 @@ class SessionRenames {
     this.stamp = Math.max(this.now(), this.stamp + 1);
     await this.memento.update(KEY_PREFIX + sessionId, {
       name, cwd, at: this.stamp, from,
+      // Whether the job had no process already: only then may a later try start one.
+      asleep: routeOf(rows) === 'wake',
       // The names the session has had: a title that is none of these was set by someone else, later, and theirs wins.
       known: clean([title, session.name, ...rows.map((r) => r.name), earlier.name, ...earlier.known]),
       // The names a row may still move to by itself (the title, and what Familiar is applying), and each row's listed name now: any other listed name later is someone's rename.
@@ -260,9 +264,10 @@ class SessionRenames {
       await this.settle(sessionId, entry);
       return 'done';
     }
-    if (route === 'hold') {
+    const ended = route === 'wake' && !entry.asleep;
+    if (route === 'hold' || ended) {
       if (seen.file && !(entry.written && seen.title === seen.name)) {
-        if (await this.write(seen.file, sessionId, entry, { live: true })) await this.settle(sessionId, entry, { ...entry, written: true });
+        if (await this.write(seen.file, sessionId, entry, { live: !ended })) await this.settle(sessionId, entry, { ...entry, written: true });
         // The last line is still being written: look again at the next listing, changed or not.
         else this.tried.delete(sessionId);
       }

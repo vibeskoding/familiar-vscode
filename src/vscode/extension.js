@@ -37,6 +37,7 @@ const { Reporter, SETTING: REPORT_SETTING } = require('./report');
 const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
 const { ActiveSession } = require('./active-session');
+const { SessionEditor } = require('./session-editor');
 const { SessionPicker } = require('./session-picker');
 const terminalCards = require('./terminal-cards');
 const { SessionEvents, TYPES, REASONS } = require('../core/session-events');
@@ -1184,6 +1185,7 @@ function activate(context) {
   context.subscriptions.push(
     ...panels.register(),
     ...activeSession.register(),
+    new SessionEditor({ data, open: (session) => vscode.commands.executeCommand('familiar.open', { session }) }).register(),
     ...Object.values(views),
     ...Object.values(views).map((v) => v.onDidChangeVisibility(onVisibility)),
     vscode.window.onDidCloseTerminal((t) => terminals.closed(t)),

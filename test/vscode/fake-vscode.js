@@ -268,6 +268,10 @@ function makeWindow(state) {
       state.panels.push(panel);
       return panel;
     },
+    registerCustomEditorProvider: (viewType, provider) => {
+      state.customEditors.set(viewType, provider);
+      return { dispose: () => state.customEditors.delete(viewType) };
+    },
     registerWebviewPanelSerializer: (viewType, serializer) => {
       state.serializers.set(viewType, serializer);
       return { dispose: () => state.serializers.delete(viewType) };
@@ -345,7 +349,7 @@ function createFake(options = {}) {
     configChanged: new FakeEmitter(),
     colorTheme: new FakeEmitter(), windowState: new FakeEmitter(),
     tabsChanged: new FakeEmitter(), tabGroupsChanged: new FakeEmitter(), activeTerminalChanged: new FakeEmitter(),
-    decorationProviders: new Set(),
+    decorationProviders: new Set(), customEditors: new Map(),
     saved: new FakeEmitter(),
     closedDocs: new FakeEmitter(),
     cspSource: options.cspSource,

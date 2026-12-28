@@ -16,6 +16,9 @@ const BADGE = '\u25C2';
 /** The URI every row of session `sessionId` carries (`TreeItem.resourceUri`); undefined for a row without a session id. O(1). */
 const uriOf = (sessionId) => (sessionId ? vscode.Uri.from({ scheme: SCHEME, path: `/${sessionId}` }) : undefined);
 
+/** The session id in the URI of a row; undefined for any other URI. O(1). */
+const sessionIdOf = (uri) => (uri.scheme === SCHEME ? uri.path.slice(1) : undefined);
+
 /** The one session id of `rows`, or undefined when they name none or several. O(rows). */
 function onlySession(rows) {
   const found = new Set(rows.map((s) => s.sessionId).filter(Boolean));
@@ -55,7 +58,7 @@ class ActiveSession {
 
   /** VS Code asks for every URI it draws, those of the Explorer included. O(1). */
   provideFileDecoration(uri) {
-    return uri.scheme === SCHEME && this.current && uri.path === `/${this.current}` ? this.decoration : undefined;
+    return this.current && sessionIdOf(uri) === this.current ? this.decoration : undefined;
   }
 
   /** Read the active session again and redraw the rows of the old and the new one, only when it changed. O(open panels + sessions). */
@@ -105,4 +108,4 @@ class ActiveSession {
   }
 }
 
-module.exports = { ActiveSession, uriOf, BADGE, COLOR, SCHEME };
+module.exports = { ActiveSession, uriOf, sessionIdOf, SCHEME };

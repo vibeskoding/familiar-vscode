@@ -9,8 +9,10 @@ const { BACKGROUND, SAVED } = require('../fixtures/data');
 const session = require('../lib/session');
 const { sessionArg } = require('../lib/panel');
 const { needs } = require('../lib/features');
-const { waitFor } = require('../lib/wait');
+const { bounded, waitFor } = require('../lib/wait');
+const { rowPoint } = require('../lib/workbench');
 
+const DRAG_MS = 5000;
 const [LOGIN, BILLING, NOTES] = BACKGROUND;
 const [, NESTED] = SAVED;
 
@@ -89,5 +91,42 @@ describe('The active session is highlighted on all its rows', needs('e2', 'e8'),
     await marked([]);
     await session.expand('Background', 'beta');
     await marked([`Background: ${NOTES.name}`]);
+  });
+
+  it('a row dropped on the editor area does nothing, as before; dropped on the one of another window it opens its session there: never an error tab', async () => {
+    const cdp = session.cdp();
+    const from = await rowPoint(cdp, 'Projects', LOGIN.name);
+    const to = await cdp.evaluate(() => {
+      const box = document.querySelector('.part.editor').getBoundingClientRect();
+      return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+    });
+    const labels = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs.map((tab) => tab.label));
+    // DevTools hands over the drag's data instead of starting a drag of the operating system, and plays it back on the target.
+    const dragged = new Promise((resolve) => cdp.on('Input.dragIntercepted', resolve));
+    const mouse = (type, at) => cdp.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', buttons: 1, clickCount: 1 });
+    const drop = async (data) => {
+      for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send('Input.dispatchDragEvent', { type, ...to, data });
+    };
+    await cdp.send('Input.setInterceptDrags', { enabled: true });
+    let data;
+    try {
+      await mouse('mousePressed', from);
+      await mouse('mouseMoved', { x: from.x + 10, y: from.y + 10 });
+      await mouse('mouseMoved', { x: from.x + 20, y: from.y + 20 });
+      ({ data } = await bounded('the drag to start', dragged, DRAG_MS));
+      await drop(data);
+      await mouse('mouseReleased', to);
+    } finally {
+      await cdp.send('Input.setInterceptDrags', { enabled: false });
+    }
+    await session.settle();
+    assert.deepEqual(labels(), [], 'VS Code knows the drag as one of a tree of this window, which has nothing for an editor');
+    // The same data without that knowledge is what another window gets.
+    await drop(data);
+    await waitFor('only the tab of the session', () => {
+      if (JSON.stringify(labels()) === JSON.stringify([LOGIN.name])) return true;
+      throw new Error(`tabs: ${JSON.stringify(labels())}`);
+    });
+    await marked(everywhere(LOGIN));
   });
 });

@@ -1449,6 +1449,18 @@
         }
       }
     },
+    "customEditors": [
+      {
+        "viewType": "familiar.sessionRow",
+        "displayName": "Familiar Session",
+        "selector": [
+          {
+            "filenamePattern": "familiar-session:/**"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
     "colors": [
       {
         "id": "familiar.otherFolder",

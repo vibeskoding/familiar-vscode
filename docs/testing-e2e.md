@@ -109,6 +109,7 @@ thing to show (`waitPast`, with the timer it outwaits named) and no retries. A f
 | | Open in Terminal opens a terminal and the fake CLI receives `attach <job id>` | open-flow | That is the only call; no other window, no chat panel |
 | `active-session.e2e.js` | The active session is highlighted on its rows in Projects and Background, follows a tab switch and survives the polls | e2, e8 | A text editor clears it; no row is selected and the sidebar has no focus |
 | | A folder expanded after the tab opened draws its row highlighted | e2, e8 | Nothing is marked while the folder is closed; the click in the sidebar keeps the mark |
+| | A session row dragged to the editor area does nothing in its own window; the same data in another window opens the session | e2, e8 | No error tab, only the tab of the session |
 | `moving.e2e.js` | Move to This Project (palette, session picked in the quick pick) runs `/cd <folder of this window>` | open-flow | No terminal, no panel URI, no `attach`; the row is at the top of Background and in Projects with polling switched off |
 | | Change Directory... (session, then folder picked) runs `/cd` | open-flow | Same |
 | `remove-restore.e2e.js` | Dismiss asks nothing, the row leaves at once, the notice has one Restore button; Restore returns the row | background-ux | The fake CLI never receives `rm`, also after the restore window |

@@ -200,3 +200,30 @@ test('in the extension: every row of the active session in every view is marked,
     t.cleanup();
   }
 });
+
+test('the URI of a session row, opened as an editor (a drop in another window), opens its session and leaves no other tab; one that is gone only closes the tab', async () => {
+  const t = window();
+  try {
+    const { MANIFEST } = require('./fake-vscode');
+    const { SCHEME } = require('../../src/vscode/active-session');
+    const [editor] = MANIFEST.contributes.customEditors;
+    assert.deepEqual([editor.selector, editor.priority], [[{ filenamePattern: `${SCHEME}:/**` }], 'default'], 'VS Code finds it for the URI of every row');
+    t.write(FOLDER, A);
+    t.rows.push(job(1, { cwd: FOLDER }));
+    await t.command('familiar.refresh');
+    const [row] = await waitFor(async () => { const rows = await sessionRows(t, 'background'); return rows.length && rows; }, 'the row');
+    const provider = t.run.fake.state.customEditors.get(editor.viewType);
+    const drop = async (uri) => {
+      const tab = { disposed: false, dispose() { this.disposed = true; } };
+      await provider.resolveCustomEditor(provider.openCustomDocument(uri), tab);
+      return tab.disposed;
+    };
+    assert.equal(await drop(row.resourceUri), true);
+    assert.deepEqual(t.run.fake.state.panels.map((p) => p.title), ['Chat 1']);
+    assert.equal(await drop(t.run.fake.vscode.Uri.from({ scheme: SCHEME, path: `/${sid(9)}` })), true);
+    assert.equal(t.run.fake.state.panels.length, 1);
+    assert.deepEqual(t.messages('error'), []);
+  } finally {
+    t.cleanup();
+  }
+});

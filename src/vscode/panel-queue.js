@@ -33,6 +33,8 @@ const MESSAGE = 'message';
 /** A removed item can be put back for this long, and at most this many are kept. */
 const UNDO_KEEP_MS = 30000;
 const UNDO_KEEP = 10;
+/** Refused messages whose page has not said yet whether its box took the text back: it says so at once, so few are ever open. */
+const REFUSED_KEEP = 20;
 /** The longest a send waits to confirm that the session still works, and how old the listing it accepts may be. */
 const CHECK_MS = 300;
 const CHECK_AGE_MS = 500;
@@ -47,6 +49,7 @@ class PanelQueue {
     this.clock = clock;
     this.timers = timers;
     this.entries = new WeakMap();
+    /** The panels whose poll runs. */
     this.live = new Set();
     /** What this window last wrote and what left a queue here, by session: the editor can read a window an older value than it wrote. */
     this.own = new Map();
@@ -63,9 +66,8 @@ class PanelQueue {
   of(entry) {
     let held = this.entries.get(entry);
     if (!held) {
-      held = { queue: new SendQueue(), outbox: new Map(), removed: [], timer: undefined, loaded: false, releasing: false, holdUntil: 0, base: new Map(), dispatching: new Set() };
+      held = { queue: new SendQueue(), outbox: new Map(), removed: [], refused: new Map(), timer: undefined, loaded: false, releasing: false, holdUntil: 0, base: new Map(), dispatching: new Set() };
       this.entries.set(entry, held);
-      this.live.add(entry);
     }
     return held;
   }
@@ -204,9 +206,11 @@ class PanelQueue {
     this.changed(entry);
   }
 
-  /** The tab's job went on under a new session id (`/clear`): what was held goes with the tab, and the copy under the old id goes. */
+  /** The tab's job went on under a new session id (`/clear`): what was held, and what still waits to be seen, goes with the tab, and the copy under the old id goes. */
   moved(entry, from) {
     const held = this.of(entry);
+    const { input } = this.composer;
+    if (from && typeof input.moved === 'function') input.moved(from, entry.state.sessionId).catch(NOOP);
     if (this.memento && from) {
       const before = this.savedOf(from);
       this.recordRemoved(from, [...held.base.keys()]);
@@ -355,6 +359,7 @@ class PanelQueue {
       if (entry.disposed || !held.queue.first()) this.stop(entry);
       else this.pump(entry).catch(NOOP);
     }, POLL_MS);
+    this.live.add(entry);
     // The poll never keeps the process alive by itself.
     if (held.timer && typeof held.timer.unref === 'function') held.timer.unref();
   }
@@ -466,7 +471,11 @@ class PanelQueue {
     const held = this.of(entry);
     const facts = this.composer.state(entry).facts;
     const item = held.queue.list().find((i) => i.id === id);
-    if (!item || !entry.state.sessionId || !this.composer.active || (facts && facts.readOnly)) return;
+    if (!item || !entry.state.sessionId || !this.composer.active) return;
+    if (facts && facts.readOnly) {
+      this.composer.noteUnreachable(entry, facts);
+      return;
+    }
     // The user's own Send now is a send: it takes its place among the messages, and a session that is not running is continued first.
     const turn = this.composer.takeTurn(entry);
     try {
@@ -495,8 +504,22 @@ class PanelQueue {
     this.changed(entry);
   }
 
+  /** `msg` (a `composer.send` payload) was refused and its text goes back to the box; if that is taken, the page asks for the message with `undo`. */
+  refused(entry, msg) {
+    const { refused } = this.of(entry);
+    refused.set(msg.clientId, msg);
+    if (refused.size > REFUSED_KEEP) refused.delete(refused.keys().next().value);
+  }
+
+  /** Put `id` above the box: an item the user removed, back in its place, or a refused message whose text found the box taken. */
   undo(entry, id) {
     const held = this.of(entry);
+    const refused = held.refused.get(id);
+    if (refused) {
+      held.refused.delete(id);
+      this.composer.keepAbove(entry, refused);
+      return;
+    }
     const at = held.removed.findIndex((r) => r.item.id === id && this.clock() - r.at < UNDO_KEEP_MS);
     if (at < 0) return;
     const [back] = held.removed.splice(at, 1);

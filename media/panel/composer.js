@@ -116,8 +116,11 @@
   const stored = Boolean(outbox && outbox.active);
   /** A message in which a credential is recognised is not written to this device (copy-privacy.js); neither is one that cannot be looked at. */
   const holdsSecret = (value) => !(window.familiarTranscript && window.familiarTranscript.isPrivate) || window.familiarTranscript.isPrivate(value);
+  /** The files of the messages that are on their way, by message: a refused one gives its files back to the box before its text. */
+  const sentFiles = new Map();
   /** What became of message `clientId` is known, or the host keeps it from now on. */
   const settled = (clientId) => {
+    sentFiles.delete(clientId);
     if (stored) outbox.settle(clientId);
   };
   /** The ids of the messages the host holds while the session works (`queue.items`): a message sent behind them is held too, so its bubble waits for the host. */
@@ -227,8 +230,16 @@
     return reusedChips(item.files, ref).map((c) => ({ ...c, recalled: true }));
   }
 
-  /** Recall replaces the box's chips: the files of a recalled message that leaves the box are released, so they do not come back after a send. */
+  /** The draft that walking the sent messages has set aside, or undefined; and the chips of the box and of that draft. */
+  const asideDraft = () => (recall ? recall.aside() : undefined);
+  const allChips = () => [...chips, ...((asideDraft() || {}).chips || [])];
+
+  /**
+   * Recall replaces the box's chips: the files of a recalled message that leaves the box are released, so they do not come back after a send. A
+   * send that waited for a picture's name was for the text that leaves the box, so it is off.
+   */
   function replaceChips(next) {
+    sendWhenNamed = false;
     for (const chip of chips.filter((c) => c.recalled && !next.includes(c))) {
       if (chip.id) post('composer.unattach', { id: chip.id });
       else if (chip.ref) cancelled.add(chip.ref);
@@ -364,7 +375,7 @@
 
   /** Keep `url` as the thumbnail of chip `key` and draw the chips again, when the chip is still there. */
   function setThumb(key, url) {
-    if (!url || !chips.some((c) => chipKey(c) === key)) return;
+    if (!url || !allChips().some((c) => chipKey(c) === key)) return;
     thumbs.set(key, url);
     renderChips();
   }
@@ -1798,6 +1809,7 @@
     }
     const message = { text, clientId, attachments: sent.map((c) => c.id), ...contextKept(), ...(now ? { now: true } : {}), ...(queue ? { queue: true } : {}) };
     const files = sent.map((c) => ({ id: c.id, name: c.name }));
+    if (files.length) sentFiles.set(clientId, new Set(message.attachments));
     const go = () => post('composer.send', message);
     const unkept = stored && bubble && holdsSecret([text, files]);
     // Stored before the host hears of it. A side question has no bubble and is asked again by hand.
@@ -2027,10 +2039,17 @@
     }
   }
 
-  /** A picture the host did not take: its chip and token go. */
+  /** A picture the host did not take: its chip and token go, from the draft a walk has set aside too. */
   function dropUnnamed(ref) {
-    const chip = chips.find((c) => c.ref === ref && !c.id);
+    const chip = allChips().find((c) => c.ref === ref && !c.id);
     if (!chip) return;
+    if (!chips.includes(chip)) {
+      const aside = asideDraft();
+      aside.chips = aside.chips.filter((c) => c !== chip);
+      if (chip.token) aside.text = withoutToken(aside.text, chip.token);
+      thumbs.delete(ref);
+      return;
+    }
     chips = chips.filter((c) => c !== chip);
     thumbs.delete(ref);
     if (chip.token) el.text.value = withoutToken(el.text.value, chip.token);
@@ -2241,7 +2260,7 @@
         post('composer.unattach', { id: msg.id });
         return;
       }
-      const mine = typeof msg.ref === 'string' ? chips.find((c) => c.ref === msg.ref && !c.id) : undefined;
+      const mine = typeof msg.ref === 'string' ? allChips().find((c) => c.ref === msg.ref && !c.id) : undefined;
       if (typeof msg.ref === 'string' && !mine) {
         // The page dropped that picture meanwhile (an error took its chip): the host's copy goes too.
         post('composer.unattach', { id: msg.id });
@@ -2281,7 +2300,7 @@
       if (msg.tone === 'error') {
         sendWhenNamed = false;
         // A picture the host refused never gets a name: its chip and token go.
-        for (const chip of chips.filter((c) => c.ref && !c.id)) dropUnnamed(chip.ref);
+        for (const chip of allChips().filter((c) => c.ref && !c.id)) dropUnnamed(chip.ref);
       }
       notice(String(msg.text || ''), msg.tone, msg.action);
     },
@@ -2346,15 +2365,19 @@
       }
       saveDraft();
     },
-    // Nothing was written (a refusal): the bubble goes and the text returns to the box.
+    // Nothing was written (a refusal): the bubble goes and the text returns to the box. A box that holds something else by now (typed since, or
+    // the draft a recalled message had set aside) keeps it, and the host keeps the message above the box as Not sent.
     'input.refused': (msg) => {
       const text = pending.get(msg.clientId);
       if (text === undefined) return;
+      const files = sentFiles.get(msg.clientId) || new Set();
+      const taken = el.text.value.trim() !== '' || chips.some((c) => !files.has(c.id));
       settled(msg.clientId);
       pending.delete(msg.clientId);
       unsent = unsent.filter((u) => u.clientId !== msg.clientId);
       if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(msg.clientId);
-      el.text.value = el.text.value ? `${text}\n${el.text.value}` : text;
+      if (taken) post('queue.undo', { id: msg.clientId });
+      else el.text.value = text;
       endHope(true);
       renderAll();
       saveDraft();

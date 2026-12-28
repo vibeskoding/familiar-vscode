@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Removed
+
+- Chat panel: the limit of 30 open chat tabs in one window. As many sessions as you like can be open.
+- A message, command or name that ends in a backslash (`C:\Users\`) is sent. It stayed in the session's input box, where the next message was joined to it.
+- Two messages sent quickly while the session is slow to answer: the second is no longer shown as Not sent while it waits for the first, and a message shown as Not sent is never typed afterwards, so sending it again cannot enter it twice.
+- After Stop before the first word of a reply, the next message goes out alone. The CLI puts the stopped message back into its input box, and only its last line was cleared, or nothing when you typed on within 2 seconds.
+- Compact that could not be sent no longer leaves the chat "compacting" with every new message held.
+- A session that stops or ends while it compacts no longer holds your messages for good: the chat says that the compaction did not finish, and the next message goes out.
+- One failed read of the terminal size no longer closes the hidden connection to a session, which could happen in the middle of a send, and no longer restarts the reader of the reply being written.
+- Send now and Retry say why nothing is sent when the session cannot be continued or is open somewhere else. They did nothing, without a word.
+- A message still on its way when `/clear` starts a new session no longer leaves its bubble in the chat for ever: it goes when the message was delivered, and the message is marked Not confirmed when it was not.
+- Export session: a file that cannot be written is named in the message, and a target that is not a local file is written where you chose it.
+- Chat panel: a picture pasted into a draft is no longer lost when you press Up before it has finished attaching. The draft that Down brings back could never be sent.
+- Chat panel: a message the session refused no longer runs into the draft in the box (what you typed since, or the draft that Up had set aside). It stays above the box as Not sent, with its files; an empty box still takes the text back.
+- A message whose stopped session could not be continued comes back into the box with its files. Only the text came back, and the next send went out without them.
+
 ### Fixed
 
 - Approval cards: a plan longer than 64 KiB, or a question that long, can be approved or answered from its card. Before, the card said Not sent, and Retry said the same.
@@ -13,10 +29,6 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Approval cards: after `/clear` in an open chat tab, a card that was open can still be answered, and the approvals button no longer says that the session is not watched.
 - Plan review: after `/clear` in an open chat tab, the comments and the note on an open plan stay with it, so **Send feedback** still sends them.
 - New session: a session that takes more than 5 seconds to be listed, or whose window is reloaded while it starts, gets its tab as soon as it is listed, and Retry looks for it first. Before, Retry started a second session.
-
-### Removed
-
-- Chat panel: the limit of 30 open chat tabs in one window. As many sessions as you like can be open.
 
 ## [2.3.0] - 2026-12-29
 

@@ -1,6 +1,7 @@
 'use strict';
 // A small stand-in for the `vscode` module, enough to load and drive src/vscode/extension.js without an editor.
 // `installFake(options)` hooks Module._load for the request 'vscode' and returns the fake plus an `uninstall()`.
+const fs = require('fs');
 const Module = require('module');
 const path = require('path');
 
@@ -308,6 +309,8 @@ function makeWorkspace(state, configuration) {
     onDidChangeWorkspaceFolders: new FakeEmitter().event,
     onDidGrantWorkspaceTrust: state.trustGranted.event,
     onDidSaveTextDocument: state.saved.event,
+    // A local file is written for real; what goes to any other file system is kept in `state.written`, as its text by address.
+    fs: { writeFile: async (uri, content) => (uri.scheme === 'file' ? fs.promises.writeFile(uri.fsPath, content) : void state.written.set(uri.toString(), Buffer.from(content).toString('utf8'))) },
     createFileSystemWatcher: (pattern) => {
       const watcher = { pattern, changed: new FakeEmitter(), created: new FakeEmitter(), deleted: new FakeEmitter(), disposed: false };
       watcher.onDidChange = watcher.changed.event;
@@ -356,6 +359,7 @@ function createFake(options = {}) {
     tabGroups: options.tabGroups || [],
     closedTabs: [],
     clipboard: [],
+    written: new Map(),
     watchers: [],
     panels: [], serializers: new Map(), contentProviders: new Map(), quickPicks: [], pickers: [],
     reads: [], messages: [], progress: [], status: [], views: {}, inputBoxes: [], terminals: [], opened: [], executed: [], registered: new Map(),

@@ -53,7 +53,7 @@
 
   /**
    * The recall of one box. `post(type, payload)` talks to the host; `get()` resolves `{ text, chips, start, end }` of the box and `set({ text, chips, caret })`
-   * puts a state in it (`caret`: `start` or `end`); `lines()` is `{ first, last }` of the caret. Returns `{ key, reset, onMessage, want }`.
+   * puts a state in it (`caret`: `start` or `end`); `lines()` is `{ first, last }` of the caret. Returns `{ key, reset, aside, onMessage, want }`.
    */
   function create({ post, get, set, lines, reuse = () => [] }) {
     let held = [];
@@ -218,6 +218,9 @@
       return back;
     }
 
+    /** The unsent draft a walk has set aside, `{ text, chips }`, or undefined. It is the draft itself: a picture that is named or refused meanwhile is settled in it. */
+    const aside = () => draft;
+
     function want() {
       loading = false;
       loaded = false;
@@ -235,7 +238,7 @@
       return true;
     }
 
-    return { key, reset, onMessage, want, state: () => ({ held: held.length, cursor, end, loading, owed }) };
+    return { key, reset, aside, onMessage, want, state: () => ({ held: held.length, cursor, end, loading, owed }) };
   }
 
   /** Wire a recall to the page: the host messages, and the text box through `box` and the composer's `chips` accessors. */

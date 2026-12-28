@@ -14,7 +14,7 @@ const { isTested } = require('../core/cliversion');
 const panelProtocol = require('../core/panel-protocol');
 const { AttachScreen } = require('../core/attach-screen');
 const { streamLaunch } = require('../core/stream-launch');
-const { sessionSize } = require('../core/session-size');
+const { sessionSize, sizeWatch } = require('../core/session-size');
 const { RecordedReplies, Reliability, KEPT } = require('../core/reply-match');
 
 /** Each reader is one more `claude attach` process (about 89 MB resident). */
@@ -103,16 +103,17 @@ class PanelStream {
       stream.screen.start();
       stream.leave = attachGroup.join(stream.jobId, () => this.yield(entry, stream));
       stream.life = setTimeout(() => this.replace(entry, stream), this.lifeMs);
-      stream.sizeTimer = setInterval(() => this.checkSize(entry, stream, size), this.sizeMs);
+      const fits = sizeWatch(size);
+      stream.sizeTimer = setInterval(() => this.checkSize(entry, stream, fits), this.sizeMs);
     } catch {
       this.onEnd(entry, stream);
     }
   }
 
   /** The session's terminal was resized (by the user or by another client): the reader is drawn for the old size. */
-  async checkSize(entry, stream, size) {
-    const now = await this.sizeOf(this.pidOf(entry));
-    if (!now || now.cols !== size.cols || now.rows !== size.rows) this.replace(entry, stream);
+  async checkSize(entry, stream, fits) {
+    const now = await this.sizeOf(this.pidOf(entry)).catch(() => undefined);
+    if (!fits(now)) this.replace(entry, stream);
   }
 
   replace(entry, stream) {

@@ -1203,6 +1203,33 @@ test('Clear session asks first, then types /clear; export copies the whole sessi
   }
 });
 
+test('export: a file that cannot be written is named in the note, and a target on another file system goes there', async () => {
+  const input = makeInput();
+  const t = setup({ input });
+  try {
+    const panel = await t.open(1);
+    const file = path.join(t.configDir, 'projects', '-docs', `${sid(1)}.jsonl`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ type: 'user', timestamp: '2026-12-22T10:00:00.000Z', message: { role: 'user', content: 'Hello \u{1F600}' } })}\n`);
+    const { Uri } = t.fake.vscode;
+    t.fake.state.quickPick = (items) => items[1];
+    const notes = () => panel.got('composer.notice').map((m) => [m.tone, m.text]);
+    const exportTo = async (uri) => {
+      const before = notes().length;
+      t.fake.state.saveDialog = async () => uri;
+      panel.send({ v: 1, type: 'composer.command', id: 'export' });
+      await waitFor(() => notes().length > before, 'the note');
+      return notes().at(-1);
+    };
+    assert.deepEqual(await exportTo(Uri.file(path.join(t.configDir, 'no-such-folder', 'out.md'))), ['error', 'out.md could not be written']);
+    const remote = Uri.from({ scheme: 'vscode-vfs', path: '/repo/chat.md' });
+    assert.deepEqual(await exportTo(remote), ['info', 'Saved chat.md']);
+    assert.match(t.fake.state.written.get(remote.toString()), /Hello \u{1F600}/u);
+  } finally {
+    t.cleanup();
+  }
+});
+
 // ---------- what the CLI says it supports (the capability snapshot) ----------
 
 const capsFixture = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'cli-capabilities', `${name}.json`), 'utf8'));

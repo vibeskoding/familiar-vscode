@@ -674,3 +674,35 @@ test('a message still waiting at /clear goes along with the tab: its delivery re
     t.cleanup();
   }
 });
+
+test('a refused message whose box has a draft by then stays above it as Not sent, with its file, and is typed only on a click', async () => {
+  const { t, panel, input, entry, queue } = await open();
+  try {
+    input.world.state = 'done';
+    const { composer } = t.panels;
+    const file = path.join(tempDir('refused-'), 'notes.md');
+    fs.writeFileSync(file, 'x');
+    const { id } = composer.state(entry).attachments.add(file);
+    input.world.results.push({ status: 'refused', reason: 'waiting' });
+    panel.send({ v: 1, type: 'composer.send', text: 'an old message', clientId: 'r1', attachments: [id] });
+    await waitFor(() => panel.got('input.refused').length === 1, 'the refusal');
+    assert.deepEqual(ids(panel), [], 'the page decides: an empty box takes the text back');
+    panel.send({ v: 1, type: 'queue.undo', id: 'r1' });
+    await waitFor(() => ids(panel).length === 1, 'the item');
+    assert.deepEqual(lastItems(panel)[0], { id: 'r1', text: 'an old message', files: [{ kind: 'file', name: 'notes.md' }], unconfirmed: false, unsent: true });
+    assert.deepEqual(panel.got('composer.attachments').at(-1).items, [], 'the file left the box with it');
+    panel.send({ v: 1, type: 'queue.undo', id: 'r1' });
+    await flush();
+    assert.deepEqual(ids(panel), ['r1'], 'once');
+    await waitFor(() => ((queue.memento.get(QUEUE_KEY) || {})[sid(1)] || []).length === 1, 'kept over a reload');
+    await queue.save(entry);
+    assert.deepEqual(ids(panel), ['r1'], 'the save does not take it for a removed one');
+    await queue.pump(entry);
+    assert.equal(input.world.sends.length, 1, 'it never goes by itself');
+    panel.send({ v: 1, type: 'queue.sendNow', id: 'r1' });
+    await waitFor(() => input.world.sends.length === 2, 'the click');
+    assert.match(input.world.sends[1][0], /^an old message/);
+  } finally {
+    t.cleanup();
+  }
+});

@@ -944,16 +944,16 @@ test('a draft typed while the session waits survives a rebuilt page (a hidden ta
   assert.equal(second.state().composer.text, 'Half a thought');
 });
 
-test('a send that went out just before the page learned the session waits comes back in front of what was typed since, and is saved', () => {
+test('a send that went out just before the page learned the session waits comes back into an empty box, and is saved', () => {
   const t = load();
   live(t);
   t.type('first');
   t.key('Enter');
   const { clientId } = t.posted('composer.send')[0];
-  t.type('second');
   t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
-  assert.equal(t.el('text').value, 'first\nsecond');
-  assert.equal(t.state().composer.text, 'first\nsecond');
+  assert.equal(t.el('text').value, 'first');
+  assert.equal(t.state().composer.text, 'first');
+  assert.deepEqual(t.posted('queue.undo'), []);
 });
 
 test('delivery: the transcript is told each state for a bubble this box made; Sent forgets it; a stranger\'s id is ignored; Retry posts the id', () => {
@@ -1532,7 +1532,7 @@ test('pasting a multi-line block that starts with ! warns in one line that it wi
 
 // ---------- refused, pending and unsent messages ----------
 
-test('a refused message: the bubble is removed and the text comes back to the box in front of what is there; no Not sent and no Retry', () => {
+test('a refused message and what was typed since stay apart: the bubble goes, the box keeps its text, and the host is asked to keep the message above it', () => {
   const t = load();
   const removed = [];
   t.window.familiarTranscript.removeDelivery = (id) => removed.push(id);
@@ -1543,10 +1543,27 @@ test('a refused message: the bubble is removed and the text comes back to the bo
   t.type('already typing');
   t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
   assert.deepEqual(removed, [clientId]);
-  assert.equal(t.el('text').value, 'looks fine\nalready typing');
+  assert.equal(t.el('text').value, 'already typing');
+  assert.equal(t.state().composer.text, 'already typing');
   t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
-  assert.equal(t.el('text').value, 'looks fine\nalready typing', 'a second message for the same id does nothing');
+  assert.deepEqual(t.posted('queue.undo').map((m) => m.id), [clientId], 'a second message for the same id does nothing');
   assert.ok(!t.transcriptCalls.some((c) => c[1] === 'failed'));
+});
+
+test('a refused message with a file goes back into a box that holds only that file; a file of another draft keeps them apart', () => {
+  for (const [others, text] of [[[], 'mine'], [[{ id: 'f2', kind: 'file', name: 'b.md' }], '']]) {
+    const t = load();
+    live(t);
+    t.host({ v: V, type: 'composer.attached', id: 'f1', kind: 'file', name: 'a.md' });
+    t.type('mine');
+    t.key('Enter');
+    const { clientId, attachments } = t.posted('composer.send')[0];
+    assert.deepEqual(attachments, ['f1']);
+    t.host({ v: V, type: 'composer.attachments', items: [{ id: 'f1', kind: 'file', name: 'a.md' }, ...others] });
+    t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
+    assert.equal(t.el('text').value, text);
+    assert.equal(t.posted('queue.undo').length, others.length);
+  }
 });
 
 test('the host replays the messages that are not Sent after a rebuild; unsent text of the saved draft that the host no longer knows goes back into the box', () => {
@@ -1932,4 +1949,17 @@ test('Enter that waits for a picture, then Up: naming the picture does not send 
   t.host({ v: V, type: 'composer.attached', id: 'a1', kind: 'image', name: 'Image 1', ref });
   assert.deepEqual(t.posted('composer.send'), []);
   assert.equal(t.el('text').value, 'an old message');
+});
+
+test('a recalled message that is refused does not run into the draft it had set aside', () => {
+  const t = walking([{ text: 'an old message' }]);
+  t.type('a half-written draft');
+  t.key('ArrowUp');
+  t.key('Enter');
+  const { clientId, text } = t.posted('composer.send')[0];
+  assert.equal(text, 'an old message');
+  assert.equal(t.el('text').value, 'a half-written draft');
+  t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
+  assert.equal(t.el('text').value, 'a half-written draft');
+  assert.deepEqual(t.posted('queue.undo').map((m) => m.id), [clientId]);
 });

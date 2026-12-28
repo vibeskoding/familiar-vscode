@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - A message still on its way when `/clear` starts a new session no longer leaves its bubble in the chat for ever: it goes when the message was delivered, and the message is marked Not confirmed when it was not.
 - Export session: a file that cannot be written is named in the message, and a target that is not a local file is written where you chose it.
 - Chat panel: a picture pasted into a draft is no longer lost when you press Up before it has finished attaching. The draft that Down brings back could never be sent.
+- Chat panel: a message the session refused no longer runs into the draft in the box (what you typed since, or the draft that Up had set aside). It stays above the box as Not sent, with its files; an empty box still takes the text back.
 
 ## [2.3.0] - 2026-12-29
 

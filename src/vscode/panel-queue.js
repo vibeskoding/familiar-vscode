@@ -33,6 +33,8 @@ const MESSAGE = 'message';
 /** A removed item can be put back for this long, and at most this many are kept. */
 const UNDO_KEEP_MS = 30000;
 const UNDO_KEEP = 10;
+/** Refused messages whose page has not said yet whether its box took the text back: it says so at once, so few are ever open. */
+const REFUSED_KEEP = 20;
 /** The longest a send waits to confirm that the session still works, and how old the listing it accepts may be. */
 const CHECK_MS = 300;
 const CHECK_AGE_MS = 500;
@@ -64,7 +66,7 @@ class PanelQueue {
   of(entry) {
     let held = this.entries.get(entry);
     if (!held) {
-      held = { queue: new SendQueue(), outbox: new Map(), removed: [], timer: undefined, loaded: false, releasing: false, holdUntil: 0, base: new Map(), dispatching: new Set() };
+      held = { queue: new SendQueue(), outbox: new Map(), removed: [], refused: new Map(), timer: undefined, loaded: false, releasing: false, holdUntil: 0, base: new Map(), dispatching: new Set() };
       this.entries.set(entry, held);
     }
     return held;
@@ -502,8 +504,22 @@ class PanelQueue {
     this.changed(entry);
   }
 
+  /** `msg` (a `composer.send` payload) was refused and its text goes back to the box; if that is taken, the page asks for the message with `undo`. */
+  refused(entry, msg) {
+    const { refused } = this.of(entry);
+    refused.set(msg.clientId, msg);
+    if (refused.size > REFUSED_KEEP) refused.delete(refused.keys().next().value);
+  }
+
+  /** Put `id` above the box: an item the user removed, back in its place, or a refused message whose text found the box taken. */
   undo(entry, id) {
     const held = this.of(entry);
+    const refused = held.refused.get(id);
+    if (refused) {
+      held.refused.delete(id);
+      this.composer.keepAbove(entry, refused);
+      return;
+    }
     const at = held.removed.findIndex((r) => r.item.id === id && this.clock() - r.at < UNDO_KEEP_MS);
     if (at < 0) return;
     const [back] = held.removed.splice(at, 1);

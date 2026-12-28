@@ -116,8 +116,11 @@
   const stored = Boolean(outbox && outbox.active);
   /** A message in which a credential is recognised is not written to this device (copy-privacy.js); neither is one that cannot be looked at. */
   const holdsSecret = (value) => !(window.familiarTranscript && window.familiarTranscript.isPrivate) || window.familiarTranscript.isPrivate(value);
+  /** The files of the messages that are on their way, by message: a refused one gives its files back to the box before its text. */
+  const sentFiles = new Map();
   /** What became of message `clientId` is known, or the host keeps it from now on. */
   const settled = (clientId) => {
+    sentFiles.delete(clientId);
     if (stored) outbox.settle(clientId);
   };
   /** The ids of the messages the host holds while the session works (`queue.items`): a message sent behind them is held too, so its bubble waits for the host. */
@@ -1806,6 +1809,7 @@
     }
     const message = { text, clientId, attachments: sent.map((c) => c.id), ...contextKept(), ...(now ? { now: true } : {}), ...(queue ? { queue: true } : {}) };
     const files = sent.map((c) => ({ id: c.id, name: c.name }));
+    if (files.length) sentFiles.set(clientId, new Set(message.attachments));
     const go = () => post('composer.send', message);
     const unkept = stored && bubble && holdsSecret([text, files]);
     // Stored before the host hears of it. A side question has no bubble and is asked again by hand.
@@ -2361,15 +2365,19 @@
       }
       saveDraft();
     },
-    // Nothing was written (a refusal): the bubble goes and the text returns to the box.
+    // Nothing was written (a refusal): the bubble goes and the text returns to the box. A box that holds something else by now (typed since, or
+    // the draft a recalled message had set aside) keeps it, and the host keeps the message above the box as Not sent.
     'input.refused': (msg) => {
       const text = pending.get(msg.clientId);
       if (text === undefined) return;
+      const files = sentFiles.get(msg.clientId) || new Set();
+      const taken = el.text.value.trim() !== '' || chips.some((c) => !files.has(c.id));
       settled(msg.clientId);
       pending.delete(msg.clientId);
       unsent = unsent.filter((u) => u.clientId !== msg.clientId);
       if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(msg.clientId);
-      el.text.value = el.text.value ? `${text}\n${el.text.value}` : text;
+      if (taken) post('queue.undo', { id: msg.clientId });
+      else el.text.value = text;
       endHope(true);
       renderAll();
       saveDraft();

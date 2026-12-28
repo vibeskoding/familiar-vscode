@@ -774,7 +774,10 @@ class PanelComposer {
     const sending = this.input.send(sessionId, text, { clientId });
     this.track();
     const result = await sending;
-    if (result.status === 'refused' || result.status === 'noLive') composer.pending.delete(clientId);
+    if (result.status === 'refused' || result.status === 'noLive') {
+      composer.pending.delete(clientId);
+      this.queue.refused(entry, { clientId, text });
+    }
     if (undo && WRITTEN_NOTHING.has(result.status)) undo();
     this.report(entry, clientId, result);
     this.track();
@@ -970,18 +973,30 @@ class PanelComposer {
     if (clientId && refusal) this.panels.post(entry, panelProtocol.message('input.refused', { clientId, reason: String(result.reason || result.status).slice(0, 20) }));
   }
 
-  /** Nothing of `msg` was typed: the page takes its bubble back and puts the text in the box again, or the queue keeps it when there is no page. */
+  /**
+   * Nothing of `msg` was typed: the page takes its bubble back and puts the text in the box again, or asks for it above the box (`queue.undo`)
+   * when the box holds something else by then. Without a page the queue keeps it.
+   */
   turnAway(entry, msg, reason) {
-    if (!this.keepUnsent(entry, msg)) this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: String(reason).slice(0, 20) }));
+    if (this.keepUnsent(entry, msg)) return;
+    this.queue.refused(entry, msg);
+    this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: String(reason).slice(0, 20) }));
   }
 
-  /** When the tab is hidden there is no page to take `msg` back: it stays above the box as Not sent, with its files. True when it was kept so. */
+  /** When the tab is hidden there is no page to take `msg` back: it is kept. True when it was. */
   keepUnsent(entry, msg) {
     if (entry.ready) return false;
-    const files = this.state(entry).attachments.take(msg.attachments || []).map(({ kind, name, path, own }) => ({ kind, name, path, own: own === true }));
-    this.queue.wait(entry, { id: msg.clientId, text: msg.text, files, named: [], at: this.clock(), unsent: true });
-    this.queue.changed(entry);
+    this.keepAbove(entry, msg);
     return true;
+  }
+
+  /** `msg` stays above the box as Not sent, with its files, which leave the box. */
+  keepAbove(entry, msg) {
+    const { attachments: held } = this.state(entry);
+    const files = held.take(msg.attachments || []).map(({ kind, name, path, own }) => ({ kind, name, path, own: own === true }));
+    this.queue.wait(entry, { id: msg.clientId, text: msg.text, files, named: [], at: this.clock(), restored: this.clock(), unsent: true });
+    this.panels.post(entry, panelProtocol.message('composer.attachments', { items: held.list() }));
+    this.queue.changed(entry);
   }
 
   /**

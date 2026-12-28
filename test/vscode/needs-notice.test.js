@@ -226,10 +226,17 @@ test('safeFolder: a plain local absolute folder that exists or is known; never a
   assert.equal(await safeFolder(real, { isDirectory: async () => { throw new Error('EIO'); } }), undefined, 'a failed check');
 });
 
-test('registry: oversized or control-character values and too many sessions are dropped from a heartbeat', async () => {
+test('registry: a window with hundreds of chat tabs names them all', async () => {
+  const registry = new WindowRegistry(path.join(tempDir('test-needs-reg3-'), 'windows.json'));
+  const many = Array.from({ length: 500 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+  await registry.beat({ pid: 5103, startKey: 'k', intervalMs: 5000, sessions: many, folder: local('/work/a') });
+  const [read] = await registry.others(1);
+  assert.deepEqual([read.sessions, read.folder], [many, local('/work/a')]);
+});
+
+test('registry: oversized or control-character values are dropped from a heartbeat', async () => {
   const registry = new WindowRegistry(path.join(tempDir('test-needs-reg2-'), 'windows.json'));
-  const many = Array.from({ length: 31 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
-  await registry.beat({ pid: 5101, startKey: 'k', intervalMs: 5000, sessions: many, folder: `/${'a'.repeat(1100)}` });
+  await registry.beat({ pid: 5101, startKey: 'k', intervalMs: 5000, sessions: [SID, 'not-an-id'], folder: `/${'a'.repeat(1100)}` });
   await registry.beat({ pid: 5102, startKey: 'k', intervalMs: 5000, sessions: [`${SID}\n`], folder: '/work/a\u0007b' });
   const byPid = Object.fromEntries((await registry.others(1)).map((w) => [w.pid, w]));
   for (const pid of [5101, 5102]) {

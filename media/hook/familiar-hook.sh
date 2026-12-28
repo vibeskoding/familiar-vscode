@@ -15,10 +15,12 @@ drain() { cat > /dev/null; exit 0; }
 case $kind in PostToolUse|PostToolUseFailure|SessionStart|Stop|Interrupt|PermissionDenied) ;; *) drain ;; esac
 [ -n "$sp" ] && [ -d "$sp" ] && [ ! -L "$sp" ] && [ -O "$sp" ] || drain
 
-t0=$(date +%s%N 2> /dev/null)
-case $t0 in ''|*[!0-9]*) drain ;; esac
 now=$(date +%s 2> /dev/null)
 case $now in ''|*[!0-9]*) drain ;; esac
+# Nanoseconds, or whole seconds where date has no %N (some macOS versions print the letter).
+t0=$(date +%s%N 2> /dev/null)
+case $t0 in *[!0-9]*) t0= ;; esac
+[ "${#t0}" -ge 19 ] || t0=${now}000000000
 
 # Log only while a window listens (a lease that ran out less than two minutes ago counts): with no window the log would only grow.
 listening=

@@ -13,7 +13,8 @@ const { hasUnsafe, isNetworkPath, isAbsolute } = require('./path-scan');
 const DEFAULT_TTL_MS = 15000;
 const FUTURE_SLACK_MS = 5000;
 const MAX_ENTRIES = 64;
-const MAX_FILE_BYTES = 4096;
+/** The most of an untrusted heartbeat file that is read: room for over 6,000 session ids of 39 bytes, so it never limits the tabs of a window. */
+const MAX_FILE_BYTES = 256 * 1024;
 const MAX_START_KEY_CHARS = 100;
 const MIN_INTERVAL_MS = 1000;
 const MAX_INTERVAL_MS = 3600000;
@@ -55,10 +56,9 @@ function validInterval(value) {
  * What a window may say about itself besides being alive: the sessions it has a chat tab of (session ids, ids.js), whether it has the focus,
  * its first folder (a plain local absolute path, plainLocalFolder above). O(sessions + folder).
  */
-const MAX_SESSIONS = 30;
 function extrasOf(e) {
   const out = {};
-  if (Array.isArray(e.sessions) && e.sessions.length <= MAX_SESSIONS && e.sessions.every((s) => typeof s === 'string' && isSessionId(s))) out.sessions = e.sessions;
+  if (Array.isArray(e.sessions) && e.sessions.every((s) => typeof s === 'string' && isSessionId(s))) out.sessions = e.sessions;
   if (typeof e.focused === 'boolean') out.focused = e.focused;
   if (plainLocalFolder(e.folder) !== undefined) out.folder = e.folder;
   return out;

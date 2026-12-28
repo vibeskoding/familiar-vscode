@@ -152,7 +152,6 @@ codes; checked field by field when read.
 | `cli.missing` | settings | error | Familiar started a Claude Code CLI call | The CLI was not found |
 | `window.record` | settings | warning | Familiar recorded this window | The record failed |
 | `panel.load` | open | error | Load a chat tab | The tab did not load |
-| `panel.limit` | open | warning | Open another chat tab | The tab limit was reached |
 | `panel.action` | transcript | error | An action in the chat panel | The action failed |
 | `diff.open` | diffs | error | Open the changes of a session | The diff did not open |
 | `link.refused` | transcript | warning | Click a link in the chat | The link was not opened |

@@ -15,6 +15,8 @@ const { cliMessage, requireTrust } = require('./cli');
 const { NOOP } = require('./lifecycle');
 
 const LABEL_ESCAPE = /\$\(/g;
+/** Where the job of a session that was started for a draft tab is kept until the tab has it, one key per draft: the start may outlive the window. */
+const STARTED_KEY = 'familiar.startedJob.';
 /** The quick pick item that opens the folder picker. */
 const BROWSE = Symbol('browse');
 
@@ -24,16 +26,19 @@ const plainLabel = (label) => label.replace(LABEL_ESCAPE, '\\$(');
 class PanelSessions {
   /**
    * `panels` (the ChatPanels this belongs to), `life`, `data` (the views' data), `folders()` (open workspace folders), `starter`
-   * (`{ available, start(cwd, isCancelled) }`, see `panel-newchat.startSession`), `allSessions` (`{ listAll() }`, the saved
+   * (`{ available, start(cwd, isCancelled, args) }`, see `panel-newchat.startSession`), `memento` (the window's own store), `refreshList()` (asks for
+   * a fresh listing, which arrives in `data.sessions`), `allSessions` (`{ listAll() }`, the saved
    * conversations of every folder, or undefined), `index` (the transcript search index, or undefined), `configDir` and `cardSettings(key)`
    * (the approval hook's settings for one session, `{ args }`; throws when cards are off).
    */
-  constructor({ panels, life, data, folders, starter, allSessions, index, configDir, cardSettings }) {
+  constructor({ panels, life, data, folders, starter, memento, refreshList, allSessions, index, configDir, cardSettings }) {
     this.panels = panels;
     this.life = life;
     this.data = data;
     this.folders = folders;
     this.starter = starter;
+    this.memento = memento;
+    this.refreshList = refreshList;
     this.allSessions = allSessions;
     this.index = index;
     this.configDir = configDir;
@@ -80,13 +85,59 @@ class PanelSessions {
 
   /** Start the background session of `draft` and attach the tab to it; a failure stays in the tab, with Retry. */
   async startDraft(draft) {
-    const result = await this.starter.start(draft.state.cwd, () => draft.disposed || this.life.disposed, await this.hookArgs(draft.state.draftId));
-    if (draft.disposed || this.life.disposed) return;
+    const isCancelled = (jobId) => {
+      const over = this.isOver(draft);
+      if (!over) this.noteStarted(draft, jobId);
+      return over;
+    };
+    const result = await this.starter.start(draft.state.cwd, isCancelled, await this.hookArgs(draft.state.draftId));
+    if (this.isOver(draft)) return;
     if (!result.ok) {
+      this.noteStarted(draft, result.jobId);
       this.fail(draft, result);
       return;
     }
-    this.panels.attachDraft(draft, result);
+    this.takeStarted(draft, result);
+  }
+
+  /** True when the tab of `draft` closed or the window ends: nothing may be attached to it any more. */
+  isOver(draft) {
+    return draft.disposed || this.life.disposed;
+  }
+
+  /** Keep the job that was started for `draft`, so that neither Retry nor a window reload starts a second one. */
+  noteStarted(draft, jobId) {
+    if (ids.isJobId(jobId) && jobId !== this.startedJob(draft)) this.keepStarted(draft, jobId);
+  }
+
+  keepStarted(draft, jobId) {
+    Promise.resolve(this.memento.update(`${STARTED_KEY}${draft.state.draftId}`, jobId)).catch(NOOP);
+  }
+
+  /** The job that was started for `draft` and that no tab has yet, or undefined. O(1). */
+  startedJob(draft) {
+    const jobId = draft.state.draftId && this.memento.get(`${STARTED_KEY}${draft.state.draftId}`);
+    return ids.isJobId(jobId) ? jobId : undefined;
+  }
+
+  /** The tab of `draft` closed, or its session has a tab or is gone: the note of its job goes. */
+  forgetStarted(draft) {
+    if (draft.state.draftId) this.keepStarted(draft, undefined);
+  }
+
+  /** `draft` becomes the tab of the listed session `found` (`{ jobId, sessionId, row }`). */
+  takeStarted(draft, found) {
+    this.forgetStarted(draft);
+    this.panels.attachDraft(draft, found);
+  }
+
+  /** The views redrew: a tab that gave up on its session takes it once it is listed. O(rows) for each such tab. */
+  attachLate(draft) {
+    const jobId = draft.startError ? this.startedJob(draft) : undefined;
+    const row = jobId && panelNewchat.findStarted(this.data.sessions, { jobId });
+    if (!row) return;
+    this.panels.restartDraft(draft);
+    this.takeStarted(draft, { jobId: row.id, sessionId: row.sessionId, row });
   }
 
   /** True when agent view is off in `folder` (the starter says; a test starter without the check says no). */
@@ -94,14 +145,35 @@ class PanelSessions {
     return typeof this.starter.off === 'function' && await this.starter.off(folder);
   }
 
-  /** Retry of a failed start; while agent view is off there, the terminal again, never another `--bg` that is refused the same way. */
+  /**
+   * Retry of a failed start. A session that was started before and only not listed in time is looked for first: a second one starts only when that
+   * one is still not listed after the same wait. While agent view is off there, the terminal again, never another `--bg` that is refused the same way.
+   */
   async retryStart(draft) {
-    if (!draft.startError || !draft.state.draftId || !this.starter.available) return;
-    if (await this.agentViewOff(draft.state.cwd)) {
+    const canRetry = () => !this.isOver(draft) && Boolean(draft.startError && draft.state.draftId);
+    if (!canRetry() || !this.starter.available) return;
+    const off = await this.agentViewOff(draft.state.cwd);
+    // Meanwhile a redraw may have given the tab its session (`attachLate`), or another press of Retry went ahead.
+    if (!canRetry()) return;
+    if (off) {
       await this.starter.fallback(draft.state.cwd);
       return;
     }
     this.panels.restartDraft(draft);
+    const jobId = this.startedJob(draft);
+    if (jobId) {
+      const list = () => {
+        this.refreshList();
+        return this.data.sessions;
+      };
+      const found = await panelNewchat.waitForJob({ jobId, list, sleep: (ms) => this.life.sleep(ms), isCancelled: () => this.isOver(draft) });
+      if (this.isOver(draft)) return;
+      if (found.ok) {
+        this.takeStarted(draft, found);
+        return;
+      }
+      this.forgetStarted(draft);
+    }
     await this.startDraft(draft);
   }
 
@@ -156,13 +228,15 @@ class PanelSessions {
 
   /**
    * Called when the views redraw: every tab that knows its job follows it. A new session id (after `/clear`) moves the tab to that session;
-   * a new working folder (after `/cd`) updates the tab's folder. Either one raises a typed event for the transcript to act on.
+   * a new working folder (after `/cd`) updates the tab's folder. Either one raises a typed event for the transcript to act on. A tab whose new
+   * session was listed too late gets it now.
    * O(tabs x rows).
    */
   followAll() {
     const rows = this.data.sessions;
     for (const entry of [...this.panels.entries.values()]) {
-      const { jobId, sessionId } = entry.state;
+      const { jobId, sessionId, draftId } = entry.state;
+      if (draftId) this.attachLate(entry);
       if (!jobId || !sessionId) continue;
       const change = panelFollow.changeOf(entry.state, rows);
       if (change && change.sessionId) this.moveTo(entry, change);
@@ -185,6 +259,8 @@ class PanelSessions {
     }
     const rows = this.panels.sessionRows(change.sessionId);
     this.panels.update(entry, { sessionId: change.sessionId, jobId: change.jobId, ...(change.cwd ? { cwd: change.cwd } : {}) });
+    this.panels.cards.follow(entry, from).catch(NOOP);
+    this.panels.planReview.follow(from, change.sessionId);
     // The new session shows the name the job carries; without one the tab keeps the title it had.
     if (panelHistory.isNamed(rows)) this.panels.update(entry, { title: panelProtocol.cleanTitle(panelHistory.labelOf(rows), entry.state.title) });
     this.panels.badge.apply(entry);

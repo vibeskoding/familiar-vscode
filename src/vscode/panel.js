@@ -64,8 +64,6 @@ const { SessionEvents, TYPES } = require('../core/session-events');
 const { PANEL_MESSAGES: REPORT_MESSAGES } = require('./report');
 
 const VIEW_TYPE = 'familiar.panel';
-/** At most this many panel tabs at once. */
-const MAX_PANELS = 30;
 const NONCE_BYTES = 18;
 const MEDIA_DIR = ['media', 'panel'];
 /** The page's bundled scripts and the diagram library (built by esbuild.js; not in the repository). */
@@ -140,7 +138,7 @@ class ChatPanels {
     /** The opens that wait for the editor to revive a restored tab (`nextRevive`). */
     this.reviveWaiters = new Set();
     this.counter = 0;
-    this.sessions = new PanelSessions({ panels: this, life, data, folders, starter, allSessions, index, configDir, cardSettings: (key) => this.cards.sessionSettings(key) });
+    this.sessions = new PanelSessions({ panels: this, life, data, folders, starter, memento: context.workspaceState, refreshList: () => { if (jobs && jobs.refresh) jobs.refresh(); }, allSessions, index, configDir, cardSettings: (key) => this.cards.sessionSettings(key) });
     this.badge = new PanelBadge({ icons: this.tabIcons() });
     this.needWatch = new NeedWatch({
       configDir,
@@ -529,7 +527,7 @@ class ChatPanels {
     return this.sessions.newSession(undefined, folder);
   }
 
-  /** The tab of a new session (a draft): always a new tab, whatever else is open (up to MAX_PANELS). `PanelSessions` starts the session behind it. */
+  /** The tab of a new session (a draft): always a new tab, whatever else is open. `PanelSessions` starts the session behind it. */
   openDraft(cwd) {
     this.counter += 1;
     const draftId = `n${Date.now().toString(36)}${this.counter}`;
@@ -712,12 +710,8 @@ class ChatPanels {
     if (!entry.disposed && !entry.panel.visible && entry.names !== this.namesIn(entry)) this.reloadPage(entry);
   }
 
-  /** A new tab for `state`, or undefined (and one notice) when the limit is reached or the page cannot be built. */
+  /** A new tab for `state`, or undefined (and one notice) when the page cannot be built. */
   create(state) {
-    if (this.entries.size >= MAX_PANELS) {
-      notify.warn(panelCopy.copy('plc.limit'));
-      return undefined;
-    }
     let panel;
     try {
       panel = vscode.window.createWebviewPanel(VIEW_TYPE, state.title, { viewColumn: vscode.ViewColumn.Active }, { ...this.webviewOptions(), retainContextWhenHidden: false });
@@ -913,6 +907,7 @@ class ChatPanels {
   }
 
   drop(entry) {
+    this.sessions.forgetStarted(entry);
     this.composer.drop(entry);
     this.digest.drop(entry);
     this.chat.drop(entry);
@@ -930,7 +925,7 @@ class ChatPanels {
     return this.entries.has(sessionId);
   }
 
-  /** The ids of the sessions with a tab here, sorted (a stable string for the views' change check). O(n log n), n <= MAX_PANELS. */
+  /** The ids of the sessions with a tab here, sorted (a stable string for the views' change check). O(n log n), n = open tabs. */
   openIds() {
     return [...this.entries.values()].map((e) => e.state.sessionId).filter(Boolean).sort();
   }
@@ -1178,4 +1173,4 @@ class ChatPanels {
   }
 }
 
-module.exports = { ChatPanels, VIEW_TYPE, MAX_PANELS, unavailableInput, unavailableStarter, plainLabel };
+module.exports = { ChatPanels, VIEW_TYPE, unavailableInput, unavailableStarter, plainLabel };

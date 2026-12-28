@@ -125,6 +125,22 @@ test('buildDecision plan: approve echoes the input, keep planning is a deny with
   assert.equal(hook.buildDecision('plan', req, null), undefined);
 });
 
+test('a decision that repeats the whole input fits: a plan over 64 KiB, a long question, and the limit itself', () => {
+  assert.ok(hook.LIMITS.DECISION_BYTES > hook.LIMITS.REQUEST_BYTES, 'any request that can be shown can be answered');
+  const plan = { toolName: 'ExitPlanMode', toolInput: { plan: '\u00e9'.repeat(70000) } };
+  for (const choice of ['approve', 'auto']) {
+    const decision = hook.buildDecision('plan', plan, { choice });
+    assert.ok(hook.isDecision(decision), choice);
+    assert.equal(parse(decision).decision.updatedInput.plan, plan.toolInput.plan, 'the plan is whole');
+  }
+  const question = 'q'.repeat(70000);
+  assert.ok(hook.isDecision(hook.buildDecision('question', { toolName: 'AskUserQuestion', toolInput: { questions: [{ question, options: [] }] } }, { answers: { [question]: 'A' } })));
+  const allow = hook.buildDecision('permission', {}, { choice: 'once' });
+  const atLimit = allow + ' '.repeat(hook.LIMITS.DECISION_BYTES - allow.length);
+  assert.ok(hook.isDecision(atLimit));
+  assert.ok(!hook.isDecision(`${atLimit} `), 'one byte over');
+});
+
 test('cleanNote: controls, bidi and tag characters out, line breaks kept, capped', () => {
   assert.equal(hook.cleanNote('a\u202Eb\u0000c\u200Bd\u{E0041}e', ''), 'abcde');
   assert.equal(hook.cleanNote('line1\r\nline2\rline3', ''), 'line1\nline2\nline3');

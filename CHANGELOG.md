@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- A background session whose conversation is kept under another folder than the one it is listed with (its job worked in a worktree) stays in Background and in search, opens, and keeps running when its tab closes. It was taken for an empty chat and offered for removal. Remove on an empty chat no longer removes a job that may have a worktree of its own.
+
 ## [2.3.0] - 2026-12-29
 
 The sidebar shows which session you are in, and a session can be renamed in any state. 73 commands and 27 settings in total (no change).

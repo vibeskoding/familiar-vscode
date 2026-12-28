@@ -201,6 +201,7 @@ module.exports = {
   text: require('./text'),
   'todo-list': require('./todo-list'),
   'tool-summary': require('./tool-summary'),
+  'transcript-file': require('./transcript-file'),
   'transcript-images': require('./transcript-images'),
   'transcript-index': require('./transcript-index'),
   'transcript-items': require('./transcript-items'),

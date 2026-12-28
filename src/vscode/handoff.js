@@ -5,6 +5,7 @@ const notify = require('./notify');
 const { host, ids, model, sources, target: folderTarget, tasks, text, 'resume-copy': resumeCopy } = require('../core');
 const { cfg, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, RECENT_LIST_MS, status } = require('./editor');
 const { cliMessage, isTrusted, requireTrust } = require('./cli');
+const { conversationOf } = require('../core/transcript-file');
 const switches = require('./switches');
 const agentView = require('./agent-view');
 
@@ -336,11 +337,17 @@ class Handoff {
     }
   }
 
-  /** A session without a transcript (closed before its first message) cannot be opened: offer to remove its row. */
+  /**
+   * A session without a transcript (closed before its first message) cannot be opened: offer to remove its row. `claude rm` also deletes a
+   * worktree of the job's own, so only a job known to have none is removed.
+   */
   async refuseEmpty(s) {
     const choice = await notify.info(
       `"${model.labelOf(s)}" is an empty chat: no message was sent, so there is nothing to open.`, 'Remove');
-    if (choice === 'Remove') await this.deps.runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
+    if (choice === 'Remove') {
+      if (await sources.jobSharesFolder(host.configDir(), s.id)) await this.deps.runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
+      else notify.info(`"${text.forNotice(model.labelOf(s))}" was not removed: its background job has a worktree of its own (or a state Familiar cannot read), and removing the job could delete that worktree.`);
+    }
     this.deps.tick();
   }
 
@@ -563,9 +570,11 @@ class Handoff {
       const reopened = chatTabs().some((t) => t.label === label) && !model.panelChatWithLabel(now, label, s.sessionId);
       if (now.some((x) => x.sessionId === s.sessionId && model.runsElsewhere(x, s.pid))) return;
       if (reopened) return 'tab';
-      if (!await sources.hasConversation(s.sessionId, s.cwd)) return;
+      // A conversation continues only in the folder it is kept under, which is not the listed one after a `/cd` or in a worktree.
+      const { conversation, cwd } = await conversationOf(s.sessionId, s.cwd);
+      if (!conversation) return;
       const prompt = !explicit && wasBusy && cfg().get('continueOnClose') ? CONTINUE_PROMPT : undefined;
-      const { copy } = await this.resumeInBackground(s, s.name || label, prompt, now);
+      const { copy } = await this.resumeInBackground({ ...s, cwd }, s.name || label, prompt, now);
       if (copy) {
         // The panel says it under its box for the user's own Send or Continue here.
         if (!explicit) this.sayCopy(s.name || label, copy);

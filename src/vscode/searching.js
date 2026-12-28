@@ -33,7 +33,7 @@ class Searching {
       const known = byId.get(s.sessionId) || {};
       byId.set(s.sessionId, { ...known, ...s, title: known.title });
     }
-    return [...byId.values()].filter((s) => s.cwd).map((s) => ({ session: s, file: sources.transcriptOf(s.sessionId, s.cwd) }));
+    return [...byId.values()].filter((s) => s.cwd).map((s) => ({ session: s, file: s.file || sources.transcriptOf(s.sessionId, s.cwd) }));
   }
 
   /** Cancel the search that is running now (a newer keystroke makes its answer stale). */

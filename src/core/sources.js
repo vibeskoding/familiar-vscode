@@ -11,6 +11,7 @@ const { CopyFinder, firstMessageOf } = require('./forks');
 const { SingleFlight } = require('./util');
 const { countPending } = require('./work-scan');
 const { SessionFiles } = require('./terminal-waiting');
+const { transcriptOf, findTranscript, locateTranscript, isMissing } = require('./transcript-file');
 
 const TAIL_BYTES = 262144;
 
@@ -18,13 +19,10 @@ const TAIL_BYTES = 262144;
 const unlessSame = (rows, out) => (out.some((s, i) => s !== rows[i]) ? out : rows);
 const MAX_STATE_BYTES = 1024 * 1024;
 
-/** Transcript file of a session started in `cwd`; undefined for an invalid session id or folder. `p` is the path flavour (path.win32 for a Windows layout). */
-function transcriptOf(sessionId, cwd, configDir = host.configDir(), p = path) {
-  if (!ids.isSessionId(sessionId) || !ids.isAbsolutePath(cwd, p)) return undefined;
-  return p.join(configDir, 'projects', model.encodeProjectDir(cwd), `${sessionId}.jsonl`);
-}
-
-/** True when the session has at least one turn on disk; a chat closed before its first message has none. */
+/**
+ * True when the session has at least one turn on disk under the project folder of `cwd`: the CLI can resume it there. A conversation kept under another
+ * folder is found by `conversationOf` (transcript-file.js), which also says where it can be resumed.
+ */
 async function hasConversation(sessionId, cwd, configDir = host.configDir()) {
   const file = transcriptOf(sessionId, cwd, configDir);
   if (!file) return false;
@@ -216,7 +214,7 @@ class AgentsSource {
    */
   async withPendingTasks(s) {
     if (!model.isIdleWorking(s)) return s;
-    const file = transcriptOf(s.sessionId, s.cwd, this.configDir);
+    const file = await locateTranscript(s.sessionId, { configDir: this.configDir, hint: s.cwd });
     const count = file ? await countPending(file, s.startedAt).catch(() => undefined) : undefined;
     if (count > 0) this.pending.set(s.id, count);
     else this.pending.delete(s.id);
@@ -230,16 +228,24 @@ class AgentsSource {
   }
 
   /**
-   * Add `lastActivity` (the transcript's last write); `empty` only when the transcript does not exist (no message sent).
-   * Any other failure (no permission, a busy file) leaves the row as it is: an open chat must not vanish over a read error.
+   * Add `lastActivity` (the transcript's last write), and `file` when the transcript is not under the row's own folder; `empty` only when no project
+   * folder holds one (no message sent). Any other failure (no permission, a busy file) leaves the row as it is: an open chat must not vanish over a
+   * read error. One stat; `findTranscript` only for a row without a transcript where the listing says.
    */
   async withLastActivity(s) {
-    const file = transcriptOf(s.sessionId, s.cwd, this.configDir);
-    if (!file) return s;
+    const own = transcriptOf(s.sessionId, s.cwd, this.configDir);
+    if (!own) return s;
+    const lastActivityOf = async (file) => (await fs.promises.stat(file)).mtimeMs;
     try {
-      return { ...s, lastActivity: (await fs.promises.stat(file)).mtimeMs };
+      return { ...s, lastActivity: await lastActivityOf(own) };
     } catch (e) {
-      return e && (e.code === 'ENOENT' || e.code === 'ENOTDIR') ? { ...s, empty: true } : s;
+      if (!isMissing(e)) return s;
+    }
+    try {
+      const file = await findTranscript(s.sessionId, { configDir: this.configDir });
+      return file ? { ...s, file, lastActivity: await lastActivityOf(file) } : { ...s, empty: true };
+    } catch {
+      return s;
     }
   }
 
@@ -262,7 +268,7 @@ class AgentsSource {
 
   /** `{ marks, settled, at }` of a row's transcript, or undefined when it cannot be read. */
   async forkMarksOf(s) {
-    const file = transcriptOf(s.sessionId, s.cwd, this.configDir);
+    const file = s.file || transcriptOf(s.sessionId, s.cwd, this.configDir);
     const head = file && await host.readHead(file, host.HEAD_BYTES).catch(() => '');
     if (!head) return undefined;
     const parents = forkParentsIn(head, s.sessionId);

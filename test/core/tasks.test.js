@@ -195,7 +195,8 @@ test('pendingFor finds the transcript of a session in a config folder, and gives
   const file = sources.transcriptOf(SID, cwd, configDir);
   h.writeJsonl(file, [agentLaunch('a1'), agentLaunch('a2'), delivered('a1', 'completed')]);
   assert.equal(await tasks.pendingFor({ sessionId: SID, cwd }, { configDir }), 1);
-  assert.equal(await tasks.pendingFor({ sessionId: SID, cwd: path.join(configDir, 'other') }, { configDir }), undefined, 'no transcript there');
+  assert.equal(await tasks.pendingFor({ sessionId: SID, cwd: path.join(configDir, 'other') }, { configDir }), 1, 'found by its id in another folder');
+  assert.equal(await tasks.pendingFor({ sessionId: SID.replace(/.$/, '0'), cwd }, { configDir }), undefined, 'no transcript');
   assert.equal(await tasks.pendingFor({ sessionId: 'bad', cwd }, { configDir }), undefined);
   assert.equal(await tasks.pendingFor(undefined, { configDir }), undefined);
 });

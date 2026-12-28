@@ -18,7 +18,7 @@ const ENTRIES = Object.freeze({
   'restore.failed': ['manage', 'error', 'Restore a deleted session', 'The restore failed', 'Could not restore "{}": {}', 'Could not find "{}" in the trash ({}).'],
   'move.failed': ['manage', 'error', 'Move a session to another folder', 'The move failed', 'Could not move "{}": {}', 'Cannot move to that folder: {}', '"{}" has no valid session id or folder, so it cannot be moved.'],
   'move.settings': ['manage', 'warning', 'Move a session to another folder', 'The previous folder was not added to the project settings', "The previous folder was not added to the project's Claude Code settings: {}"],
-  'rename.failed': ['manage', 'error', 'Rename a session', 'The rename failed', 'Rename failed: {}', '"{}" did not stop, so it was not renamed.', '"{}" is working; rename it once it is idle.'],
+  'rename.failed': ['manage', 'error', 'Rename a session', 'The rename failed', 'Rename failed: {}'],
   'open.folder': ['open', 'error', 'Open a session', 'Its folder is not available', '"{}" cannot open: its folder {} is not available ({}). Make it available again, for example by mounting its drive.', 'Could not open the window of that folder: {}'],
   'open.failed': ['open', 'error', 'Open a session', 'The session did not open', 'Could not open "{}": {}', 'Could not open "{}" in the chat panel: {}', 'The Claude Code chat panel refused "{}". {}', 'Close the chat of "{}" first (it is not in a tab).'],
   'open.terminal': ['background', 'error', 'Open a session in a terminal', 'The terminal did not open', 'Could not open "{}" in a terminal: {}'],

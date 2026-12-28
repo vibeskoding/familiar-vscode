@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - The sidebar highlights the session you are in on every row it has (Projects, Background, Archived, Search): its text takes the theme's list highlight colour and a small arrow stands at the end of the row. It follows the active editor tab (a Familiar chat, a Claude Code chat, a terminal that runs a session), leaves when another kind of editor is active, and never scrolls the list, selects a row or takes the focus.
 
+### Fixed
+
+- Rename Session works in every state instead of asking you to wait: a working session is renamed at once (`/rename` is typed into it, nothing is stopped), and a session open in a terminal or in another window gets its new title written to its transcript. While a permission prompt, question or dialog waits, the new name is shown and applied after your answer. An idle background session is no longer stopped to be renamed, and renaming a saved conversation no longer starts a temporary background job.
+
 ## [2.2.0] - 2026-12-27
 
 Reopened chats are drawn from this device, a sent message outlives its tab, and no approval card shows for a request already answered elsewhere. 73 commands and 27 settings in total (Clear Saved Chats on This Device is new).

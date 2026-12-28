@@ -70,7 +70,7 @@ test('D3: every row of the session counts: a panel row listed after the backgrou
   }
 });
 
-test('D1: Rename stops a waiting job without a process id before it wakes the conversation', async () => {
+test('D1: Rename leaves a waiting job without a process id alone: no stop, no wake, and the name is kept for later', async () => {
   const t = window({ rows: [], answers: [] });
   try {
     const a = t.dir('proj-a');
@@ -79,8 +79,9 @@ test('D1: Rename stops a waiting job without a process id before it wakes the co
     t.rows.push(row);
     t.run.fake.state.input = 'New name';
     await t.command('familiar.rename', { session: row });
-    await waitFor(() => t.stub.jobCalls().length > 0, 'the stop');
-    assert.deepEqual(t.stub.jobCalls()[0], ['stop', row.id]);
+    assert.deepEqual(t.stub.jobCalls(), []);
+    assert.equal(t.stub.calls.some((c) => c.includes('--resume')), false);
+    assert.equal(t.run.context.globalState.get(`familiar.rename.${sid(1)}`).name, 'New name');
   } finally {
     t.cleanup();
   }

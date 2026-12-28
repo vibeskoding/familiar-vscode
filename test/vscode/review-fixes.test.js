@@ -82,19 +82,15 @@ test('a newly opened tab for an idle background session still hands it over with
   }
 });
 
-test('rename is refused for a terminal session and for a chat in another window, with no CLI call', async () => {
+test('rename of a terminal session and of a chat in another window is not refused and runs no CLI command', async () => {
   const stub = stubRun(() => []);
   const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath }, input: 'New name' });
   try {
     const { commands } = run.fake.vscode;
     await commands.executeCommand('familiar.rename', { session: row({ kind: 'interactive', id: undefined, pid: 4242 }) });
     await commands.executeCommand('familiar.rename', { session: row({ kind: 'interactive', id: undefined, pid: 4242, inOtherWindow: true }) });
-    const warnings = run.fake.state.messages.filter((m) => m.level === 'warning').map((m) => m.message);
-    assert.equal(warnings.length, 2);
-    assert.match(warnings[0], /running in a terminal; close it first/);
-    assert.match(warnings[1], /chat panel of another window; rename it there/);
+    assert.deepEqual(run.fake.state.messages.filter((m) => m.level === 'warning'), []);
     assert.equal(stub.calls.filter((a) => !['agents', '--version'].includes(a[0])).length, 0);
-    assert.equal(run.fake.state.messages.some((m) => /Rename failed/.test(m.message)), false);
   } finally {
     stub.restore();
     run.cleanup();

@@ -830,7 +830,7 @@
         },
         {
           "command": "familiar.rename",
-          "when": "(viewItem =~ /^(active\\.panelHere$|projects\\.(saved|bg\\.|panelHere$)|background\\.(bg\\.|panelHere$))/ || viewItem =~ /^archived(\\.running)?$/) && isWorkspaceTrusted",
+          "when": "(viewItem =~ /^(active\\.panel(Here|Other)$|projects\\.(saved|bg\\.|panel(Here|Other)$)|background\\.(bg\\.|panel(Here|Other)$))/ || viewItem =~ /^archived(\\.running)?$/) && isWorkspaceTrusted",
           "group": "2_edit@0"
         },
         {

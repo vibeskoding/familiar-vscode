@@ -66,8 +66,12 @@ class SessionWatch {
     ];
   }
 
-  /** Publish `changed`, folding a burst: at once, then at most once more when the quiet time ends. */
+  /**
+   * Publish `changed`, folding a burst: at once, then at most once more when the quiet time ends. It is noted too: the listing asked for now may
+   * join one that began before the change, and then the poll must list again.
+   */
   poke() {
+    this.noted();
     if (this.quiet) {
       this.pending = true;
       return;

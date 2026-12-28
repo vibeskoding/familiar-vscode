@@ -217,11 +217,13 @@ function watching(rows = []) {
   const { SessionWatch } = require('../../src/vscode/session-watch');
   const events = new SessionEvents();
   const seen = [];
-  events.subscribe((e) => seen.push(e));
+  /** The order of what the watcher says: `noted` before each `changed`. */
+  const said = [];
+  events.subscribe((e) => { seen.push(e); said.push(e.type); });
   const configDir = path.join(tempDir('test-watch-'), 'claude');
   fs.mkdirSync(path.join(configDir, 'projects', 'p'), { recursive: true });
   const watch = new SessionWatch({
-    events, life: t.life, configDir, list: async () => rows, settleMs: 5, coalesceMs: 5,
+    events, life: t.life, configDir, list: async () => rows, noted: () => said.push('noted'), settleMs: 5, coalesceMs: 5,
     sessionOfJob: (id) => (id === 'abcd0001' ? panelSid(1) : undefined),
   });
   // The watchers hand their work to these three; keeping its promises lets a test wait for the work itself, however slow the file system is.
@@ -243,7 +245,7 @@ function watching(rows = []) {
   const [projects, jobs] = t.fake.state.watchers.slice(-2);
   const uri = (...parts) => t.fake.vscode.Uri.file(path.join(configDir, ...parts));
   return {
-    watch, events, seen, configDir, projects, jobs, uri, settled,
+    watch, events, seen, said, configDir, projects, jobs, uri, settled,
     gone: () => seen.filter((e) => e.type === 'gone').map((e) => [e.sessionId, e.reason]),
     cleanup() {
       for (const d of disposables) d.dispose();
@@ -522,6 +524,20 @@ test('custom grouping lists the sessions directly while there is no group; the f
     await until(['Chat 1', 'Chat 2'], 'the flat list again');
   } finally {
     t.cleanup();
+  }
+});
+
+test('a change is noted before it is published, also one that a burst folds away', async () => {
+  const w = watching();
+  try {
+    w.said.length = 0;
+    w.watch.poke();
+    w.watch.poke();
+    assert.deepEqual(w.said, ['noted', 'changed', 'noted']);
+    await w.settled();
+    assert.equal(w.said.filter((s) => s === 'changed').length, 2);
+  } finally {
+    w.cleanup();
   }
 });
 

@@ -107,9 +107,11 @@ thing to show (`waitPast`, with the timer it outwaits named) and no retries. A f
 | | Closing the notification does nothing | open-flow | No terminal, no `claude` call but the listing, no request for another window (`pending.json`), no chat panel URI |
 | | Leaving it until the toast hides by itself does nothing | open-flow | Same checks |
 | | Open in Terminal opens a terminal and the fake CLI receives `attach <job id>` | open-flow | That is the only call; no other window, no chat panel |
-| `active-session.e2e.js` | The active session is highlighted on its rows in Projects and Background, follows a tab switch and survives the polls | e2, e8 | A text editor clears it; no row is selected and the sidebar has no focus |
-| | A folder expanded after the tab opened draws its row highlighted | e2, e8 | Nothing is marked while the folder is closed; the click in the sidebar keeps the mark |
-| | A terminal tab marks the session attached in it | e2, e8 | A terminal of the panel area that becomes the active one does not move the mark |
+| `active-session.e2e.js` | The active session is the selected row in Projects and Background and follows a tab switch | e2, e8 | The sidebar takes no focus; a text editor changes nothing |
+| | A closed folder, a closed section and another view container are not opened; the row is selected when the user opens them | e2, e8 | The folder and the section stay closed over the polls |
+| | A row or several rows the user selects stay until another session is active | e2, e8 | Checked over the polls |
+| | A row that goes away and comes back is selected again | e2, e8 | |
+| | A terminal tab selects the session attached in it | e2, e8 | A terminal of the panel area that becomes the active one does not move the selection |
 | | A session row dragged to the editor area does nothing in its own window; the same data in another window opens the session | e2, e8 | No error tab, only the tab of the session |
 | `moving.e2e.js` | Move to This Project (palette, session picked in the quick pick) runs `/cd <folder of this window>` | open-flow | No terminal, no panel URI, no `attach`; the row is at the top of Background and in Projects with polling switched off |
 | | Change Directory... (session, then folder picked) runs `/cd` | open-flow | Same |

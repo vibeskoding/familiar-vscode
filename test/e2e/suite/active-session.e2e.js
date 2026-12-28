@@ -1,7 +1,7 @@
 'use strict';
-// The session the user is in is highlighted on every row it has in the sidebar, in the drawn window: the text takes the theme's list
-// highlight colour and a sign stands at the end of the row (src/vscode/active-session.js). It follows the active editor tab, leaves with an
-// editor that is no session, and reaches the rows of a folder that is expanded later. The sidebar takes no focus and selects no row for it.
+// The row of the session the user is in is the selected row of every section that draws it, in the drawn window
+// (src/vscode/active-session-mark.js). It follows the active editor tab, waits for a closed folder or section instead of opening it, takes no
+// focus, and leaves what the user selects alone until another session is active.
 const assert = require('node:assert/strict');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const vscode = require('vscode');
@@ -10,49 +10,54 @@ const session = require('../lib/session');
 const { sessionArg } = require('../lib/panel');
 const { needs } = require('../lib/features');
 const { bounded, waitFor } = require('../lib/wait');
-const { rowPoint } = require('../lib/workbench');
+const { openPane, rowPoint } = require('../lib/workbench');
 
 const DRAG_MS = 5000;
+const CTRL = process.platform === 'darwin' ? 4 : 2;
 const [LOGIN, BILLING, NOTES] = BACKGROUND;
 const [, NESTED] = SAVED;
 
-/** The rows drawn highlighted, as `<section>: <text>`, and the ones the tree selected; a label's own decoration sets its colour. */
+/** The selected rows as `<section>: <text>`, the folders that are open, the sections that are closed, and whether the sidebar has the focus. */
 const drawn = () => session.cdp().evaluate(() => {
-  const probe = document.querySelector('.monaco-workbench').appendChild(document.createElement('i'));
-  probe.style.color = 'var(--vscode-list-highlightForeground)';
-  const highlight = getComputedStyle(probe).color;
-  probe.remove();
-  const rows = [...document.querySelectorAll('.part.sidebar .pane')].flatMap((pane) => {
-    const title = pane.querySelector('.pane-header .title').textContent.trim();
-    return [...pane.querySelectorAll('.monaco-list-row')].map((row) => {
-      const label = row.querySelector('.monaco-icon-label');
-      const after = getComputedStyle(label, '::after').content;
-      const badge = label.querySelector('.monaco-decoration-badge-content');
-      return {
-        at: `${title}: ${row.querySelector('.label-name').textContent}`, coloured: getComputedStyle(label).color === highlight,
-        signed: Boolean(badge && badge.textContent.trim()) || !['none', 'normal', '""'].includes(after), selected: row.classList.contains('selected'),
-      };
-    });
-  });
+  const panes = [...document.querySelectorAll('.part.sidebar .pane')].map((pane) => ({
+    title: pane.querySelector('.pane-header .title').textContent.trim(), header: pane.querySelector('.pane-header'), rows: [...pane.querySelectorAll('.monaco-list-row')],
+  }));
+  const named = (wanted) => panes.flatMap(({ title, rows }) => rows.filter(wanted).map((row) => `${title}: ${row.querySelector('.label-name').textContent}`)).sort();
   return {
-    marked: rows.filter((r) => r.coloured && r.signed).map((r) => r.at).sort(), half: rows.filter((r) => r.coloured !== r.signed).map((r) => r.at),
-    selected: rows.filter((r) => r.selected).map((r) => r.at), focused: Boolean(document.activeElement && document.activeElement.closest('.part.sidebar')),
+    selected: named((row) => row.classList.contains('selected')), open: named((row) => row.getAttribute('aria-expanded') === 'true'),
+    closed: panes.filter(({ header }) => header.getAttribute('aria-expanded') === 'false').map(({ title }) => title),
+    focused: Boolean(document.activeElement && document.activeElement.closest('.part.sidebar')),
   };
 });
 
-/** Waits until exactly the rows `expected` are highlighted. */
-const marked = (expected) => waitFor(`the highlight on ${JSON.stringify(expected)}`, async () => {
+/** Waits until the selected rows are exactly `expected`; `sections` limits the check to these. */
+const selected = (expected, sections = ['Background', 'Projects']) => waitFor(`the selection on ${JSON.stringify(expected)}`, async () => {
   const now = await drawn();
-  if (JSON.stringify(now.marked) === JSON.stringify([...expected].sort()) && !now.half.length) return now;
+  const rows = now.selected.filter((at) => sections.some((title) => at.startsWith(`${title}: `)));
+  if (JSON.stringify(rows) === JSON.stringify([...expected].sort())) return now;
   throw new Error(`drawn: ${JSON.stringify(now)}`);
 });
 const everywhere = ({ name }) => [`Background: ${name}`, `Projects: ${name}`];
 const openPanel = (row) => vscode.commands.executeCommand('familiar.openPanel', sessionArg(row));
+const collapseFolders = async () => {
+  for (const view of ['projects', 'background']) await vscode.commands.executeCommand(`familiar.collapseAll.${view}`);
+};
+/** Clicks the header of section `title`, which opens or closes it. */
+const clickHeader = async (title) => {
+  const at = await session.cdp().evaluate((wanted) => {
+    const header = [...document.querySelectorAll('.part.sidebar .pane-header .title')].find((h) => h.textContent.trim() === wanted);
+    const box = header.getBoundingClientRect();
+    return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+  }, title);
+  await session.cdp().click(at.x, at.y);
+};
+const labels = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs.map((tab) => tab.label));
 
-describe('The active session is highlighted on all its rows', needs('e2', 'e8'), () => {
+describe('The active session is the selected row of every section', needs('e2', 'e8'), () => {
   before(() => session.open());
   beforeEach(async () => {
     await session.reset();
+    await collapseFolders();
     await waitFor('both sessions in Projects', async () => {
       const texts = (await session.rows('Projects')).map((r) => r.text);
       return [LOGIN, BILLING].every((s) => texts.some((text) => text.includes(s.name)));
@@ -63,44 +68,98 @@ describe('The active session is highlighted on all its rows', needs('e2', 'e8'),
   });
   after(async () => {
     // The files after this one, in the same window, start with every folder closed.
-    for (const view of ['projects', 'background']) await vscode.commands.executeCommand(`familiar.collapseAll.${view}`);
+    await collapseFolders();
     session.close();
   });
 
-  it('marks its row in Projects and in Background at once, follows a tab switch, and goes with an editor that is no session', async () => {
-    await marked([]);
+  it('selects its row in Projects and in Background at once, follows a tab switch, and takes no focus; an editor that is no session changes nothing', async () => {
     await openPanel(LOGIN);
-    const first = await marked(everywhere(LOGIN));
-    assert.deepEqual([first.selected, first.focused], [[], false], 'no row is selected and the sidebar takes no focus');
+    assert.equal((await selected(everywhere(LOGIN))).focused, false, 'the sidebar takes no focus');
     await openPanel(BILLING);
-    await marked(everywhere(BILLING));
+    await selected(everywhere(BILLING));
     await vscode.commands.executeCommand('workbench.action.previousEditor');
-    await marked(everywhere(LOGIN));
-    await session.settle();
-    await marked(everywhere(LOGIN));
+    await selected(everywhere(LOGIN));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ content: 'notes' }));
-    await marked([]);
+    await session.settle();
+    assert.equal((await selected(everywhere(LOGIN))).focused, false);
+    assert.equal(vscode.window.activeTextEditor.document.getText(), 'notes');
   });
 
-  it('is there when a closed folder is expanded later, and a click in the sidebar keeps it', async () => {
+  it('opens no folder: the row is selected when the user opens it', async () => {
     await openPanel(NESTED);
-    await marked([]);
+    await session.settle();
+    assert.deepEqual((await drawn()).open, []);
     await session.expand('Projects', 'docs');
-    await marked([`Projects: ${NESTED.title}`]);
+    await selected([`Projects: ${NESTED.title}`], ['Projects']);
     await openPanel(NOTES);
-    await marked([]);
+    await session.settle();
+    assert.deepEqual((await drawn()).open, ['Projects: docs']);
     await session.expand('Background', 'beta');
-    await marked([`Background: ${NOTES.name}`]);
+    await selected([`Background: ${NOTES.name}`], ['Background']);
   });
 
-  it('follows a terminal tab, and a terminal of the panel area that takes the focus leaves the mark where it is', async () => {
+  it('opens no section and does not leave another view container: the row is selected when the section is shown', async () => {
+    await clickHeader('Background');
+    try {
+      await waitFor('Background to be closed', async () => (await drawn()).closed.includes('Background'));
+      await openPanel(LOGIN);
+      await selected([`Projects: ${LOGIN.name}`], ['Projects']);
+      await session.settle();
+      assert.ok((await drawn()).closed.includes('Background'));
+    } finally {
+      await openPane(session.cdp(), 'Background');
+    }
+    await selected(everywhere(LOGIN));
+    await vscode.commands.executeCommand('workbench.view.explorer');
+    const familiarShown = async () => (await session.titles()).includes('Background');
+    await waitFor('the Explorer', async () => !await familiarShown());
+    await openPanel(BILLING);
+    await session.settle();
+    assert.equal(await familiarShown(), false);
+    await vscode.commands.executeCommand('workbench.view.extension.familiar');
+    await selected(everywhere(BILLING));
+  });
+
+  it('leaves what the user selects alone, one row or several, until another session is active', async () => {
+    await openPanel(LOGIN);
+    await selected(everywhere(LOGIN));
+    await session.clickRow('Background', 'beta');
+    const folder = ['Background: beta', `Projects: ${LOGIN.name}`];
+    await selected(folder);
+    await session.settle();
+    await selected(folder);
+    const cdp = session.cdp();
+    const at = await rowPoint(cdp, 'Background', BILLING.name);
+    for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1, modifiers: CTRL });
+    const several = [...folder, `Background: ${BILLING.name}`];
+    await selected(several);
+    await session.settle();
+    await selected(several);
+    await openPanel(BILLING);
+    await selected(everywhere(BILLING));
+  });
+
+  it('is selected again when its row went away and came back', async () => {
+    await openPanel(LOGIN);
+    await selected(everywhere(LOGIN));
+    let row;
+    session.changeSessions((all) => {
+      row = all.find((s) => s.sessionId === LOGIN.sessionId);
+      return all.filter((s) => s !== row);
+    });
+    await waitFor('the row to go', async () => !(await session.backgroundTexts()).some((text) => text.includes(LOGIN.name)));
+    session.changeSessions((all) => [row, ...all]);
+    await selected([`Background: ${LOGIN.name}`], ['Background']);
+  });
+
+  it('follows a terminal tab, and a terminal of the panel area that takes the focus leaves the selection where it is', async () => {
     await vscode.commands.executeCommand('familiar.attach', sessionArg(LOGIN));
-    await marked(everywhere(LOGIN));
+    await selected(everywhere(LOGIN));
     const other = vscode.window.createTerminal({ name: 'other', location: vscode.TerminalLocation.Panel });
     other.show();
     await waitFor('the other terminal to be the active one', () => vscode.window.activeTerminal === other);
     await session.settle();
-    await marked(everywhere(LOGIN));
+    await selected(everywhere(LOGIN));
     await vscode.commands.executeCommand('workbench.action.closePanel');
   });
 
@@ -111,7 +170,6 @@ describe('The active session is highlighted on all its rows', needs('e2', 'e8'),
       const box = document.querySelector('.part.editor').getBoundingClientRect();
       return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
     });
-    const labels = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs.map((tab) => tab.label));
     // DevTools hands over the drag's data instead of starting a drag of the operating system, and plays it back on the target.
     const dragged = new Promise((resolve) => cdp.on('Input.dragIntercepted', resolve));
     const mouse = (type, at) => cdp.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', buttons: 1, clickCount: 1 });
@@ -138,6 +196,6 @@ describe('The active session is highlighted on all its rows', needs('e2', 'e8'),
       if (JSON.stringify(labels()) === JSON.stringify([LOGIN.name])) return true;
       throw new Error(`tabs: ${JSON.stringify(labels())}`);
     });
-    await marked(everywhere(LOGIN));
+    await selected(everywhere(LOGIN));
   });
 });

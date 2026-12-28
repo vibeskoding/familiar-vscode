@@ -1,5 +1,6 @@
 'use strict';
-// The highlight of the active session: one file decoration on the URI that every row of a session carries (src/vscode/active-session.js).
+// The session of the active editor tab (src/vscode/active-session.js), its selected row in each section (active-session-mark.js), and what the
+// address of a row opens as an editor (session-editor.js).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createFake, installFake, FakeEmitter, FakeTabInputTerminal, FakeTabInputWebview } = require('./fake-vscode');
@@ -12,11 +13,11 @@ const TEXT = { label: 'notes.md', input: {} };
 const chat = (label) => ({ label, input: new FakeTabInputWebview(CHAT_TAB) });
 const terminalTab = (label) => ({ label, input: new FakeTabInputTerminal() });
 
-/** An ActiveSession over a fake editor whose active tab, terminal and Familiar tab the test sets; `redrawn` holds the session ids of each fire. */
+/** An ActiveSession over a fake editor whose active tab, terminal and Familiar tab the test sets; `told` holds the session of each event. */
 function setup({ sessions = [] } = {}) {
   const fake = createFake();
   const hook = installFake(fake);
-  const { ActiveSession, uriOf } = require('../../src/vscode/active-session');
+  const { ActiveSession } = require('../../src/vscode/active-session');
   const { Terminals } = require('../../src/vscode/terminals');
   const active = new FakeEmitter();
   const emitted = new FakeEmitter();
@@ -24,23 +25,23 @@ function setup({ sessions = [] } = {}) {
   const terminals = new Terminals({ program: () => 'claude', onError: (e) => { throw e; }, plan: async (file, args) => ({ file, args }) });
   const data = { sessions };
   const mark = new ActiveSession({ panels, terminals, data });
-  const redrawn = [];
-  mark.onDidChangeFileDecorations((uris) => redrawn.push(uris.map((u) => u.path.slice(1))));
+  const told = [];
+  mark.onDidChange(() => told.push(mark.current));
   const disposables = mark.register();
   const { window: win } = fake.vscode;
   return {
-    fake, mark, data, panels, terminals, redrawn, disposables, uriOf,
+    fake, mark, data, panels, terminals, told, disposables,
     familiar(id) { panels.session = id; active.fire(); },
     follow(id) { panels.session = id; emitted.fire({}); },
     tab(tab) { win.tabGroups.activeTabGroup = { activeTab: tab }; fake.state.tabsChanged.fire({ opened: [], closed: [], changed: [tab] }); },
     group(tab) { win.tabGroups.activeTabGroup = { activeTab: tab }; fake.state.tabGroupsChanged.fire({}); },
     terminal(terminal) { win.activeTerminal = terminal; fake.state.activeTerminalChanged.fire(terminal); },
-    marked: (id) => mark.provideFileDecoration(uriOf(id)) !== undefined,
+    marked: (id) => mark.current === id,
     done: hook.uninstall,
   };
 }
 
-test('the session of the active Familiar tab is marked; a switch redraws only the two sessions that changed, the same tab again nothing', () => {
+test('the session of the active Familiar tab is the active one; a switch is told once, the same tab again not', () => {
   const t = setup();
   try {
     t.familiar(A);
@@ -50,33 +51,7 @@ test('the session of the active Familiar tab is marked; a switch redraws only th
     assert.deepEqual([t.marked(A), t.marked(B)], [false, true]);
     t.familiar(undefined);
     assert.deepEqual([t.marked(A), t.marked(B)], [false, false]);
-    assert.deepEqual(t.redrawn, [[A], [A, B], [B]]);
-  } finally {
-    t.done();
-  }
-});
-
-test('the mark is one style: a theme colour made for highlighted list labels, and a sign so that it is not colour alone', () => {
-  const t = setup();
-  try {
-    t.familiar(A);
-    const { badge, color } = t.mark.provideFileDecoration(t.uriOf(A));
-    assert.equal(color.id, 'list.highlightForeground');
-    assert.ok(badge.length >= 1 && badge.length <= 2, 'the editor refuses a longer badge');
-  } finally {
-    t.done();
-  }
-});
-
-test('nothing else is marked: a file of the Explorer with the same path, a row without a session, a start with no tab', () => {
-  const t = setup();
-  try {
-    const { Uri } = t.fake.vscode;
-    assert.equal(t.mark.provideFileDecoration(Uri.from({ scheme: t.uriOf(A).scheme, path: '/undefined' })), undefined);
-    t.familiar(A);
-    assert.equal(t.mark.provideFileDecoration(Uri.from({ scheme: 'file', path: `/${A}` })), undefined);
-    assert.equal(t.uriOf(undefined), undefined);
-    assert.equal(t.uriOf(''), undefined);
+    assert.deepEqual(t.told, [A, B, undefined]);
   } finally {
     t.done();
   }
@@ -194,32 +169,236 @@ async function sessionRows(t, view) {
   return walk(await provider.getChildren());
 }
 
-test('in the extension: every row of the active session in every view is marked, no tree is redrawn or scrolled for it, and closing the tab clears it', async () => {
+
+const SETTLE_MS = 50;
+const row = (id, sessionId) => ({ id, session: { sessionId } });
+const folder = (id) => ({ id, children: () => [] });
+
+/** One section over a fake view: `draw(parent, rows)` is VS Code fetching a list, `redraw()` the view asking for it, `wait()` the settling time. */
+function section(ctx, { active, visible = true } = {}) {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const fake = createFake();
+  const hook = installFake(fake);
+  ctx.after(() => hook.uninstall());
+  const { ActiveSessionMark } = require('../../src/vscode/active-session-mark');
+  const { DrawnRows } = require('../../src/vscode/views-drawn');
+  const rows = new DrawnRows();
+  const view = fake.vscode.window.createTreeView('familiar.background', { treeDataProvider: { getParent: (r) => rows.parentOf(r) } });
+  view.visible = visible;
+  const changed = new FakeEmitter();
+  const session = { current: active, onDidChange: changed.event };
+  const disposables = new ActiveSessionMark({ view, rows, active: session }).register();
+  return {
+    view, rows, disposables,
+    draw: (parent, list) => rows.keep(parent, list),
+    redraw: () => rows.outdate(),
+    activate(id) { session.current = id; changed.fire(); },
+    wait: () => ctx.mock.timers.tick(SETTLE_MS),
+    show(on) { view.visible = on; view.visibility.fire({ visible: on }); },
+    revealed: () => view.revealed.map((r) => r.row.id),
+    selected: () => view.selection.map((r) => r.id),
+  };
+}
+
+test('mark: the row of the active session is selected once, without focus or expand; it follows a switch, and no active session asks for nothing', (ctx) => {
+  const t = section(ctx, { active: A });
+  t.draw(undefined, [row('a', A), row('b', B)]);
+  t.wait();
+  assert.deepEqual(t.view.revealed.map((r) => [r.row.id, r.options]), [['a', { select: true, focus: false }]]);
+  t.redraw();
+  t.draw(undefined, [row('b', B), row('a', A)]);
+  t.wait();
+  assert.deepEqual(t.revealed(), ['a'], 'VS Code keeps the selection over a redraw, so the list is not scrolled again');
+  t.activate(B);
+  t.wait();
+  t.activate(undefined);
+  t.wait();
+  assert.deepEqual([t.revealed(), t.selected()], [['a', 'b'], ['b']]);
+});
+
+test('mark: a session that is listed later is selected then; one that is not listed, and a row without a session id, never', (ctx) => {
+  const t = section(ctx, { active: A });
+  t.draw(undefined, [row('b', B), row('new', undefined), { id: undefined, label: 'Loading…' }]);
+  t.wait();
+  assert.deepEqual(t.revealed(), []);
+  t.redraw();
+  t.wait();
+  t.draw(undefined, [row('b', B), row('a', A)]);
+  t.wait();
+  assert.deepEqual(t.revealed(), ['a']);
+});
+
+test('mark: a section that is collapsed or hidden is not opened: its row is selected when the section is shown', (ctx) => {
+  const t = section(ctx, { active: A, visible: false });
+  t.draw(undefined, [row('a', A)]);
+  t.wait();
+  assert.deepEqual(t.revealed(), []);
+  t.show(true);
+  t.wait();
+  t.show(false);
+  t.activate(B);
+  t.wait();
+  assert.deepEqual(t.revealed(), ['a']);
+});
+
+test('mark: a closed folder is not opened, whether it never was open, was closed again, or was closed before a redraw; opened, its row is selected', (ctx) => {
+  const t = section(ctx, { active: A });
+  const [outer, inner] = [folder('outer'), folder('inner')];
+  t.draw(undefined, [outer, row('b', B)]);
+  t.wait();
+  t.draw(outer, [inner]);
+  t.draw(inner, [row('a', A)]);
+  t.view.collapse.fire({ element: outer });
+  t.wait();
+  assert.deepEqual(t.revealed(), [], 'the outer folder is closed');
+  t.redraw();
+  t.draw(undefined, [outer, row('b', B)]);
+  t.wait();
+  assert.deepEqual(t.revealed(), []);
+  t.view.expand.fire({ element: outer });
+  t.draw(outer, [inner]);
+  t.wait();
+  assert.deepEqual(t.revealed(), [], 'the inner folder has not been fetched since the redraw');
+  t.draw(inner, [row('a', A)]);
+  t.wait();
+  assert.deepEqual(t.revealed(), ['a']);
+  assert.deepEqual([t.rows.parentOf(t.view.selection[0]), t.rows.parentOf(inner), t.rows.parentOf(outer)], [inner, outer, undefined]);
+});
+
+test('mark: what the user selects stays, one row or several, over redraws and a list that brings the session; the next active session is marked again', (ctx) => {
+  const t = section(ctx, { active: A });
+  const [a, b, c] = [row('a', A), row('b', B), row('c', sid(3))];
+  t.draw(undefined, [a, b, c]);
+  t.wait();
+  for (const chosen of [[b], [b, c], [a, b, c], []]) {
+    t.view.select(...chosen);
+    t.redraw();
+    t.draw(undefined, [a, b, c]);
+    t.wait();
+    assert.deepEqual(t.selected(), chosen.map((r) => r.id));
+  }
+  t.activate(B);
+  t.wait();
+  assert.deepEqual(t.revealed(), ['a', 'b']);
+});
+
+test('mark: a click on a folder that opens it keeps the folder selected; opened by its arrow, the session in it is selected', (ctx) => {
+  for (const [click, expected] of [[true, []], [false, ['a']]]) {
+    const t = section(ctx, { active: A });
+    const f = folder('f');
+    t.draw(undefined, [f]);
+    t.wait();
+    t.view.expand.fire({ element: f });
+    if (click) t.view.select(f);
+    t.draw(f, [row('a', A)]);
+    t.wait();
+    assert.deepEqual(t.revealed(), expected);
+    ctx.mock.timers.reset();
+  }
+});
+
+test('mark: the click that opened the session is its mark: no second selection, no scroll', (ctx) => {
+  const t = section(ctx, { active: A });
+  const b = row('b', B);
+  t.draw(undefined, [row('a', A), b]);
+  t.wait();
+  t.view.select(b);
+  t.activate(B);
+  t.wait();
+  assert.deepEqual([t.revealed(), t.selected()], [['a'], ['b']]);
+});
+
+test('mark: a selection the tree lost or moved to the next row because the row went away is made again when the session has a row', (ctx) => {
+  const t = section(ctx, { active: A });
+  const b = row('b', B);
+  t.draw(undefined, [row('job', A), b]);
+  t.wait();
+  for (const left of [[b], []]) {
+    t.redraw();
+    t.draw(undefined, [b]);
+    t.view.select(...left);
+    t.wait();
+    t.redraw();
+    t.draw(undefined, [row('panel', A), b]);
+    t.wait();
+    assert.deepEqual(t.selected(), ['panel']);
+    t.redraw();
+    t.draw(undefined, [row('job', A), b]);
+    t.view.select(b);
+    t.wait();
+    assert.deepEqual(t.selected(), ['job']);
+  }
+});
+
+test('mark: the late answer to a selection does not cancel the next one, a refused one is tried at the next list, and nothing runs after dispose', async (ctx) => {
+  const t = section(ctx, { active: A });
+  const [a, b] = [row('a', A), row('b', B)];
+  t.draw(undefined, [a, b]);
+  t.wait();
+  t.activate(B);
+  t.view.select(a);
+  const { reveal } = t.view;
+  t.view.reveal = async () => { throw new Error('Cannot resolve tree item'); };
+  t.wait();
+  await new Promise(setImmediate);
+  t.view.reveal = reveal;
+  t.draw(undefined, [a, b]);
+  t.wait();
+  assert.deepEqual(t.revealed(), ['a', 'b']);
+  t.activate(A);
+  for (const d of t.disposables) d.dispose();
+  t.wait();
+  assert.deepEqual(t.revealed(), ['a', 'b']);
+});
+
+test('drawn rows: lists of folders that are gone are forgotten', (ctx) => {
+  const t = section(ctx);
+  const [f, g] = [folder('f'), folder('g')];
+  t.draw(undefined, [f]);
+  t.draw(f, [g]);
+  t.draw(g, [row('a', A)]);
+  t.view.collapse.fire({ element: g });
+  assert.deepEqual([t.rows.hasAny(['a']), t.rows.hasAny(['none', 'f'])], [true, true]);
+  t.redraw();
+  assert.equal(t.rows.hasAny(['a']), false, 'below a closed folder the tree drops what a redraw no longer brings');
+  t.draw(undefined, [row('b', B)]);
+  assert.deepEqual([[...t.rows.lists.keys()], t.rows.closed.size, t.rows.hasAny(['f', 'g', 'a'])], [[''], 0, false]);
+});
+
+test('in the extension: the active session is selected in every section on screen, no tree is redrawn for it, and a hidden section is left alone', async () => {
   const t = window();
   try {
     t.write(FOLDER, A);
     t.write(FOLDER, B);
     t.rows.push(job(1, { cwd: FOLDER }), job(2, { cwd: FOLDER }));
-    t.view('projects').visible = true;
+    const [projects, background, archived] = ['projects', 'background', 'archived'].map(t.view);
+    projects.visible = true;
+    background.visible = true;
     await t.command('familiar.refresh');
-    const rowsOf = async (id) => (await Promise.all(['projects', 'background'].map((v) => sessionRows(t, v)))).map((rows) => rows.filter((r) => r.session.sessionId === id));
-    await waitFor(async () => (await rowsOf(A)).every((rows) => rows.length === 1) && (await rowsOf(B)).every((rows) => rows.length === 1), 'both sessions in both views');
-    const [provider] = t.run.fake.state.decorationProviders;
-    const marks = async (id) => (await rowsOf(id)).flat().map((row) => provider.provideFileDecoration(row.resourceUri) !== undefined);
-    assert.deepEqual(await marks(A), [false, false]);
-    await t.command('familiar.openPanel', { session: { sessionId: A, name: 'Chat 1', cwd: FOLDER } });
-    assert.deepEqual([await marks(A), await marks(B)], [[true, true], [false, false]]);
+    const listed = async () => (await Promise.all(['projects', 'background', 'archived'].map((v) => sessionRows(t, v)))).map((rows) => rows.length);
+    await waitFor(async () => (await listed()).join() === '2,2,0', 'both sessions in both views');
     let redraws = 0;
-    for (const view of ['projects', 'background', 'archived']) t.view(view).options.treeDataProvider.onDidChangeTreeData(() => { redraws += 1; });
+    // As VS Code does: a redraw fetches the lists again.
+    for (const name of ['projects', 'background', 'archived']) {
+      t.view(name).options.treeDataProvider.onDidChangeTreeData(() => {
+        redraws += 1;
+        sessionRows(t, name);
+      });
+    }
+    const selected = () => [projects, background, archived].map((v) => v.selection.map((r) => r.session.sessionId));
+    const marked = (id) => waitFor(() => JSON.stringify(selected()) === JSON.stringify([[id], [id], []]), `the rows of ${id} selected`);
+    await t.command('familiar.openPanel', { session: { sessionId: A, name: 'Chat 1', cwd: FOLDER } });
+    await marked(A);
+    redraws = 0;
     const [panel] = t.run.fake.state.panels;
     const setActive = (active) => { panel.active = active; panel.viewStateEmitter.fire({ webviewPanel: panel }); };
     setActive(false);
-    assert.deepEqual(await marks(A), [false, false]);
+    projects.select();
+    background.select();
     setActive(true);
-    assert.deepEqual(await marks(A), [true, true]);
+    await marked(A);
     assert.equal(redraws, 0, 'a tab switch redraws no tree');
-    panel.dispose();
-    assert.deepEqual(await marks(A), [false, false]);
+    assert.deepEqual(archived.revealed, []);
   } finally {
     t.cleanup();
   }
@@ -229,7 +408,7 @@ test('the URI of a session row, opened as an editor (a drop in another window), 
   const t = window();
   try {
     const { MANIFEST } = require('./fake-vscode');
-    const { SCHEME } = require('../../src/vscode/active-session');
+    const { SCHEME } = require('../../src/vscode/session-uri');
     const [editor] = MANIFEST.contributes.customEditors;
     assert.deepEqual([editor.selector, editor.priority], [[{ filenamePattern: `${SCHEME}:/**` }], 'default'], 'VS Code finds it for the URI of every row');
     t.write(FOLDER, A);

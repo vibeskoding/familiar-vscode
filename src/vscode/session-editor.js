@@ -1,9 +1,9 @@
 'use strict';
-// A session row dragged to the editor area of another window. The rows carry a URI (active-session.js), and VS Code puts it in the data of a
+// A session row dragged to the editor area of another window. The rows carry a URI (session-uri.js), and VS Code puts it in the data of a
 // drag: in the row's own window a drop there does nothing, but another window opens the URI, and would show an error tab because nothing can
 // read it. This read-only custom editor is what it finds instead: it opens the session as a click on the row does, and its own tab goes.
 const vscode = require('vscode');
-const { sessionIdOf } = require('./active-session');
+const { sessionIdOf } = require('./session-uri');
 const notify = require('./notify');
 
 /** The editor's id; package.json (`customEditors`) names it for the URIs of session rows. */

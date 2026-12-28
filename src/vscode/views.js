@@ -5,7 +5,8 @@ const vscode = require('vscode');
 const { grouping, model, text } = require('../core');
 const tooltips = require('./tooltips');
 const statusIcons = require('./status-icons');
-const { uriOf } = require('./active-session');
+const { uriOf } = require('./session-uri');
+const { DrawnRows } = require('./views-drawn');
 const { listSignature, unitSignaturesAsync, sameUnits } = require('./render-signature');
 const { STALE, drain, drainAsync, mapSliced, sliceUsed } = require('./slices');
 
@@ -50,7 +51,7 @@ class SessionItem extends vscode.TreeItem {
     this.session = session;
     // Two running jobs can share a conversation: a background row's id carries its job id, so ids stay unique in the tree.
     this.id = `${section}:${model.keyOf(session)}${session.kind === 'background' && session.id ? `:${session.id}` : ''}`;
-    // One URI per session on all its rows: the highlight of the active session is a decoration of it (active-session.js). The bullet stays the icon.
+    // What a drop of the row in another window opens (session-editor.js). The bullet stays the icon.
     this.resourceUri = uriOf(session.sessionId);
     this.groupRoot = root;
     this.description = [subpath, [stateWordOf(session), model.describe(session)].filter(Boolean).join(' '), familiar ? FAMILIAR_TAG : ''].filter(Boolean).join(' ');
@@ -196,6 +197,8 @@ class BaseProvider {
   constructor() {
     this.emitter = new vscode.EventEmitter();
     this.onDidChangeTreeData = this.emitter.event;
+    /** The rows VS Code holds: which one may be revealed, and its parent. */
+    this.drawn = new DrawnRows();
     this.error = undefined;
     this.notice = undefined;
     this.expandMode = undefined;
@@ -232,6 +235,12 @@ class BaseProvider {
    */
   nodeId(id) {
     return `${id}#${this.epoch}.${this.generation}`;
+  }
+
+  /** Tell VS Code to fetch the rows again. */
+  redraw() {
+    this.drawn.outdate();
+    this.emitter.fire();
   }
 
   /** Expand (true) or collapse (false) every node. */
@@ -273,7 +282,7 @@ class BaseProvider {
     if (!this.isVisible()) {
       this.units = undefined;
       this.firedKey = undefined;
-      this.emitter.fire();
+      this.redraw();
       return Promise.resolve();
     }
     const seq = this.seq + 1;
@@ -298,11 +307,11 @@ class BaseProvider {
       this.firedKey = key;
       if (sameUnits(next, this.units)) return;
       this.units = next;
-      this.emitter.fire();
+      this.redraw();
     } catch {
       this.units = undefined;
       this.firedKey = undefined;
-      this.emitter.fire();
+      this.redraw();
     }
   }
 
@@ -419,6 +428,7 @@ class BaseProvider {
 
   dispose() {
     this.emitter.dispose();
+    this.drawn.dispose();
   }
 
   getTreeItem(element) {
@@ -426,9 +436,16 @@ class BaseProvider {
   }
 
   /** The rows below `element` (VS Code expands it), or the root rows. Resolves in time slices; the rows of one element are built once. */
-  getChildren(element) {
-    if (element && element.children) return this.childrenOf(element);
-    return this.rootItems();
+  async getChildren(element) {
+    const parent = element && element.children ? element : undefined;
+    const rows = await (parent ? this.childrenOf(parent) : this.rootItems());
+    this.drawn.keep(parent, rows);
+    return rows;
+  }
+
+  /** `TreeView.reveal` needs it; asked only for a drawn row. O(1). */
+  getParent(element) {
+    return this.drawn.parentOf(element);
   }
 
   /**

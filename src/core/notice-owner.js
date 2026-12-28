@@ -3,7 +3,7 @@
 // beats into the shared registry (windows.js) with the sessions it has a chat tab of and whether it has the focus, so all windows read the
 // same picture: the window the user looks at (the focused one) tells, else the window that holds the session's tab, else the oldest-started
 // one. A claim file, created exclusively, makes it one popup across windows even when two windows read the picture a moment apart.
-// Complexity: O(windows x tabs) per decision; at most MAX_ENTRIES windows and MAX_PANELS tabs each.
+// Complexity: O(windows x tabs) per decision; at most MAX_ENTRIES windows, each with as many tabs as the user opened.
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');

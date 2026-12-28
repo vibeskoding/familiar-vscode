@@ -351,6 +351,9 @@ class ChatPanels {
       this.planReview.serialize(),
       vscode.window.tabGroups.onDidChangeTabs((e) => this.composer.onTabs(e).catch(NOOP)),
       vscode.workspace.onDidChangeConfiguration((e) => this.onSettings(e)),
+      vscode.window.onDidChangeWindowState(({ focused }) => {
+        for (const entry of this.entries.values()) this.post(entry, panelProtocol.message('window.focus', { focused }));
+      }),
       this.events,
       this.activeChanged,
       this.stream,
@@ -879,6 +882,8 @@ class ChatPanels {
     entry.ready = true;
     entry.wire = new ChatWire(held);
     this.sendInit(entry);
+    // A page starts as one that is looked at; `state` is not there in every test editor.
+    if (vscode.window.state && !vscode.window.state.focused) this.post(entry, panelProtocol.message('window.focus', { focused: false }));
     if (this.reporter) this.reporter.tellPanel(entry);
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
     // ---- E3 ----

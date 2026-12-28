@@ -27,7 +27,7 @@ html[data-ready] .boot { display: none; }
 .boot { position: fixed; inset: 0; color: var(--vscode-descriptionForeground); font: 13px/1.4 ${SIZES['font-sans']}; }
 .boot-wait { animation: boot-in 0s ${FLASH_MS}ms both; }
 .boot-bar { position: absolute; inset-inline: 0; top: 35px; height: 2px; overflow: hidden; }
-.boot-bar::before { content: ''; position: absolute; inset-block: 0; left: 0; width: 35%; background: var(--vscode-progressBar-background); animation: boot-slide 1200ms linear infinite; }
+.boot-bar::before { content: ''; position: absolute; inset-block: 0; left: 0; width: 35%; background: var(--vscode-progressBar-background); animation: boot-slide 1200ms linear 10; }
 .boot-line { position: absolute; inset-inline: 0; top: 35px; bottom: 80px; display: flex; align-items: center; justify-content: center; margin: 0; padding: 0 24px; text-align: center; }
 .boot-failed { display: none; position: absolute; inset: 0; flex-direction: column; gap: 12px; align-items: center; justify-content: center; padding: 0 24px; text-align: center; }
 .boot-reload { border: 0; border-radius: 2px; padding: 4px 14px; font: inherit; cursor: pointer; color: var(--vscode-button-foreground); background: var(--vscode-button-background); }

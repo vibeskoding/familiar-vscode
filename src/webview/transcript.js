@@ -8,6 +8,7 @@ const { svg } = require('../core/panel-icons');
 const { h, markup } = require('./dom');
 const { fitQuotes, toggleQuote, repaintQuotes, flatQuoteNodes } = require('./quote');
 const { waveSpan } = require('./wave');
+const { mountBeat } = require('./beat');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
 const { watchTables } = require('./table-fit');
@@ -436,6 +437,7 @@ const WINDOW_ITEMS = 60;
   /** The working line (and the compaction row) sits after what was sent and before what is still held. */
   const placeLine = (node) => {
     if (node.nextSibling !== queueList) tail.insertBefore(node, queueList);
+    beat.look();
   };
   let paintWorking = () => {};
 
@@ -1333,10 +1335,12 @@ const WINDOW_ITEMS = 60;
     },
   });
 
+  const beat = mountBeat({ protocol: panel.protocol });
   const themeWatcher = new MutationObserver(() => formats.themeChanged());
   themeWatcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   window.addEventListener('pagehide', () => {
     chatCopy.flush();
+    beat.dispose();
     stopTimers();
     selectionBar.dispose();
     if (drawing) drawing.dispose();

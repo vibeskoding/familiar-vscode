@@ -59,3 +59,10 @@ test('the animated parts of the page each have a rule in motion.css', () => {
     assert.ok(css.includes(selector), selector);
   }
 });
+
+// A loop redraws the window at the display's rate for as long as it is on the page (measured 2026-12-29: 61 frames a second for three dots).
+test('no stylesheet of the panel, nor the boot page, has an endless animation', () => {
+  const styles = fs.readdirSync(MEDIA).filter((f) => f.endsWith('.css')).map((f) => [f, strip(read(f))]);
+  styles.push(['panel-boot.js', fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'core', 'panel-boot.js'), 'utf8')]);
+  for (const [name, css] of styles) assert.doesNotMatch(css, /\binfinite\b/, name);
+});

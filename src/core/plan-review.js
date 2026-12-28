@@ -92,6 +92,18 @@ class ReviewStore {
     return { count: comments.length, note, base: commentsPart(comments), header: FEEDBACK_HEADER, noteHeader: NOTE_HEADER, tooLong: Boolean(message) && !hook.fitsDecision(message) };
   }
 
+  /** The session `from` goes on as `to` (`/clear`): its comments go along; a plan `to` has comments on already keeps those. O(kept plans). */
+  move(from, to) {
+    if (from === to) return;
+    const prefix = `${from}|`;
+    for (const id of Object.keys(this.data).filter((k) => k.startsWith(prefix))) {
+      const moved = `${to}|${id.slice(prefix.length)}`;
+      if (!this.data[moved]) this.data[moved] = this.data[id];
+      delete this.data[id];
+    }
+    this.save();
+  }
+
   /** The session is gone: its comments go with it. */
   drop(sessionId) {
     for (const id of Object.keys(this.data)) if (id.startsWith(`${sessionId}|`)) delete this.data[id];

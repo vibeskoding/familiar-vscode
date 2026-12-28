@@ -477,10 +477,10 @@ test('follow: when the job gets a new session id (/clear) the tab moves to it: s
 });
 
 /** Write a request of session `n` into the shared spool as the hook does, and let the window see it. Resolves the card id. */
-async function askIn(t, n, stamp) {
+async function askIn(t, n, stamp, ask = { tool_name: 'Write', tool_input: { file_path: path.join(DOCS, 'a.txt'), content: String(stamp) } }) {
   const id = `${Date.now() - 1000}${String(stamp).padStart(6, '0')}-${stamp}`;
   const { spool } = t.panels.cards;
-  fs.writeFileSync(spool.paths.req(id), JSON.stringify({ session_id: sid(n), cwd: DOCS, permission_mode: 'default', tool_name: 'Write', tool_input: { file_path: path.join(DOCS, 'a.txt'), content: String(stamp) } }), { mode: 0o600 });
+  fs.writeFileSync(spool.paths.req(id), JSON.stringify({ session_id: sid(n), cwd: DOCS, permission_mode: 'default', ...ask }), { mode: 0o600 });
   await spool.scan();
   return id;
 }
@@ -513,6 +513,39 @@ hookTest('follow: the approval cards go with the tab through /clear: an open car
       panel.send({ v: 1, type: 'card.answer', id, choice: 'once' });
       await waitFor(() => fs.existsSync(cards.spool.paths.dec(id)), 'the decision');
     }
+  } finally {
+    t.cleanup();
+  }
+});
+
+hookTest('follow: the comments and the note of an open plan go with the tab through /clear, on the card and in the review tab', async () => {
+  const t = setup({ rows: { sessions: [job(1)] } });
+  try {
+    const panel = await t.open(1);
+    const { cards } = t.panels;
+    await cards.ready;
+    const plan = '# Plan\n\n1. Write a.txt.';
+    const id = await askIn(t, 1, 7003, { tool_name: 'ExitPlanMode', tool_input: { plan } });
+    const shown = () => panel.got('card.upsert').filter((m) => m.card.id === id).pop();
+    await waitFor(shown, 'the plan card');
+    panel.send({ v: 1, type: 'plan.review' });
+    const review = await waitFor(() => t.all.find((p) => p.viewType === 'familiar.planReview'), 'the review tab');
+    const page = () => review.got('show').pop();
+    review.send({ type: 'ready' });
+    await waitFor(page, 'the plan on show');
+    review.send({ type: 'add', key: page().key, start: 0, quote: 'Write a.txt.', text: 'Name it b.txt.' });
+    review.send({ type: 'note', key: page().key, note: 'Shorter.' });
+    await waitFor(() => page().comments.length === 1 && page().review.note === 'Shorter.', 'the comment and the note');
+
+    t.data.sessions = [job(1, { sessionId: sid(2) })];
+    t.panels.sync();
+    await waitFor(() => page().session === sid(2), 'the review tab of the new session');
+    assert.deepEqual([page().status, page().comments.length, page().review.note], ['pending', 1, 'Shorter.']);
+    assert.deepEqual(cards.reviews.read(sid(1), page().key), { comments: [], note: '' }, 'moved, not copied');
+    panel.send({ v: 1, type: 'card.answer', id, choice: 'feedback' });
+    await waitFor(() => fs.existsSync(cards.spool.paths.dec(id)), 'the decision');
+    const sent = fs.readFileSync(cards.spool.paths.dec(id), 'utf8');
+    assert.match(sent, /Name it b\.txt\..*Shorter\./);
   } finally {
     t.cleanup();
   }

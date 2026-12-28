@@ -455,9 +455,9 @@
     el['agents-label'].textContent = agentsLabel();
     el.tasks.hidden = tasksCount() <= 0;
     el['tasks-label'].textContent = tasksLabel();
-    el.tasks.setAttribute('aria-label', t('cmp.tasks.aria', { n: tasksCount() }));
+    el.tasks.setAttribute('aria-label', tasksAria());
     el.tasks.title = el.tasks.getAttribute('aria-label');
-    el.agents.setAttribute('aria-label', t('cmp.agents.aria', { n: session.agents }));
+    el.agents.setAttribute('aria-label', session.agents === 1 ? t('cmp.agents.aria.one') : t('cmp.agents.aria', { n: session.agents }));
     el['model-name'].textContent = session.model || '';
     el['model-effort'].textContent = shownEffort() ? effortText(shownEffort()) : '';
     el.model.hidden = !session.model && !shownEffort();
@@ -502,6 +502,7 @@
   /** FC-CMP-11: measure each item at its natural width, then move the ones that do not fit, in the contract's order, into the More options menu. */
   const tasksCount = () => (Number.isInteger(session.tasks) ? session.tasks : 0);
   const tasksLabel = () => (tasksCount() === 1 ? t('cmp.tasks.one') : t('cmp.tasks', { n: tasksCount() }));
+  const tasksAria = () => (tasksCount() === 1 ? t('cmp.tasks.aria.one') : t('cmp.tasks.aria', { n: tasksCount() }));
 
   const agentsLabel = () => (session.agents === 1 ? t('cmp.agents.one') : t('cmp.agents', { n: session.agents }));
 
@@ -513,8 +514,7 @@
     el.mode.dataset.short = 'false';
     el.queue.dataset.short = 'false';
     el['tasks-label'].textContent = tasksLabel();
-    el.tasks.style.display = '';
-    el.log.style.display = '';
+    for (const node of [el.tasks, el.log, el.agents, el.clock, el.mode]) node.style.display = '';
     for (const [name, node] of [['add', el.add], ['tasks', el.tasks], ['agents', el.agents], ['mode', el.mode], ['log', el.log], ['send', el.send], ['stop', el.stop], ['queue', el.queue]]) widths[name] = node.hidden ? 0 : node.offsetWidth;
     widths.clockGlyph = el.clock.hidden ? 0 : GLYPH;
     widths.clock = el.clock.hidden ? 0 : el['clock-text'].offsetWidth;
@@ -533,24 +533,26 @@
     el.more.dataset.moved = moved.join(' ');
     el.more.dataset.dot = String(session.drift && moved.includes('commands'));
     // Last resorts at 320 px (reflow, WCAG 1.4.10): everything movable is gone and the row still runs over. Each step is taken only while it does, in this
-    // order: the mode shows its icon only, the agents chip its count only, the tasks chip its count only and then goes into the menu, Queue shows its icon only.
+    // order: the mode shows its icon only, the agents chip its count only, the tasks chip its count only and then goes into the menu, Queue shows its icon only;
+    // below that (about 265 px) the approvals button, the clock, the agents chip and the mode go into the menu too.
     // Send, Queue and Stop stay in the box at their 26 px target.
+    const fold = (name, node) => {
+      if (node.hidden) return;
+      node.style.display = 'none';
+      el.more.hidden = false;
+      const names = el.more.dataset.moved.split(' ').filter(Boolean);
+      if (!names.includes(name)) el.more.dataset.moved = [...names, name].join(' ');
+    };
     const steps = [
       () => { el.mode.dataset.short = 'icon'; },
       () => { el['agents-label'].textContent = String(session.agents); },
       () => { el['tasks-label'].textContent = String(tasksCount()); },
-      () => {
-        el.tasks.style.display = 'none';
-        el.more.hidden = false;
-        el.more.dataset.moved = [...moved, ...(el.tasks.hidden ? [] : ['tasks'])].join(' ');
-      },
+      () => fold('tasks', el.tasks),
       () => { el.queue.dataset.short = 'true'; },
-      () => {
-        if (el.log.hidden) return;
-        el.log.style.display = 'none';
-        el.more.hidden = false;
-        el.more.dataset.moved = [...el.more.dataset.moved.split(' ').filter(Boolean), 'log'].join(' ');
-      },
+      () => fold('log', el.log),
+      () => fold('clock', el.clock),
+      () => fold('agents', el.agents),
+      () => fold('mode', el.mode),
     ];
     for (const step of steps) {
       if (!(el.footer.scrollWidth > el.footer.clientWidth)) break;
@@ -639,13 +641,14 @@
    * The narrow header, by what fits and not by a fixed width. The folder's parent gives way by itself; while the folder's name or the branch would be cut,
    * the pull request goes first, then the worktree tag. If the row still runs over (every button shown on a phone-narrow panel), the header tightens its
    * margin, buttons and pill; the branch keeps its glyph only before the folder's name is cut (the name says where you are, the tooltip has the branch).
-   * The diff always stays. O(1) layout reads.
+   * Where that still runs over (below about 320 px with every button shown) the branch goes, then the folder's name (its glyph keeps the tooltip and the
+   * click), then the folder; the diff goes last of all, so nothing ever lies over a button. O(1) layout reads.
    */
   function layoutHeader() {
     const header = byId('header');
     const last = byId('session-menu-button');
     if (!header || !head.dir || !last) return;
-    for (const key of ['data-nopr', 'data-nowt', 'data-tight', 'data-glyph']) header.removeAttribute(key);
+    for (const key of ['data-nopr', 'data-nowt', 'data-tight', 'data-glyph', 'data-nobranch', 'data-noname', 'data-nodir', 'data-nodiff']) header.removeAttribute(key);
     const inner = header.querySelector('.header-inner');
     const tags = byId('gtags');
     // Over: the last button leaves the row, or the left group clips a tag or the diff pill.
@@ -653,7 +656,7 @@
     // A long branch name is cut at its cap (40 % of the row) at any width: that is not a squeeze, only a cut below the cap is.
     const branchSqueezed = () => isCut(head['gt-branch-text']) && head['gt-branch'].getBoundingClientRect().width < inner.clientWidth * BRANCH_SHARE - 1;
     const squeezed = () => isCut(head['dir-name']) || branchSqueezed() || over();
-    for (const [key, needed] of [['data-nopr', squeezed], ['data-nowt', squeezed], ['data-tight', over], ['data-glyph', squeezed]]) {
+    for (const [key, needed] of [['data-nopr', squeezed], ['data-nowt', squeezed], ['data-tight', over], ['data-glyph', squeezed], ['data-nobranch', over], ['data-noname', over], ['data-nodir', over], ['data-nodiff', over]]) {
       if (needed()) header.setAttribute(key, '');
     }
   }
@@ -723,7 +726,7 @@
   const MOVE_KEYS = Object.freeze(['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End', 'PageDown', 'PageUp']);
 
   /** The button that opens each popover; typing drives the mention list and the slash menu, so the box belongs to those. */
-  const popAnchors = (kind) => ({ mode: [el.mode], model: [el.model, el.more], ttl: [el.clock, el.more], ctx: [el.ring, el.more], more: [el.more], menu: [el.cmds, el.more], mention: [el.text] })[kind] || [];
+  const popAnchors = (kind) => ({ mode: [el.mode, el.more], model: [el.model, el.more], ttl: [el.clock, el.more], ctx: [el.ring, el.more], more: [el.more], menu: [el.cmds, el.more], mention: [el.text] })[kind] || [];
   const popup = {
     isOpen: () => Boolean(popKind),
     close: () => closePop(false),
@@ -735,6 +738,7 @@
     if (!popKind) popOrigin = document.activeElement && document.activeElement !== el.text && !el.pop.contains(document.activeElement) && document.activeElement !== document.body ? document.activeElement : undefined;
     // Another popover in its place (a row of the commands menu opens the model picker) opens with no highlighted row on show.
     if (kind !== popKind) delete el.pop.dataset.keys;
+    delete el.pop.dataset.typed;
     popKind = kind;
     el.pop.removeAttribute('style');
     el.pop.dataset.kind = PICKER_KINDS.includes(kind) ? kind : small ? 'small' : 'wide';
@@ -754,15 +758,26 @@
     list.focus({ preventScroll: true });
   }
 
+  /** Highlights the row at `index`; an index outside the rows highlights none, and Enter then runs none. */
   function setActive(index) {
     const all = options();
-    if (!all.length) return;
-    active = (index + all.length) % all.length;
-    all.forEach((node, i) => node.setAttribute('aria-selected', String(i === active)));
-    all[active].scrollIntoView({ block: 'nearest' });
-    for (const owner of [el.text, ...el.pop.querySelectorAll('.cmp-filter, .cmp-list')]) if (owner !== popOwner()) owner.removeAttribute('aria-activedescendant');
-    popOwner().setAttribute('aria-activedescendant', all[active].id);
+    const node = all[index];
+    active = node ? index : -1;
+    all.forEach((other) => other.setAttribute('aria-selected', String(other === node)));
+    for (const owner of [el.text, ...el.pop.querySelectorAll('.cmp-filter, .cmp-list')]) if (!node || owner !== popOwner()) owner.removeAttribute('aria-activedescendant');
+    if (!node) return;
+    node.scrollIntoView({ block: 'nearest' });
+    popOwner().setAttribute('aria-activedescendant', node.id);
   }
+
+  /** One row on (`by` 1) or back (-1), around the ends; with none highlighted, the first or the last. */
+  function stepActive(by) {
+    const count = options().length;
+    setActive(active < 0 && by < 0 ? count - 1 : (active + by + count) % count);
+  }
+
+  /** The row a popover starts on when it has no current choice: none until the keys show it. */
+  const firstShown = () => (el.pop.dataset.keys === 'true' ? 0 : -1);
 
   /** The effort levels of the current model, as the CLI reports them (an empty list: the model has no effort, no slider). */
   const levels = () => (Array.isArray(session.efforts) ? session.efforts : DEFAULT_EFFORT_LEVELS);
@@ -914,8 +929,10 @@
     el.pop.replaceChildren(filter, list, h('div', { cls: 'cmp-version', text: menuVersion, attrs: menuVersionTitle ? { title: menuVersionTitle } : {} }));
     filter.value = initialFilter || '';
     const draw = () => {
+      // Typed words pick a row, which Enter runs: it shows. A menu opened by its button shows none until the keys move (owner, 2026-12-25).
+      el.pop.dataset.typed = String(initialFilter !== undefined || filter.value !== '');
       list.replaceChildren(...menuRows(filter.value));
-      setActive(0);
+      setActive(el.pop.dataset.typed === 'true' ? 0 : -1);
     };
     filter.addEventListener('input', draw);
     if (initialFilter === undefined) filter.focus();
@@ -929,7 +946,7 @@
     if (!filter || heldByDrag()) return;
     const keep = active;
     filter.dispatchEvent(new Event('input'));
-    setActive(keep);
+    if (keep >= 0) setActive(Math.min(keep, options().length - 1));
   }
 
   function menuRows(filterText) {
@@ -1121,7 +1138,8 @@
     el.pop.replaceChildren(list);
     placeAbove(el.mode);
     focusList(list);
-    setActive(keep && before >= 0 ? before : Math.max(0, all.indexOf(session.mode)));
+    const at = all.indexOf(session.mode);
+    setActive(keep && before >= 0 ? before : at >= 0 ? at : firstShown());
   }
 
   /** One step to the next mode. The extension asks the user to confirm every step; the page sends no confirmation. */
@@ -1244,7 +1262,7 @@
     el.pop.replaceChildren(list);
     focusList(list);
     const checked = options().findIndex((n) => n.getAttribute('aria-checked') === 'true' && n.className.includes('cmp-model-row'));
-    setActive(keep && before >= 0 ? before : Math.max(0, checked));
+    setActive(keep && before >= 0 ? before : checked >= 0 ? checked : firstShown());
   }
 
   /**
@@ -1510,7 +1528,7 @@
     const chosenTtl = ttlSave && ttlSave.ok ? ttlSave.ttl : session.ttlSetting;
     const list = h('ul', { cls: 'cmp-list cmp-ttl-choices', attrs: { role: 'listbox', 'aria-label': t('cmp.ttl.title'), 'aria-orientation': 'horizontal', 'aria-busy': String(Boolean(ttlSave && ttlSave.pending)) } });
     for (const ttl of TTLS) list.append(ttlOption(ttl, ttl === chosenTtl));
-    const keep = redraw && active < TTLS.length ? active : Math.max(0, TTLS.indexOf(chosenTtl));
+    const keep = redraw && active < TTLS.length ? active : TTLS.indexOf(chosenTtl);
     const parts = [head, list];
     if (!chosenTtl) parts.push(ttlNote(t('cmp.ttl.default')));
     parts.push(ttlNote(t('cmp.ttl.scope')));
@@ -1545,14 +1563,16 @@
   function placeAbove(anchor) {
     const host = el.pop.offsetParent;
     if (!host) return;
-    const box = host.getBoundingClientRect();
+    // Inside the host's border, which `left` counts from.
+    const start = host.getBoundingClientRect().left + host.clientLeft;
+    const room = host.clientWidth;
     const at = anchor.getBoundingClientRect();
     const width = el.pop.offsetWidth;
-    let left = box.width - width;
-    if (at.width) left = at.left + at.width / 2 > box.left + box.width / 2 ? at.right - box.left - width : at.left - box.left;
+    let left = room - width;
+    if (at.width) left = at.left + at.width / 2 > start + room / 2 ? at.right - start - width : at.left - start;
     el.pop.style.insetInline = 'auto';
     el.pop.style.margin = '0';
-    el.pop.style.left = `${Math.max(0, Math.min(left, box.width - width))}px`;
+    el.pop.style.left = `${Math.max(0, Math.min(left, room - width))}px`;
   }
 
   /** The host writes the CLI setting and answers; the footer follows the transcript once the next request shows the new lifetime. */
@@ -1580,14 +1600,16 @@
       model: () => row({ id: 'more-model', label: t('cmp.model'), value: [session.model, el['model-effort'].textContent].filter(Boolean).join(' '), run: () => openModelMenu('') }),
       ring: () => row({ id: 'more-ring', label: t('cmp.ctx.compact'), value: el.ring.title, run: openCtxMenu }),
       commands: () => row({ id: 'more-cmds', iconName: 'slash-box', label: t('cmp.cmds'), run: () => openMenu() }),
-      tasks: () => row({ id: 'more-tasks', label: t('cmp.tasks.aria', { n: tasksCount() }), run: () => { closePop(false); post('composer.command', { id: 'agents', text: 'tasks' }); } }),
+      tasks: () => row({ id: 'more-tasks', label: tasksAria(), run: () => { closePop(false); post('composer.command', { id: 'agents', text: 'tasks' }); } }),
+      agents: () => row({ id: 'more-agents', label: agentsLabel(), run: () => { closePop(false); post('composer.command', { id: 'agents' }); } }),
+      mode: () => row({ id: 'more-mode', iconName: 'shield', label: t('cmp.mode.menu.aria'), value: el['mode-name'].textContent, run: () => openModeMenu() }),
       // The popup belongs to the card script; its button is pressed for it.
       log: () => row({ id: 'more-log', iconName: 'pass', label: el.log.title, run: () => { closePop(false); el.log.click(); } }),
     };
     for (const name of moved) list.append(entries[name]());
     el.pop.replaceChildren(list);
     focusList(list);
-    setActive(0);
+    setActive(firstShown());
   }
 
   /** True for a text field of a popover's own (the window size), whose keys are typing. */
@@ -1608,7 +1630,7 @@
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       arrowed = true;
-      setActive(active + (event.key === 'ArrowDown' ? 1 : -1));
+      stepActive(event.key === 'ArrowDown' ? 1 : -1);
     } else if (event.key === 'Enter' || (event.key === ' ' && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement))) {
       const node = options()[active];
       if (node && node.run) {
@@ -1627,7 +1649,7 @@
     } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && popKind === 'ttl') {
       event.preventDefault();
       arrowed = true;
-      setActive(active + (event.key === 'ArrowRight' ? 1 : -1));
+      stepActive(event.key === 'ArrowRight' ? 1 : -1);
     } else if (event.key === 'Backspace' && popKind === 'model' && modelStep) {
       event.preventDefault();
       openModelMenu('');
@@ -1658,6 +1680,7 @@
     // The same question answered again keeps the row the arrows were on.
     const held = popKind === 'mention' && mentionState.answered ? options()[active] : undefined;
     openPop('mention');
+    el.pop.dataset.typed = 'true';
     mentionState.answered = true;
     const list = h('ul', { cls: 'cmp-list cmp-files', attrs: { role: 'listbox', 'aria-label': t('cmp.mention.aria') } });
     let keep = 0;
@@ -2434,9 +2457,11 @@
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
   el.tasks.addEventListener('click', () => post('composer.command', { id: 'agents', text: 'tasks' }));
   if (head.dir && typeof ResizeObserver === 'function') {
-    // The other header items (the pill, the buttons that appear) change the room the left group has.
-    const relayout = new ResizeObserver(() => layoutHeader());
-    for (const node of ['header', 'pill', 'todo', 'decisions', 'approvals'].map(byId)) if (node) relayout.observe(node);
+    // The row's own size, and what changes the room of its left group: the figures of the pill, a button that appears. Those are watched by what the page
+    // writes, not by size: the narrow steps resize them too, and an observer that changes what it observes is a loop the browser reports as an error.
+    new ResizeObserver(() => layoutHeader()).observe(byId('header'));
+    const items = new MutationObserver(() => layoutHeader());
+    for (const node of ['pill', 'todo', 'decisions', 'approvals'].map(byId)) if (node) items.observe(node, { attributes: true, attributeFilter: ['hidden', 'data-state', 'data-reserve'], childList: true, characterData: true, subtree: true });
   }
   if (head.dir) {
     head.dir.addEventListener('click', () => post('header.act', { action: 'reveal' }));

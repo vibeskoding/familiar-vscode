@@ -38,8 +38,12 @@
   const isRow = (row) => isObject(row) && Number.isInteger(row.n) && Number.isInteger(row.i) && (row.role === 'you' || row.role === 'ai') && typeof row.label === 'string'
     && typeof row.time === 'string' && typeof row.tip === 'string' && Number.isInteger(row.pics) && Array.isArray(row.marks) && row.marks.every(isPair);
 
+  /** The highlighted row shows once the keys move or words are typed (Enter then jumps to it), never because the popover opened (owner, 2026-12-25). */
+  const showActive = (on) => { el.pop.dataset.keys = String(on); };
+
+  /** Highlights the row at `index`; an index outside the rows highlights none, and Enter then opens none. */
   function setActive(index, { scroll = true } = {}) {
-    active = rows.length ? (index + rows.length) % rows.length : -1;
+    active = index < rows.length ? index : -1;
     for (const option of el.list.children) option.setAttribute('aria-selected', String(Number(option.dataset.n) === active));
     if (active < 0) {
       el.search.removeAttribute('aria-activedescendant');
@@ -47,6 +51,11 @@
     }
     el.search.setAttribute('aria-activedescendant', `${OPTION_PREFIX}${active}`);
     if (scroll) byId(`${OPTION_PREFIX}${active}`).scrollIntoView({ block: 'nearest' });
+  }
+
+  /** One row on (`by` 1) or back (-1), around the ends; with none highlighted, the first or the last. */
+  function stepActive(by) {
+    setActive(active < 0 && by < 0 ? rows.length - 1 : (active + by + rows.length) % rows.length);
   }
 
   /** The label of a row: the snippet with its marked ranges as <mark> children and an ellipsis where the text goes on. */
@@ -153,7 +162,8 @@
     shownQuery = msg.query;
     if (fresh) asked = 0;
     const kept = keep < 0 ? -1 : rows.findIndex((row) => row.i === keep);
-    setActive(fresh ? 0 : kept >= 0 ? kept : Math.min(Math.max(wasAt, 0), rows.length - 1), { scroll: fresh || kept < 0 });
+    const at = fresh ? 0 : kept >= 0 ? kept : Math.min(Math.max(wasAt, 0), rows.length - 1);
+    setActive(el.pop.dataset.keys === 'true' ? at : -1, { scroll: fresh || kept < 0 });
     wantMore();
   }
 
@@ -180,6 +190,7 @@
     asked = 0;
     shownQuery = '';
     el.search.value = '';
+    showActive(false);
     el.list.replaceChildren();
     el.status.textContent = '';
     el.pop.hidden = false;
@@ -229,17 +240,20 @@
     else open();
   });
   el.search.addEventListener('input', () => {
+    showActive(el.search.value !== '');
+    if (el.search.value === '') setActive(-1);
     window.clearTimeout(timer);
     timer = window.setTimeout(() => bridge.post('history.query', { query: el.search.value }), DEBOUNCE_MS);
   });
   el.list.addEventListener('scroll', wantMore, { passive: true });
   el.search.addEventListener('keydown', (event) => {
     if (event.isComposing) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') showActive(true);
     if (event.key === 'ArrowDown') {
-      setActive(active + 1);
+      stepActive(1);
       if (active === rows.length - 1) wantMore();
     } else if (event.key === 'ArrowUp') {
-      setActive(active - 1);
+      stepActive(-1);
     } else if (event.key === 'Enter') {
       choose(active);
     } else if (event.key === 'Escape') {

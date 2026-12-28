@@ -568,6 +568,7 @@
     }
     entry.node = node;
     entry.drawnOpen = open;
+    fitList();
     refresh();
     if (!held) return;
     if (!moved) focusBack(node, held);
@@ -587,6 +588,31 @@
 
   /** True when `node` shows in the list's visible part; a list with no height (hidden, not laid out) says yes, so no bar rises on a guess. */
   const visible = (node) => !el.list.clientHeight || node.offsetTop < el.list.scrollTop + el.list.clientHeight && node.offsetTop + node.offsetHeight > el.list.scrollTop;
+
+  /**
+   * One scroller at a time (cards.css `data-flow`): while the cards fit the list, each card's request scrolls; when they do not, only the list does.
+   * Measured without the mark, which never changes the list's own height: with it the list is already as high as it can be. O(cards) layout.
+   */
+  function fitList() {
+    const at = el.list.scrollTop;
+    el.list.removeAttribute('data-flow');
+    if (!(el.list.scrollHeight > el.list.clientHeight + 1)) return;
+    el.list.setAttribute('data-flow', 'true');
+    for (const node of el.list.children) markTall(node);
+    el.list.scrollTop = at;
+  }
+
+  /** What the pinned choices must leave of the list: the letters of one line of the request, so it can be read by scrolling under them. Four plain
+   *  choices on a 320 px panel leave exactly this and stay pinned (dock-height.test.js D2). */
+  const READ_PX = 14;
+
+  /** Choices that would cover the request (a wrapped rule in a short or narrow panel) are not pinned: the card is laid out as one with a long rule. A card can
+   *  have two such rows (a file edit: its editor button, then the choices), both held at the bottom: the tallest one counts. O(rows of the card). */
+  function markTall(node) {
+    const covered = Math.max(0, ...[...node.children].filter((part) => /\bcrd-(options|actions)\b/.test(part.className)).map((part) => part.offsetHeight));
+    if (covered && el.list.clientHeight - covered < READ_PX) node.setAttribute('data-tall', 'true');
+    else node.removeAttribute('data-tall');
+  }
 
   let noticeWords = '';
 
@@ -670,6 +696,7 @@
     if (entry.node) entry.node.remove();
     entries.delete(id);
     dropDraft(id);
+    fitList();
     refresh();
   }
 
@@ -866,4 +893,10 @@
   el.list.addEventListener('change', onDraft);
   el.list.addEventListener('scroll', refresh);
   window.addEventListener('resize', refresh);
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      fitList();
+      refresh();
+    }).observe(el.list);
+  }
 }());

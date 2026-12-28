@@ -591,6 +591,7 @@ test('menu rows run on click and on Enter: a command row posts its id, a local r
   t.el('cmds').emit('click');
   const popKey = (k) => t.el('pop').emit('keydown', { key: k, preventDefault() {}, stopPropagation() {} });
   popKey('ArrowDown');
+  popKey('ArrowDown');
   popKey('Enter');
   assert.equal(t.posted('composer.attach').length, 1, 'Down moved from Attach to Mention');
   assert.equal(t.el('text').value, '@', 'Mention puts an @ in the box');

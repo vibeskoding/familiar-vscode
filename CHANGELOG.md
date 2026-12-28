@@ -48,6 +48,17 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - A file that a `workbench.editorAssociations` entry sends to Familiar's editor for session rows opens as text. Its tab closed before, or a listed session opened instead.
 - Battery: a working session no longer redraws the window all the time. The dots and rings of the chat panel take one step a second instead of moving at the display's rate, and stand still while the window is in the background; the sidebar's orange arc stands still.
 - Battery: while a session works, the chat panel no longer reads the whole transcript again every two seconds, looks through a long turn again with every call, or runs `claude agents` more than about once in two seconds.
+- Chat panel: the model picker, the command menu and the other popovers over the message box shrink and scroll in a short panel; their first rows ran off its top.
+- Report Issue no longer lists "An unexpected error was thrown in the page" on a narrow chat panel where nothing was thrown.
+- Chat panel, 220 to 320 px wide: Stop stays inside the message box, the More options menu stays in the panel with its labels whole, nothing in the header lies over anything else, and a second click on Bookmarks closes the pane instead of opening History.
+- Chat panel: one running task or agent reads "1 background task running" and "1 agent running", not "1 background tasks running".
+- Chat panel: with many attached files or a notice in a short panel, Send and the footer stay inside the message box; the files shrink to one row that scrolls.
+- Chat panel: an approval card scrolls in one place. A long command or plan had a second scrollbar inside the card's own; in a short panel the whole card scrolls and its choices stay in view.
+- Chat panel, Report Issue and plan review: radios and check boxes take the theme's checkbox colours; they were white or grey in dark themes.
+- Chat panel, high contrast themes: your messages and an agent's prompt have the theme's edge; in High Contrast Light they could not be told from the page.
+- Chat panel: opening the command menu, the More options menu or History with the mouse no longer highlights the first row; the arrow keys and typed words still do. The first Down then marks the first row, and Enter runs only a marked row.
+- Chat panel: every dialog has the same width and side margins, and the main button is the last one in /permissions and /plugin as well.
+- Chat panel: every queued message has the same gap between its text and its state, and Cancel and Save of its editor stay in view in a short panel.
 
 ## [2.3.0] - 2026-12-29
 

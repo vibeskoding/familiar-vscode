@@ -251,6 +251,7 @@ test('the History popover: Enter opens it with focus in the search, Escape retur
     await press(page, 'Enter');
     await page.post(protocol.message('history', { query: '', state: 'ready', mode: 'recent', more: false, rows: [{ n: 0, i: 0, label: 'Fix the parser', time: '2h', role: 'you', marks: [], lead: false, trail: false, pics: 0, tip: '2026-12-22 09:05 +07:00' }] }));
     await page.waitFor("document.querySelector('.history-option')", { what: 'a row' });
+    await press(page, 'ArrowDown');
     await press(page, 'Enter');
     assert.equal(await active(page), 'history', 'after choosing, focus is back on the History button');
   } finally {
@@ -261,16 +262,18 @@ test('the History popover: Enter opens it with focus in the search, Escape retur
 test('a picker opened from its button by keyboard takes the arrows and Enter, names its highlighted row, and Escape returns to that button', { skip }, async () => {
   const page = await open({ card: false });
   try {
-    for (const [button, kind] of [['cmp-mode', 'mode'], ['cmp-model', 'model']]) {
+    // The mode in use is known, so its row is named at once; no model is known here, so none is named before a key shows one.
+    for (const [button, kind, current] of [['cmp-mode', 'mode', true], ['cmp-model', 'model', false]]) {
       await focusOn(page, `#${button}`);
       await press(page, 'Enter');
       assert.equal(await page.evaluate("document.getElementById('cmp-pop').dataset.kind"), kind);
       assert.equal(await page.evaluate("document.getElementById('cmp-pop').contains(document.activeElement)"), true, `${kind}: focus is in the popover`);
       const owner = await page.evaluate("document.activeElement.getAttribute('aria-activedescendant')");
-      assert.ok(owner && await page.evaluate(`document.getElementById(${JSON.stringify(owner)}).getAttribute('aria-selected')`) === 'true', `${kind}: the focused control names the highlighted row`);
+      assert.equal(owner !== null, current, `${kind}: a row is named on open only when it is the current choice`);
       await press(page, 'ArrowDown');
       const next = await page.evaluate("document.activeElement.getAttribute('aria-activedescendant')");
       assert.notEqual(next, owner, `${kind}: ArrowDown moves the highlight`);
+      assert.ok(next && await page.evaluate(`document.getElementById(${JSON.stringify(next)}).getAttribute('aria-selected')`) === 'true', `${kind}: the focused control names the highlighted row`);
       await press(page, 'Escape');
       assert.equal(await active(page), button, `${kind}: Escape returns to the button`);
       assert.equal(await page.evaluate("document.getElementById('cmp-pop').hidden"), true);
@@ -287,8 +290,10 @@ test('the Command menu: the filter owns the highlighted row, Escape from Ctrl+K 
     await focusOn(page, '#cmp-cmds');
     await press(page, 'Enter');
     assert.equal(await page.evaluate("document.activeElement.classList.contains('cmp-filter')"), true);
-    const row = await page.evaluate("document.activeElement.getAttribute('aria-activedescendant')");
-    assert.ok(row, 'the filter names the highlighted row');
+    const named = () => page.evaluate("document.activeElement.getAttribute('aria-activedescendant')");
+    assert.equal(await named(), null, 'no row is named before a key shows one');
+    await press(page, 'ArrowDown');
+    assert.ok(await named(), 'the filter names the highlighted row');
     assert.equal(await page.evaluate("document.getElementById('cmp-text').hasAttribute('aria-activedescendant')"), false, 'the box does not also claim it');
     assert.equal(await page.evaluate("document.activeElement.getAttribute('role')"), 'combobox');
     await press(page, 'Escape');

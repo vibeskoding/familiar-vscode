@@ -28,7 +28,7 @@ const ids = require('./ids');
 const probes = require('./input-probe');
 const { isAnswerFrame } = require('./answer-keys');
 const { DeliveryTracker, STATES, drainMs } = require('./input-delivery');
-const { Claims, fromRecord, fromItem, commandKey, commandFate } = require('./delivery-match');
+const { Claims, fromRecord, fromItem, commandKey, commandFate, showsCopy } = require('./delivery-match');
 
 /**
  * How long a new attach settles before the first byte. Measured 2026-12-22 (Linux, CLI 2.1.348, 20 trials per value, pty harness): a paste is lost
@@ -498,16 +498,27 @@ class InputChannel {
       if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
       const put = (bytes) => {
         stillWanted();
-        if (!frames.isClear(bytes)) wrote = true;
+        if (!frames.isClear(bytes)) {
+          wrote = true;
+          this.delivery.typing(ticket);
+        }
         this.write(got.entry, bytes);
       };
       // The transcript is read before the row, so nothing slow lies between the last look at the prompt and the write.
-      const left = got.row.state === 'working' && !this.stopped.has(sessionId) ? undefined : this.leftInBox(sessionId, await this.records(sessionId));
+      const typedAt = ticket && ticket.item.typedAt;
+      const clears = got.row.state !== 'working' || this.stopped.has(sessionId);
+      const records = clears || typedAt !== undefined ? await this.records(sessionId) : [];
+      const left = clears ? this.leftInBox(sessionId, records) : undefined;
       // The row read before the settle may be old: read it again before anything is written.
       const fresh = await this.row(sessionId, BEFORE_WRITE);
       if (isWaiting(fresh) || isWaiting(got.row)) return refused('waiting');
       got.row = fresh || got.row;
       stillWanted();
+      // An earlier try typed it and the transcript has that copy by now.
+      if (typedAt !== undefined && showsCopy(records, text, typedAt)) {
+        this.delivery.seen(clientId);
+        return { status: 'sent' };
+      }
       const result = await this.deliver(sessionId, got, { parts, text, clientId, command, dialog, left }, put);
       if (result.status === 'refused') return result;
       const { dialogOpen, ...sent } = result;
@@ -579,9 +590,15 @@ class InputChannel {
 
   async deliver(sessionId, { entry, row }, { parts, text, clientId, command, dialog, left }, put) {
     const queued = row.state === 'working';
+    // Seen meanwhile, in the copy an earlier try typed: a second one would enter it twice.
+    const alreadySeen = () => Boolean(clientId) && !this.delivery.get(clientId);
+    if (alreadySeen()) return { status: 'sent' };
     if (queued && clientId) this.delivery.queued(clientId);
     if (!queued) this.stopped.delete(sessionId);
-    if (!queued && left !== undefined && !await this.clearBox(sessionId, put, left)) return refused('waiting');
+    if (!queued && left !== undefined) {
+      if (!await this.clearBox(sessionId, put, left)) return refused('waiting');
+      if (alreadySeen()) return { status: 'sent' };
+    }
     let sentAt = this.now();
     if (command) this.commanded.set(sessionId, text);
     else this.commanded.delete(sessionId);

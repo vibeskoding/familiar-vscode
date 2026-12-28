@@ -35,7 +35,7 @@ class DeliveryTracker {
   start(clientId, { text, queued = false, sessionId, sentAt = this.now() }) {
     const before = this.items.get(clientId);
     if (before) before.attempt += 1;
-    const item = { clientId, text, sessionId, sentAt, runsFrom: sentAt, attempt: 0, queued, state: undefined };
+    const item = { clientId, text, sessionId, sentAt, runsFrom: sentAt, typedAt: before && before.typedAt, attempt: 0, queued, state: undefined };
     this.items.set(clientId, item);
     this.set(item, queued ? STATES.QUEUED : STATES.SENDING);
     return item;
@@ -56,6 +56,11 @@ class DeliveryTracker {
   /** The turn of the try came: its clock runs from now. */
   begin(ticket) {
     if (ticket && !this.replaced(ticket)) ticket.item.runsFrom = this.now();
+  }
+
+  /** The try types now: the first time stays with the message, so a later try can look for that copy. */
+  typing(ticket) {
+    if (ticket && ticket.item.typedAt === undefined) ticket.item.typedAt = this.now();
   }
 
   /** True when a later try has the message, so this one's result says nothing about it. */

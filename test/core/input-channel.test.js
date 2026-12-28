@@ -1970,3 +1970,82 @@ test('messages still waiting when the session id changes go along: what the old 
   assert.deepEqual(log.writes, [], 'nothing is typed again');
   channel.dispose();
 });
+
+/**
+ * A first try whose copy is typed 14 s into its clock and whose record comes late: at 15 s it is called Not sent, `onFailed` plays what happens then,
+ * and at 15.3 s the record is there. Resolves the setup and the first try's result.
+ */
+async function typedLate(onFailed) {
+  const t = setup();
+  const { channel, clock, world } = t;
+  world.accept = () => false;
+  const row = channel.deps.agentRow;
+  channel.deps.agentRow = async (...args) => { if (clock.t === T0) clock.t += 13600; return row(...args); };
+  let failedAt;
+  let typedAt;
+  channel.sleep = async (ms) => {
+    clock.t += ms;
+    if (typedAt === undefined && t.log.writes.length) typedAt = t.log.at[0];
+    if (failedAt === undefined && clock.t - T0 >= SENDING_TIMEOUT_MS) {
+      channel.delivery.tick();
+      failedAt = clock.t;
+      onFailed(t);
+    } else if (failedAt !== undefined && !world.records.length && clock.t >= failedAt + 300) world.records.push({ type: 'user', timestamp: iso(typedAt), message: { role: 'user', content: 'first' } });
+  };
+  const result = await channel.send(SID, 'first', { clientId: 'm1' });
+  return { ...t, result };
+}
+
+test('a message typed late and sent again on Not sent is typed once: the first copy showing settles both', async () => {
+  let again;
+  const { channel, log } = await typedLate((t) => { again = t.channel.send(SID, 'first', { clientId: 'm1' }); });
+  assert.equal((await again).status, 'sent');
+  assert.deepEqual(log.writes, [paste('first')]);
+  assert.deepEqual(log.deliveries.map(([, state]) => state), ['sending', 'failed', 'sending', 'sent']);
+  channel.dispose();
+});
+
+test('the same when the poll finds the first copy while a Retry waits', async () => {
+  let again;
+  const { channel, log } = await typedLate((t) => {
+    again = t.channel.retry('m1');
+    const { probe } = t.channel.deps;
+    t.channel.deps.probe = async (...args) => { const records = await probe(...args); if (records.length) t.channel.delivery.seen('m1'); return records; };
+  });
+  assert.equal((await again).status, 'sent');
+  assert.deepEqual(log.writes, [paste('first')]);
+  channel.dispose();
+});
+
+test('a resend long after the first copy was typed looks for that copy first; another message that only holds the words does not count', async () => {
+  for (const [late, writes] of [['ok', 0], ['look at it', 1]]) {
+    const { channel, clock, world, log } = setup();
+    world.accept = () => false;
+    const typedAt = clock.t + SETTLE_MS;
+    assert.equal((await channel.send(SID, 'ok', { clientId: 'm1' })).status, 'failed');
+    clock.t += 60000;
+    world.records.push({ type: 'user', timestamp: iso(typedAt), message: { role: 'user', content: late } }, { type: 'assistant', timestamp: iso(typedAt + 1000), message: { model: 'm' } });
+    world.accept = () => true;
+    log.writes.length = 0;
+    assert.equal((await channel.send(SID, 'ok', { clientId: 'm1' })).status, 'sent');
+    assert.equal(log.writes.length, writes, late);
+    assert.deepEqual(log.deliveries.at(-1), ['m1', 'sent']);
+    channel.dispose();
+  }
+});
+
+test('a first try that typed nothing is not taken for sent because another message says the same', async () => {
+  const { channel, world, clock, log } = setup();
+  world.gate = new Promise(() => {});
+  const first = channel.send(SID, 'ok', { clientId: 'm1' });
+  await new Promise((resolve) => setImmediate(resolve));
+  channel.delivery.failed('m1');
+  world.gate = undefined;
+  for (const handle of [...channel.timers.handles.values()]) handle.fn();
+  await first;
+  clock.t += 5000;
+  world.records.push({ type: 'user', timestamp: iso(clock.t), message: { role: 'user', content: 'ok' } }, { type: 'assistant', timestamp: iso(clock.t), message: { model: 'm' } });
+  assert.equal((await channel.send(SID, 'ok', { clientId: 'm1' })).status, 'sent');
+  assert.deepEqual(log.writes, [paste('ok')]);
+  channel.dispose();
+});

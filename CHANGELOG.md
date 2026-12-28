@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Fixed
 
 - Approval cards: a plan longer than 64 KiB, or a question that long, can be approved or answered from its card. Before, the card said Not sent, and Retry said the same.
+- Approval cards on a Mac whose `date` command knows no nanoseconds: a card closes when you answered the request in the terminal; before it stayed open.
 
 ## [2.3.0] - 2026-12-29
 

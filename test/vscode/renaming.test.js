@@ -213,6 +213,28 @@ test('a wake that fails drops the name: one error, the old name back, and nothin
   }
 });
 
+test('the session is free again as soon as the CLI has the name, and the wait for it to show reads few listings', async () => {
+  const t = harness({ rows: [job()] });
+  try {
+    let holding = 0;
+    let listings = 0;
+    const lockedWhile = [];
+    const { rows, sleep } = t.renames.deps;
+    Object.assign(t.renames.deps, {
+      lock: async () => { holding += 1; return () => { holding -= 1; }; },
+      rows: (id) => { listings += 1; return rows(id); },
+      sleep: (ms) => { lockedWhile.push(holding); return sleep(ms); },
+    });
+    t.cli.send = async () => ({ status: 'sent' });
+    assert.equal(await t.renames.request(session, 'New name'), 'pending');
+    assert.ok(lockedWhile.length > 0 && lockedWhile.every((n) => n === 0), 'no wait under the lock');
+    assert.ok(listings <= 11, `${listings} listings in 20 s`);
+    assert.equal(holding, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('a saved conversation gets both title records appended, with no CLI run; a last line without a newline is closed first', async () => {
   const t = harness();
   try {

@@ -23,7 +23,9 @@ const KEY_PREFIX = 'familiar.rename.';
 /** How much of a transcript's end is read for its current title. */
 const TITLE_TAIL_BYTES = 262144;
 const CONFIRM_MS = 20000;
+/** The wait before the CLI's listing is read again for the new name: doubled each time from the first to the last. */
 const CONFIRM_POLL_MS = 500;
+const CONFIRM_POLL_MAX_MS = 4000;
 
 const isJob = (row) => row.kind === 'background' && ids.isJobId(row.id);
 /** A card or dialog waits: whatever is typed could answer it. `state: blocked` alone is the normal idle job (input-channel.js). */
@@ -214,6 +216,8 @@ class SessionRenames {
           await release();
         }
       }
+      // The CLI has the name: showing it can take a while, and a Delete or a hand-off must not be refused meanwhile.
+      if (outcome.confirm) outcome = await this.confirm(sessionId, outcome.confirm);
     } finally {
       this.busy.delete(sessionId);
     }
@@ -246,6 +250,7 @@ class SessionRenames {
     return false;
   }
 
+  /** One try under the session's lock: its outcome, or `{ confirm }` with the entry whose name the CLI was given and still has to show. */
   async step(sessionId) {
     const entry = this.get(sessionId);
     if (!entry) return 'done';
@@ -275,12 +280,12 @@ class SessionRenames {
     }
     if (route === 'defer' || !this.deps.ready()) return 'defer';
     const wake = (rows) => this.orDrop(sessionId, entry, () => this.deps.wake({ sessionId, cwd: entry.cwd, name: entry.name, rows }));
-    if (route === 'wake') return await wake(seen.rows) ? this.confirm(sessionId, entry) : 'defer';
+    if (route === 'wake') return await wake(seen.rows) ? { confirm: entry } : 'defer';
     const sent = await this.deps.send(sessionId, `/rename ${entry.name}`);
-    if (sent.status === 'sent' || sent.status === 'queued' || sent.wrote) return this.confirm(sessionId, entry);
+    if (sent.status === 'sent' || sent.status === 'queued' || sent.wrote) return { confirm: entry };
     // The job could not be typed into at all: it is woken instead only when a fresh listing shows nothing but idle jobs.
     const rows = sent.status === 'failed' ? await this.deps.rows(sessionId).catch(() => []) : [];
-    return idleAlone(rows) && await wake(rows) ? this.confirm(sessionId, entry) : 'defer';
+    return idleAlone(rows) && await wake(rows) ? { confirm: entry } : 'defer';
   }
 
   /** writeTitle for the pending `entry`. */
@@ -298,10 +303,10 @@ class SessionRenames {
     }
   }
 
-  /** Wait for the CLI to show the name; `pending` when it has not within `confirmMs` (it is looked for again when the session changes) or a newer one took over. */
+  /** Wait for the CLI to show the name; `pending` when it has not within `confirmMs` (it is looked for again when the session changes) or a newer one took over. Reads only, so it holds no lock: O(log(confirmMs)) listings, then one per CONFIRM_POLL_MAX_MS. */
   async confirm(sessionId, entry) {
     const end = this.now() + this.confirmMs;
-    for (;;) {
+    for (let wait = CONFIRM_POLL_MS; ; wait = Math.min(wait * 2, CONFIRM_POLL_MAX_MS)) {
       const current = this.get(sessionId);
       if (!current) return 'done';
       if (current.at !== entry.at) return 'pending';
@@ -311,7 +316,7 @@ class SessionRenames {
         return 'done';
       }
       if (this.now() >= end || this.deps.stopped()) return 'pending';
-      await this.deps.sleep(CONFIRM_POLL_MS);
+      await this.deps.sleep(wait);
     }
   }
 }

@@ -673,6 +673,43 @@ body.vscode-high-contrast .pinned-bar {
   padding-inline-start: var(--familiar-tx-list-indent);
 }
 
+/* A list with long numbers: room for the digits, the full stop and the space after it (markdown.js; Markdown takes nine digits, the count can add one). */
+.md ol[data-digits] {
+  padding-inline-start: calc((var(--list-digits) + 2) * 1ch);
+}
+
+.md ol[data-digits='3'] {
+  --list-digits: 3;
+}
+
+.md ol[data-digits='4'] {
+  --list-digits: 4;
+}
+
+.md ol[data-digits='5'] {
+  --list-digits: 5;
+}
+
+.md ol[data-digits='6'] {
+  --list-digits: 6;
+}
+
+.md ol[data-digits='7'] {
+  --list-digits: 7;
+}
+
+.md ol[data-digits='8'] {
+  --list-digits: 8;
+}
+
+.md ol[data-digits='9'] {
+  --list-digits: 9;
+}
+
+.md ol[data-digits='10'] {
+  --list-digits: 10;
+}
+
 .md ul {
   list-style: disc outside;
 }
@@ -789,11 +826,6 @@ body.vscode-high-contrast .pinned-bar {
 .link,
 .file-link,
 .link-button {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: var(--familiar-target-min);
-  min-inline-size: var(--familiar-target-min);
-  margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-target-min)) / 2);
   padding: 0;
   border: 0;
   background: none;
@@ -801,6 +833,16 @@ body.vscode-high-contrast .pinned-bar {
   font: inherit;
   text-align: start;
   cursor: pointer;
+}
+
+/* A control that stands alone is a full target; a link in a sentence is text: it wraps with it and takes no room of its own. */
+.file-link,
+.link-button {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--familiar-target-min);
+  min-inline-size: var(--familiar-target-min);
+  margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-target-min)) / 2);
 }
 
 .md .link {
@@ -863,11 +905,24 @@ code.inline {
   padding-inline-end: var(--familiar-tx-inline-chip-pad-x);
 }
 
-/* Long list items, quotes, cells and unbroken strings wrap inside the column at every width. */
+/* Each paragraph of what was written takes its direction from its own first letter, so Arabic or Hebrew reads from the right among other text. */
+.md :is(p, h1, h2, h3, h4, h5, h6, li, th, td),
+.bubble-text {
+  unicode-bidi: plaintext;
+}
+
+/* A word longer than the line breaks inside the column at every width, wherever it stands; a table keeps its words whole and scrolls instead. */
+.md {
+  overflow-wrap: anywhere;
+}
+
+.md :is(.table, .data-view) {
+  overflow-wrap: normal;
+}
+
 .md li,
 .md blockquote {
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .md pre {
@@ -1035,7 +1090,7 @@ figure.doc[data-view='source'] > .doc-preview {
 
 /* The box is as wide as the table and centred in the message. The table lays out by content (auto layout): a column never gets less than
    its longest unbreakable word, a short column keeps its natural width and the free width goes to the long-text columns. Long code,
-   paths and addresses break anywhere. A table that still does not fit gives up room in steps (table-fit.js). Only a table that does not fit even then scrolls inside its box; the transcript never scrolls sideways. */
+   paths and addresses break anywhere. A table that still does not fit gives up room in steps (table-fit.js) and then scrolls inside its box, its words whole; the transcript never scrolls sideways. */
 .table-scroll {
   max-width: 100%;
   overflow-x: auto;
@@ -1083,15 +1138,6 @@ figure.doc[data-view='source'] > .doc-preview {
   overflow-wrap: anywhere;
 }
 
-/* A link in a cell wraps like the text around it (an inline link needs no 24 px target of its own). */
-.table .link,
-.table .file-link {
-  display: inline;
-  min-block-size: 0;
-  min-inline-size: 0;
-  margin-block: 0;
-}
-
 .table thead th {
   padding-block: var(--familiar-tx-th-pad-y);
   border-top: 0;
@@ -1116,13 +1162,13 @@ figure.doc[data-view='source'] > .doc-preview {
   text-align: end;
 }
 
-/* A column of long code gets a readable share: it can wrap anywhere, so auto layout would otherwise hand its room to prose. Only a
-   short chip is inside `nb`, so a direct child is a long one. */
-.table:not(.narrow) td:has(> code.inline) {
+/* A column of long code, paths or addresses gets a readable share: they can wrap anywhere, so auto layout would otherwise hand their room to
+   prose. A short one is inside `nb`, one made of short parts in `parts` (markdown.js): their words stay whole. */
+.table :is(th, td):has(:is(code.inline, .fpath, .link):not(:is(.nb, .parts) *)) {
   min-width: var(--familiar-tx-cell-path-width);
 }
 
-/* The steps of a table that does not fit (table-fit.js). First tighter cells, and names and paths break at a slash or hyphen. */
+/* The steps of a table that does not fit (table-fit.js). First tighter cells, and names break at a slash or hyphen; a word stays whole. */
 .table.snug th,
 .table.snug td {
   padding-inline: var(--familiar-tx-chip-pad-x);
@@ -1132,11 +1178,13 @@ figure.doc[data-view='source'] > .doc-preview {
   white-space: normal;
 }
 
-/* The last resort before scrolling. The floor keeps a column from becoming one letter wide. */
-.table.squeeze th,
-.table.squeeze td {
+.table :is(.nb, .parts) :is(code.inline, .fpath, .link) {
+  overflow-wrap: normal;
+}
+
+/* The last step before the box scrolls. */
+.table.narrow :is(th, td):has(:is(code.inline, .fpath, .link):not(:is(.nb, .parts) *)) {
   min-width: var(--familiar-tx-cell-min-width);
-  overflow-wrap: anywhere;
 }
 
 /* Every block starts at the left edge of the message, with the text. The copy button stands beside the table's top right corner, in a
@@ -1423,7 +1471,6 @@ button[data-act$='copy'][data-state='fade'] svg {
   display: flex;
   align-items: center;
   box-sizing: border-box;
-  width: 100%;
   min-height: var(--familiar-tx-group-height);
   padding: 0;
   border: 0;
@@ -1465,6 +1512,10 @@ button[data-act$='copy'][data-state='fade'] svg {
 .mark.warn,
 .dot[data-state="blocked"] {
   background: var(--familiar-blocked);
+}
+
+.mark.fail {
+  background: var(--familiar-error);
 }
 
 /* A running group leads with a hollow ring in the activity role (LC-140); it wins over the warning mark of a blocked call (LC-204). */
@@ -1521,6 +1572,10 @@ span.del {
   color: var(--familiar-blocked);
 }
 
+.failed-count {
+  color: var(--familiar-error);
+}
+
 .group-chev {
   flex: none;
   margin-inline-start: var(--familiar-tx-chevron-gap);
@@ -1574,7 +1629,7 @@ span.del {
 .row[data-kind="agent"] .row-line,
 .row[data-state="running"][data-bg] .row-line {
   min-height: var(--familiar-tx-agent-pitch);
-  padding-block: calc((var(--familiar-tx-agent-pitch) - var(--familiar-tx-body-line)) / 2);
+  --row-pad: calc((var(--familiar-tx-agent-pitch) - var(--familiar-tx-body-line)) / 2);
 }
 
 .row[data-kind="agent"] .dot,
@@ -1594,11 +1649,28 @@ span.del {
   box-sizing: border-box;
   min-height: var(--familiar-tx-row-pitch);
   padding-inline-start: var(--familiar-tx-label-start);
-  padding-block: calc((var(--familiar-tx-row-pitch) - var(--familiar-tx-body-line)) / 2);
+  --row-pad: calc((var(--familiar-tx-row-pitch) - var(--familiar-tx-body-line)) / 2);
+  padding-block: var(--row-pad);
 }
 
-.row-line[data-act] {
-  cursor: pointer;
+/* From the text to the chevron, as tall as the row; the dot before it and what stands at the row end are beside it. */
+.row-line > .ui-hit {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: var(--familiar-tx-desc-gap);
+  max-width: none;
+  margin-block: calc(-1 * var(--row-pad));
+  padding-block: var(--row-pad);
+}
+
+/* The chevron's glyph ends near the row end, its button reaches past it (LC-142). */
+.row-line > .ui-hit:has(> .chev:not(.ghost)) {
+  margin-inline-end: calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
+}
+
+.row-line > .ui-hit:has(> .chev:not(.ghost)):has(+ .row-diff) {
+  margin-inline-end: calc(-1 * var(--familiar-tx-desc-gap));
 }
 
 /* One line at every width: the text parts give way with an ellipsis, the trailing items (link, count, figures, chevron) keep their size and never wrap. */
@@ -1692,7 +1764,7 @@ span.del {
   font-size: var(--familiar-tx-small-size);
 }
 
-/* The chevron follows the last text (10 to the glyph after text, 6 after the meta, as in the group header, LC-140 and LC-200), the row stays the click target; a row with no meta draws none, and only the blocked badge keeps the column edge (LC-209). */
+/* The chevron follows the last text (10 to the glyph after text, 6 after the meta, as in the group header, LC-140 and LC-200) and ends the click area; a row with no meta draws none, and only the blocked badge keeps the column edge (LC-209). */
 .meta:empty {
   display: none;
 }
@@ -1714,7 +1786,7 @@ span.del {
 .chev {
   align-self: center;
   margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-tx-action-pitch)) / 2);
-  margin-inline: calc(var(--familiar-tx-chevron-gap) - (var(--familiar-tx-action-pitch) - var(--familiar-tx-group-chevron)) / 2 - var(--familiar-tx-desc-gap)) calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
+  margin-inline: calc(var(--familiar-tx-chevron-gap) - (var(--familiar-tx-action-pitch) - var(--familiar-tx-group-chevron)) / 2 - var(--familiar-tx-desc-gap)) 0;
 }
 
 .badge {
@@ -1730,16 +1802,15 @@ span.del {
   line-height: var(--familiar-tx-badge-height);
 }
 
-/* The badge of a blocked call replaces the meta and the chevron (LC-209): the toggle stays for the keyboard, out of the line and unseen until focused. */
-.chev.ghost {
+/* The badge of a blocked call replaces the meta and the chevron (LC-209): the toggle stays for the keyboard, unseen and out of the line until focused,
+   then after the text as on every other row. */
+.chev.ghost:not(:focus-visible) {
   position: absolute;
   inset-inline-end: 0;
-  top: calc(var(--familiar-tx-row-pitch) / 2 - var(--familiar-tx-action-pitch) / 2);
+  top: calc(50% - var(--familiar-tx-action-pitch) / 2);
+  margin: 0;
   opacity: 0;
-}
-
-.chev.ghost:focus-visible {
-  opacity: 1;
+  pointer-events: none;
 }
 
 .collapse {
@@ -1800,13 +1871,18 @@ span.del {
   white-space: pre-wrap;
 }
 
-.cmd .out {
+:is(.cmd, .kvbox) .out {
   margin: var(--familiar-tx-chip-pad-x) 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.cmd .out.clipped {
+/* The room above an output parts it from what it follows: the first thing in a box has the box's own padding only. */
+:is(.cmd, .kvbox) > .out:first-child {
+  margin-top: 0;
+}
+
+:is(.cmd, .kvbox) .out.clipped {
   max-height: calc(12 * var(--familiar-tx-code-line));
   overflow: hidden;
 }
@@ -1860,11 +1936,6 @@ span.del {
   font-size: var(--familiar-tx-small-size);
 }
 
-.block.result,
-.block.kvbox {
-  background: var(--familiar-widget-bg);
-}
-
 .kv {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -1876,17 +1947,6 @@ span.del {
   margin: 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-}
-
-.kvbox .out {
-  margin: var(--familiar-tx-chip-pad-x) 0 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.kvbox .out.clipped {
-  max-height: calc(12 * var(--familiar-tx-code-line));
-  overflow: hidden;
 }
 
 .diff-row {
@@ -2077,21 +2137,22 @@ span.del {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
-/* The line is the click target (the button in it is the one tab stop and the name); a line without a body is no target. */
-.notice-line[data-act],
-.divider[data-act] {
-  cursor: pointer;
+/* The label gives way before the wave does: 70% of the line for it, and the room of its chevron. */
+.divider > .ui-hit {
+  flex: none;
+  max-width: calc(70% + var(--familiar-tx-divider-gap) + var(--familiar-tx-action-pitch));
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-tx-divider-gap);
 }
 
-/* Keyboard focus on the toggle rings the whole line, as a group header is ringed (LC-200). */
-.row-line:has(.chev:focus-visible),
-.notice-line:has(.notice-toggle:focus-visible) {
+/* Keyboard focus on the toggle rings its click area, as a group header is ringed (LC-200). */
+.ui-hit:has(> [aria-expanded]:focus-visible) {
   border-radius: var(--familiar-tx-block-radius);
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
-.row-line:has(.chev:focus-visible) .chev:focus-visible,
-.notice-line:has(.notice-toggle:focus-visible) .notice-toggle:focus-visible {
+.ui-hit > [aria-expanded]:focus-visible {
   outline: 0;
 }
 
@@ -2226,14 +2287,12 @@ kbd {
 }
 
 .row-diff {
-  order: 1;
   align-self: center;
   margin-inline-end: calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
   margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-tx-action-pitch)) / 2);
   opacity: 0;
 }
 
-/* The open-in-editor button is drawn after the chevron (the chevron follows the text), the tab order is unchanged. */
 /* A blocked row keeps no room for it, so every pill ends on the column edge (LC-209); the button stays for the keyboard, left of the hidden toggle. */
 .row[data-state="blocked"] .row-diff {
   position: absolute;
@@ -2242,11 +2301,9 @@ kbd {
   margin: 0;
 }
 
-.row-diff + .chev {
-  margin-inline-end: calc(-1 * var(--familiar-tx-desc-gap));
-}
-
-.row:hover .row-diff,
+/* It shows for the pointer on the row's click area, never for the empty rest of the line. */
+.row-line > .ui-hit:hover ~ .row-diff,
+.row-diff:hover,
 .row:focus-within .row-diff,
 .row-diff:focus-visible {
   opacity: 1;
@@ -2280,6 +2337,7 @@ kbd {
   font-size: var(--familiar-tx-small-size);
 }
 
+button.fold-toggle,
 button.shell-label {
   display: inline-flex;
   align-items: center;
@@ -2293,21 +2351,35 @@ button.shell-label {
   cursor: pointer;
 }
 
+button.fold-toggle .icon,
 button.shell-label .icon {
   width: var(--familiar-tx-group-chevron);
   height: var(--familiar-tx-group-chevron);
 }
 
+button.fold-toggle:hover,
 button.shell-label:hover {
   color: var(--familiar-fg);
 }
 
+button.fold-toggle:focus-visible,
 button.shell-label:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
 .shell-part.err .out {
   color: var(--familiar-error);
+}
+
+/* A run of repeated closing lines: the hidden ones take no room, and the line that opens them is a quiet row above the latest. */
+.tx-item.note.folded {
+  display: none;
+}
+
+button.fold-toggle {
+  display: flex;
+  width: fit-content;
+  min-height: var(--familiar-tx-row-pitch);
 }
 
 /* The floating surfaces that lie over the text (selection toolbar, inline notice, copy menu): a raised fill, the composer box's soft orange edge in
@@ -2892,10 +2964,14 @@ body.link-mod .code-body .fpath[data-linked] {
   height: var(--familiar-tx-wave-height);
 }
 
-.divider.wavy .label,
 .compacting-row .label {
   flex: none;
   max-width: 70%;
+}
+
+.divider.wavy .label,
+.compacting-row .label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

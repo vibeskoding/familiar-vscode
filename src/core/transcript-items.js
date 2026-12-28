@@ -115,19 +115,26 @@ function readRange(input) {
 }
 
 const HOOK_RE = /^([A-Za-z]+(?::[^\s]+)?) hook[^:\n]*:\s*(?:"[^"\n]*":\s*)?([\s\S]*)$/;
-const INTERRUPTED_RE = /^\[Request interrupted by user|doesn't want to proceed|The user rejected|was rejected by the user/i;
+/** The CLI's own sentence, and only as the start of the result: a command that ran and failed may print the same words (its result starts with its exit code). */
+const REJECTED_RE = /^The user doesn't want to proceed with this tool use\b/;
+const INTERRUPTED_RE = /^\[Request interrupted by user/i;
 
 /**
  * Whether a failed result is a refusal and why. **[UNVERIFIED]** the wording the CLI writes for a hook's refusal is matched from
  * observed transcripts of our own machine, not from a published contract: a result that starts with a hook event name and "hook"
- * is blocked (with the hook's text), one that says the user declined or interrupted is stopped, any other error is failed.
+ * is blocked (with the hook's text), one that says the user interrupted is stopped, one that starts with the CLI's sentence for a call the user declined is stopped and `rejected` (it
+ * never ran), any other error is failed.
  */
 function failure(text) {
   const hook = HOOK_RE.exec(text.trim());
   if (hook) return { state: 'blocked', event: hook[1], text: hook[2].trim() };
+  if (REJECTED_RE.test(text.trim())) return { state: 'stopped', rejected: true };
   if (INTERRUPTED_RE.test(text.trim())) return { state: 'stopped' };
   return { state: 'failed' };
 }
+
+/** The kinds whose row names a file. */
+const FILE_KINDS = new Set(['read', 'edit', 'write']);
 
 /** Rows of one tool call: the row for `block` (a tool_use block) with its result (`res`: `{ block, extra }`) when there is one. */
 function toolRow(block, res, ctx) {
@@ -136,7 +143,7 @@ function toolRow(block, res, ctx) {
   const input = isObject(block.input) ? block.input : {};
   const row = { id: str(block.id).slice(0, 80), kind, state: 'pending', desc: describe(name, input, kind) };
   if (describeFull(name, input, kind).length > MAX_DESC) row.descCut = true;
-  const file = ['read', 'edit', 'write'].includes(kind) ? fileOf(input, ctx.cwd) : undefined;
+  const file = FILE_KINDS.has(kind) ? fileOf(input, ctx.cwd) : undefined;
   if (file) row.file = file;
   if (kind === 'read') {
     const r = readRange(input);
@@ -153,7 +160,8 @@ function toolRow(block, res, ctx) {
     const pics = resultImageSources(res.block).length;
     if (pics) row.pics = pics;
   }
-  if (kind === 'run') commandBody(row, input, text, res, extra);
+  if (row.state === 'failed' && FILE_KINDS.has(kind)) fileFailure(row, text);
+  else if (kind === 'run') commandBody(row, input, text, res, extra);
   else if (kind === 'edit') editBody(row, input, extra);
   else if (kind === 'write') writeBody(row, input);
   else if (kind === 'search' || kind === 'fetch') resultBody(row, text, res);
@@ -163,6 +171,11 @@ function toolRow(block, res, ctx) {
   else if (kind === 'todo') todoBody(row, name, input);
   else if (kind === 'other') toolBody(row, input, text, res);
   if (row.hook) row.open = true;
+  if (res && res.block.is_error === true) {
+    // A call that failed, was blocked or was declined changed nothing.
+    delete row.add;
+    delete row.del;
+  }
   if (kind === 'run' || kind === 'agent') backgroundState(row, input, extra, res, ctx);
   return cleanRow(row);
 }
@@ -258,7 +271,7 @@ function planOf(docs) {
 
 function failureRow(row, text) {
   const f = failure(text);
-  const out = { state: f.state };
+  const out = { state: f.state, ...(f.rejected ? { rejected: true } : {}) };
   if (f.state === 'blocked') out.hook = { event: f.event, text: f.text.slice(0, MAX_FIELD), cut: f.text.length > MAX_FIELD };
   return out;
 }
@@ -325,6 +338,14 @@ function toolBody(row, input, text, res) {
     body.outCut = out.cut;
   }
   if (rows.length || body.out !== undefined) row.body = body;
+}
+
+/** A read, edit or write that failed: the reason, open, instead of a change that was never made. */
+function fileFailure(row, text) {
+  if (!text.trim()) return;
+  const out = cap(text, MAX_FIELD);
+  row.body = { t: 'out', out: out.text, outCut: out.cut };
+  row.open = true;
 }
 
 function editBody(row, input, extra) {

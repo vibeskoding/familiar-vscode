@@ -4,7 +4,7 @@
 // except the Markdown of a reply, which `renderMarkdown` made from a closed list of tags (see markdown.js). Clicks are not bound
 // here: the list delegates them by `data-act` (a virtualised list re-creates rows all the time).
 const { COPY: REPORT } = require('../core/report-copy');
-const { h, markup } = require('./dom');
+const { h, markup, hitArea } = require('./dom');
 const { glyph } = require('./glyph');
 const { quoteNodes } = require('./quote');
 const { svg } = require('../core/panel-icons');
@@ -193,10 +193,22 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
       stamp(item.ts));
   }
 
+  /** Whether a run of repeated closing lines hides this reply: not its latest line, not opened, and not one the reader bookmarked. */
+  const isFolded = ({ id, fold }) => Boolean(fold) && fold.earlier === 0 && !ui.openFolds.has(fold.id) && !ui.bookmarks.has(id);
+
+  /** The line above the latest reply of such a run: how many it stands for, and the chevron that shows them in their places. */
+  function foldToggle({ id, earlier }) {
+    const open = ui.openFolds.has(id);
+    return h('button', { type: 'button', class: 'fold-toggle ui-hit muted', 'data-act': 'fold', 'aria-expanded': String(open), title: t(open ? 'trn.fold.hide' : 'trn.fold.show') },
+      h('span', { text: t('trn.fold', { n: earlier }) }), glyph(open ? 'chevron-down' : 'chevron-right'));
+  }
+
   function reply(item) {
+    // It keeps its place in the list with no height; as a quiet row it also leaves the rows around it on their pitch.
+    if (isFolded(item)) return h('div', { class: 'tx-item note folded' });
     const body = h('div', { class: 'md', role: 'article', 'aria-label': t('trn.reply.aria') });
     markdownBox(body, item.md, `${item.id || item.i}:md`);
-    return h('div', { class: `tx-item reply${item.last ? ' acted' : ''}` }, body, item.last ? actions(item) : undefined);
+    return h('div', { class: `tx-item reply${item.last ? ' acted' : ''}` }, item.fold && item.fold.earlier ? foldToggle(item.fold) : undefined, body, item.last ? actions(item) : undefined);
   }
 
   /** The file part of a row: the name as a button that opens the file, the lines read, and the full path (LC-205). */
@@ -328,7 +340,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     const key = `s${item.i}:${index}:${k}`;
     const open = ui.openGroups.has(key);
     const label = t(open ? 'tool.note.hide' : 'tool.note.show');
-    const line = h('div', { class: 'notice-line', 'data-act': 'sysnote', 'data-key': key }, glyph('info'), h('span', { class: 'note-text', text: t('tool.note') }),
+    const line = h('div', { class: 'notice-line ui-hit', 'data-act': 'sysnote', 'data-key': key }, glyph('info'), h('span', { class: 'note-text', text: t('tool.note') }),
       h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'sysnote', 'data-key': key, 'aria-expanded': String(open), 'aria-label': `${t('tool.note')}. ${label}`, title: label }, glyph(open ? 'chevron-down' : 'chevron-right')));
     return h('div', { class: 'sys-note' }, line, open ? h('pre', { class: 'block notice-detail code-text', text: note.text }) : undefined);
   }
@@ -352,15 +364,20 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     const descText = descFull ? ui.full.get(`${item.i}:${index}:desc`) : r.desc;
     const desc = r.file ? undefined : h('span', { class: `desc${descFull ? ' whole' : ''}`, title: descFull ? undefined : r.desc }, ...pathNodes(descText));
     const descMore = r.descCut && !descFull && !r.file ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'desc', 'data-row': String(index), text: t('tool.fullText') }) : undefined;
-    const line = h('div', { class: 'row-line', 'data-act': expandable ? 'row' : undefined, 'data-row': String(index) },
+    // The figures of an agent and the badge of a blocked call stand at the row end, away from the text: outside the click area, with no chevron at rest.
+    const metaAtEnd = r.state === 'blocked' || r.kind === 'agent';
+    const metaNode = h('span', { class: 'meta' }, meta(r));
+    const line = h('div', { class: 'row-line', 'data-row': String(index) },
       h('span', { class: 'dot', 'data-state': state }),
-      r.kind === 'agent' ? undefined : h('span', { class: 'kind muted', text: t(`tool.kind.${r.kind}`) }),
-      desc,
-      descMore,
-      r.file ? fileParts(r, item, index) : undefined,
-      h('span', { class: 'meta' }, meta(r)),
+      hitArea(expandable ? 'row' : undefined,
+        r.kind === 'agent' ? undefined : h('span', { class: 'kind muted', text: t(`tool.kind.${r.kind}`) }),
+        desc,
+        descMore,
+        r.file ? fileParts(r, item, index) : undefined,
+        metaAtEnd ? undefined : metaNode,
+        expandable ? h('button', { type: 'button', class: `icon-button chev${metaAtEnd ? ' ghost' : ''}`, 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': [t(`tool.kind.${r.kind}`), r.file ? r.file.name : r.desc].filter(Boolean).join(' ') }, glyph(open && !(r.body && r.body.t === 'msg') ? 'chevron-down' : 'chevron-right')) : undefined),
       (r.kind === 'edit' || r.kind === 'write') && r.id ? h('button', { type: 'button', class: 'icon-button row-diff', 'data-act': 'diff', 'data-id': r.id, 'aria-label': t('tool.openEditor'), title: t('tool.openEditor') }, glyph('go-to-file')) : undefined,
-      expandable ? h('button', { type: 'button', class: `icon-button chev${r.state === 'blocked' || r.kind === 'agent' ? ' ghost' : ''}`, 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': [t(`tool.kind.${r.kind}`), r.file ? r.file.name : r.desc].filter(Boolean).join(' ') }, glyph(open && !(r.body && r.body.t === 'msg') ? 'chevron-down' : 'chevron-right')) : undefined);
+      metaAtEnd ? metaNode : undefined);
     const wrap = h('div', { class: 'row', role: 'listitem', 'data-state': state, 'data-kind': r.kind, 'data-bg': r.bg ? '' : undefined }, line);
     // A read row's path sits on its own line under the row, from the label start (LC-205); edit and write rows keep it on the row line.
     if (r.kind === 'read' && r.file) wrap.append(h('div', { class: 'path path-line', title: r.file.path, text: r.file.shown || r.file.path }));
@@ -424,11 +441,11 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     const sentence = sum.sentence || (held ? phrase(t('tool.sum.waiting'), held) : rows.some((r) => r.ms) ? t('tool.thought', { time: format.duration(rows.find((r) => r.ms).ms, t) }) : t('tool.thinking'));
     const dotted = (cls, text) => h('span', { class: cls, text: ` \u00b7 ${text}` });
     const thinkOnly = rows.length > 0 && rows.every((r) => r.kind === 'think');
-    const head = h('button', { type: 'button', class: `group-head${thinkOnly ? ' think-only' : ''}`, 'data-act': 'group', 'aria-expanded': String(open) },
-      h('span', { class: `mark${sum.blocked ? ' warn' : ''}`, 'data-state': state, 'aria-hidden': 'true' }),
+    const head = h('button', { type: 'button', class: `group-head ui-hit${thinkOnly ? ' think-only' : ''}`, 'data-act': 'group', 'aria-expanded': String(open) },
+      h('span', { class: `mark${sum.blocked ? ' warn' : sum.failed ? ' fail' : ''}`, 'data-state': state, 'aria-hidden': 'true' }),
       h('span', { class: 'sentence', text: sentence }),
       sum.added || sum.removed ? h('span', { class: 'figs' }, sum.added ? h('span', { class: 'add', text: `+${format.figure(sum.added, t)}` }) : undefined, sum.removed ? h('span', { class: 'del', text: `\u2212${format.figure(sum.removed, t)}` }) : undefined) : undefined,
-      h('span', { class: 'suffix' }, sum.blocked ? dotted('blocked-count', t('tool.blocked', { n: sum.blocked })) : undefined, sum.stopped ? dotted('muted', t('tool.stopped', { n: sum.stopped })) : undefined,
+      h('span', { class: 'suffix' }, sum.blocked ? dotted('blocked-count', t('tool.blocked', { n: sum.blocked })) : undefined, sum.failed ? dotted('failed-count', t('tool.failed', { n: sum.failed })) : undefined, sum.stopped ? dotted('muted', t('tool.stopped', { n: sum.stopped })) : undefined,
         isRunning ? dotted('running-count', t('tool.running.n', { n: live })) : undefined, held && sum.count ? dotted('running-count', t('tool.waiting.n', { n: held })) : undefined),
       glyph(open ? 'chevron-down' : 'chevron-right', 'group-chev'));
     const wrap = h('div', { class: 'tx-item group', 'data-state': state }, head);
@@ -460,7 +477,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     const cut = rowIndex === 0 ? item.stdoutCut : item.stderrCut;
     const open = ui.openGroups.has(`s${key}`);
     const label = t(labelKey);
-    const head = h('button', { type: 'button', class: 'shell-label muted', 'data-act': 'shell-part', 'data-row': String(rowIndex), 'aria-expanded': String(open), 'aria-label': label, title: label }, glyph(open ? 'chevron-down' : 'chevron-right'), h('span', { text: label }));
+    const head = h('button', { type: 'button', class: 'shell-label ui-hit muted', 'data-act': 'shell-part', 'data-row': String(rowIndex), 'aria-expanded': String(open), 'aria-label': label, title: label }, glyph(open ? 'chevron-down' : 'chevron-right'), h('span', { text: label }));
     return h('div', { class: `shell-part${rowIndex === 1 ? ' err' : ''}` }, head, ...(open ? [
       h('pre', { class: `out code-text${long ? ' clipped' : ''}`, text: body.replace(/\n$/, '') }),
       long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', 'data-fold': `s${key}`, text: t('tool.moreLines', { n: lineTotal - OUTPUT_LINES }) }) : undefined,
@@ -489,8 +506,8 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     // The CLI records a `/compact` Familiar typed as manual: the host says which boundaries were its own.
     const suffix = item.auto || ui.ownCompactions.has(item.boundary) ? '.auto' : '';
     let label;
-    if (win && stampOf) label = t(`trn.compact${suffix}`, { pct: Math.round((item.before / win) * 100), window: format.figure(win, t), time: stampOf.hm });
-    else if (stampOf) label = t(`trn.compact.time${suffix}`, { time: stampOf.hm });
+    if (win && stampOf) label = t(`trn.compact${suffix}`, { pct: Math.round((item.before / win) * 100), window: format.figure(win, t), time: clock(item.ts) });
+    else if (stampOf) label = t(`trn.compact.time${suffix}`, { time: clock(item.ts) });
     else label = t(`trn.compact.plain${suffix}`);
     const open = ui.openGroups.has(`c${item.i}`);
     const labelNode = h('span', { class: 'label', text: label });
@@ -499,8 +516,8 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
       if (item.before === undefined) labelNode.title = t('trn.compact.tip.time', vars);
       else labelNode.title = t(item.after === undefined ? 'trn.compact.tip.before' : 'trn.compact.tip', { ...vars, before: format.figure(item.before, t), after: item.after === undefined ? '' : format.figure(item.after, t) });
     }
-    const head = h('div', { class: 'divider wavy', 'data-act': item.summary ? 'compact' : undefined }, waveSpan('rule'), labelNode,
-      item.summary ? h('button', { type: 'button', class: 'icon-button', 'data-act': 'compact', 'aria-expanded': String(open), 'aria-label': t(open ? 'trn.compact.hide' : 'trn.compact.show'), title: t(open ? 'trn.compact.hide' : 'trn.compact.show') }, glyph(open ? 'chevron-down' : 'chevron-right')) : undefined,
+    const head = h('div', { class: 'divider wavy' }, waveSpan('rule'), hitArea(item.summary ? 'compact' : undefined, labelNode,
+      item.summary ? h('button', { type: 'button', class: 'icon-button', 'data-act': 'compact', 'aria-expanded': String(open), 'aria-label': t(open ? 'trn.compact.hide' : 'trn.compact.show'), title: t(open ? 'trn.compact.hide' : 'trn.compact.show') }, glyph(open ? 'chevron-down' : 'chevron-right')) : undefined),
       waveSpan('rule'));
     const wrap = h('div', { class: 'tx-item compact' }, head);
     if (open && item.summary) markdownBox(wrap.appendChild(h('div', { class: 'block md summary' })), item.summary, `${item.i}:summary`);
@@ -523,7 +540,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     // One line (owner, 2026-12-25): a text that does not fit ends in an ellipsis and gets the chevron (transcript.js `fitNotice`), which shows it whole.
     // A failed notice shows the error glyph in the error colour, named for a screen reader; the text itself is always in the page.
     const mark = state === 'failed' ? markup(h('span', { class: 'glyph notice-error', role: 'img', 'aria-label': noticeStatus(item.status) }), svg('warning')) : glyph('info');
-    const line = h('div', { class: 'notice-line', 'data-act': item.detail || open ? 'notice' : undefined }, mark, h('span', { class: 'note-text', text }),
+    const line = h('div', { class: 'notice-line ui-hit', 'data-act': item.detail || open ? 'notice' : undefined }, mark, h('span', { class: 'note-text', text }),
       item.status ? h('span', { class: 'notice-status', 'data-state': state, text: `\u00b7 ${noticeStatus(item.status)}` }) : undefined,
       h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'notice', hidden: !(item.detail || open), 'aria-expanded': String(open), 'aria-label': `${text}${item.status ? `, ${noticeStatus(item.status)}` : ''}. ${label}`, title: label }, glyph(open ? 'chevron-down' : 'chevron-right')));
     const wrap = h('div', { class: `tx-item notice${open ? ' open' : ''}`, 'data-variant': item.variant, 'data-detail': item.detail ? '' : undefined }, line);

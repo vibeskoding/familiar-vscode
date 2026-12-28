@@ -55,5 +55,6 @@ test('the renderer marks each cell; an alignment written in the Markdown wins, o
   assert.match(html, /<span class="nb"><code class="inline">a<\/code><\/span>/, 'a short chip stays whole');
   assert.doesNotMatch(render('`a`'), /class="nb"/, 'only in cells');
   assert.match(render(`| a |\n|---|\n| \`${'x'.repeat(25)}\` |`), /<td><code class="inline">/, 'a long chip may break');
-  assert.match(render('| a |\n|---|\n| `src/webview/a.js` |'), /<td><code class="inline">/, 'a path breaks sooner');
+  assert.match(render('| a |\n|---|\n| `src/webview/a.js` |'), /<td><span class="nb"><code class="inline">src\/<wbr>webview\/<wbr>a\.js</, 'so does a short path; it may break after a slash');
+  assert.match(render('| a |\n|---|\n| `src/webview/renderers/data.js` |'), /<td><span class="parts"><code class="inline">/, 'a long path breaks between its parts');
 });

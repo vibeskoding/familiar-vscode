@@ -11,12 +11,12 @@ test('alerts: the five types, any case, with the marker gone and the body kept',
     const html = render(`> [!${marker}]\n> Read **this** é.\n>\n> - one`);
     assert.match(html, new RegExp(`^<div class="alert alert-${marker.toLowerCase()}" role="note"><p class="alert-title"><svg[\\s\\S]*<span>${title}</span></p>`), marker);
     assert.ok(!html.includes('[!'), html);
-    assert.match(html, /<p>Read <strong>this<\/strong> é\.<\/p>\n<ul>/);
+    assert.match(html, /<p>Read <strong>this<\/strong> é\.<\/p>\n<ul dir="auto">/);
   }
 });
 
 test('alerts: a body that is not a paragraph, or starts with bold', () => {
-  assert.match(render('> [!NOTE]\n> - a'), /<\/p>\n<ul>/);
+  assert.match(render('> [!NOTE]\n> - a'), /<\/p>\n<ul dir="auto">/);
   assert.match(render('> [!NOTE]\n> **Bold**'), /<p><strong>Bold<\/strong><\/p>/);
 });
 

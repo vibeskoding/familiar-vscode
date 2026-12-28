@@ -1,6 +1,7 @@
 'use strict';
-// The click target of a row that opens and closes (tool row, task notice): the whole line, not only the chevron. Real mouse and key events in the real
-// page at 320, 400 and 600 px: a click on the text, the meta, the empty space of the line and the chevron each toggle once; the end of a drag, a
+// The click target of a row that opens and closes (tool row, task notice): its text up to the chevron, not only the chevron and not the empty rest of the
+// line (hit-area.test.js sweeps every kind of row). Real mouse and key events in the real page at 320, 400 and 600 px: a click on the text, the meta and
+// the chevron each toggle once, one on the empty side does nothing; the end of a drag, a
 // selection, a link or button inside the line and a row without a body do nothing; a double click toggles once (its first click; the second is ignored);
 // Enter and Space on the chevron toggle; each row has one tab stop, named by its text. Skipped, with the reason, when no browser is found.
 const test = require('node:test');
@@ -81,13 +82,12 @@ const expanded = (page, label) => page.evaluate(`(() => { const b = ${ROW(label)
 const noticeOpen = (page) => page.evaluate("Boolean(document.querySelector('.notice-detail'))");
 
 for (const width of WIDTHS) {
-  test(`rows at ${width} px: a click on the text, the meta, the empty space and the chevron each toggle once`, { skip }, async () => {
+  test(`rows at ${width} px: a click on the text, the meta and the chevron each toggle once, one on the empty side does nothing`, { skip }, async () => {
     const page = await open(width);
     try {
       const spots = {
         text: () => point(page, `${ROW('List files')}.querySelector('.desc')`, 0.3),
         meta: () => point(page, `${ROW('List files')}.querySelector('.meta')`),
-        space: async () => { const p = await point(page, ROW('List files')); return { x: p.right - 6, y: p.y }; },
         chevron: () => point(page, `${ROW('List files')}.querySelector('.chev')`),
       };
       for (const [name, where] of Object.entries(spots)) {
@@ -100,6 +100,10 @@ for (const width of WIDTHS) {
         await click(page, p2.x, p2.y);
         assert.equal(await expanded(page, 'List files'), before, `${name}: the second click closes it again`);
       }
+      const line = await point(page, ROW('List files'));
+      const closed = await expanded(page, 'List files');
+      await click(page, line.right - 6, line.y);
+      assert.equal(await expanded(page, 'List files'), closed, 'the empty side of the line is no target');
     } finally {
       await page.close();
     }
@@ -149,13 +153,13 @@ for (const width of WIDTHS) {
     try {
       const m = await page.evaluate(`(() => {
         const read = ${ROW('Read')};
-        const stops = [...document.querySelectorAll('.row-line')].map((l) => ({ text: l.textContent.trim().slice(0, 20), toggles: l.querySelectorAll('[aria-expanded]').length, tabindexed: l.hasAttribute('tabindex'), cursor: getComputedStyle(l).cursor, act: l.hasAttribute('data-act'), name: (l.querySelector('[aria-expanded]') || {}).ariaLabel || null }));
-        return { read: { toggles: read.querySelectorAll('[aria-expanded]').length, cursor: getComputedStyle(read).cursor, act: read.hasAttribute('data-act') }, stops };
+        const stops = [...document.querySelectorAll('.row-line')].map((l) => ({ text: l.textContent.trim().slice(0, 20), toggles: l.querySelectorAll('[aria-expanded]').length, tabindexed: l.hasAttribute('tabindex'), side: getComputedStyle(l).cursor, cursor: getComputedStyle(l.querySelector('.ui-hit')).cursor, act: l.querySelector('.ui-hit').hasAttribute('data-act'), name: (l.querySelector('[aria-expanded]') || {}).ariaLabel || null }));
+        return { read: { toggles: read.querySelectorAll('[aria-expanded]').length, cursor: getComputedStyle(read.querySelector('.ui-hit')).cursor, act: read.querySelector('.ui-hit').hasAttribute('data-act') }, stops };
       })()`);
       assert.deepEqual(m.read, { toggles: 0, cursor: 'auto', act: false });
       for (const s of m.stops.filter((x) => x.act)) {
         assert.equal(s.toggles, 1, `${s.text}: one toggle`);
-        assert.equal(s.cursor, 'pointer', `${s.text}: a pointer over the whole line`);
+        assert.deepEqual([s.cursor, s.side], ['pointer', 'auto'], `${s.text}: a pointer over the text up to the chevron, none over the rest`);
         assert.equal(s.tabindexed, false, `${s.text}: the line itself is not a second tab stop`);
         assert.ok(s.name && s.name.length > 4, `${s.text}: the toggle is named by the row text: ${s.name}`);
       }
@@ -188,8 +192,8 @@ for (const width of WIDTHS) {
       await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16 });
       await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16 });
       await page.evaluate(`${ROW('List files')}.querySelector('[aria-expanded]').focus(), true`);
-      const ring = await page.evaluate(`(() => { const l = ${ROW('List files')}; const s = getComputedStyle(l); return { style: s.outlineStyle, width: s.outlineWidth }; })()`);
-      assert.deepEqual(ring.style, 'solid', 'the whole line shows the focus ring when its toggle has keyboard focus');
+      const ring = await page.evaluate(`(() => { const l = ${ROW('List files')}; const s = getComputedStyle(l.querySelector('.ui-hit')); return { style: s.outlineStyle, width: s.outlineWidth }; })()`);
+      assert.deepEqual(ring.style, 'solid', 'the click area shows the focus ring when its toggle has keyboard focus');
     } finally {
       await page.close();
     }

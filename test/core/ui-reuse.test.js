@@ -106,6 +106,15 @@ const JS_CHECKS = {
   G4: (file, text) => (file === HELPER ? [] : [...matches(text, /h\(\s*'span',\s*\{\s*class:\s*['"`]glyph\b[^}]*'aria-hidden':\s*'true'/g), ...matches(text, /\b(?:const|let|var)\s+(?:icon|glyph)\s*=\s*\(|\bfunction\s+(?:icon|glyph)\s*\(/g)]),
 };
 
+/**
+ * G9: a control built with an expanded state, or a box that takes a click, whose class is not the shared click area `ui-hit` (docs/ui-standard.md
+ * section 5). A menu button, a text field and a plain icon or text button are as small as what they show and need none.
+ */
+const OWN_SIZE = /aria-haspopup|role: '(?:combobox|treeitem)'|(?:icon|link|mini)-button|dgs-link|quote-more|notice-toggle/;
+const hitAreas = (text) => text.split('\n').flatMap((code, i) => (
+  (/\bh\('button',.*'aria-expanded'/.test(code) && !/\bui-hit\b/.test(code) && !OWN_SIZE.test(code)) || /\bh\('(?:div|span)', \{(?![^}]*\bui-hit\b)[^}]*'data-act'/.test(code)
+    ? [{ line: i + 1, what: code.trim().slice(0, 120) }] : []));
+
 const SIZE_KEY = /-(size|line|weight|radius|height|width)$/;
 /** G6: tokens of a surface that hold a literal copy of a ui-* value of the same kind (a `-radius` equal to a ui-*-radius, and so on). */
 function privateCopies(tables) {
@@ -157,6 +166,11 @@ for (const [id, list] of [['G6', () => privateCopies(TOKEN_TABLES)], ['G7', () =
   });
 }
 
+test('G9: a row that opens and closes takes the pointer through the shared click area only', () => {
+  const problems = SCRIPTS.filter(({ file }) => file !== 'src/webview/dom.js').flatMap(({ file, text }) => hitAreas(text).map((hit) => `${file}:${hit.line}: ${hit.what}`));
+  assert.deepEqual(problems, [], 'use hitArea() of src/webview/dom.js, or the class ui-hit on the button');
+});
+
 test('every baseline entry gives its reason', () => {
   for (const { files } of Object.values(baseline.counts)) for (const [file, [n, why]] of Object.entries(files)) assert.ok(n > 0 && typeof why === 'string' && why.length > 10, file);
   for (const { names } of Object.values(baseline.names)) for (const [name, why] of Object.entries(names)) assert.ok(typeof why === 'string' && why.length > 10, name);
@@ -188,5 +202,11 @@ test('seeded positives and negatives: each check finds the copy it is for and no
   assert.deepEqual(privateCopies([{ SIZES: { 'ui-small-size': '12px', 'x-small-size': 'var(--familiar-ui-small-size)', 'x-gap': '12px' } }]), []);
   assert.deepEqual(buttonColours([{ COLOURS: { 'ui-btn-bg': 'var(--vscode-button-secondaryBackground)', 'x-bg': 'var(--vscode-button-background)', 'x-border': 'var(--vscode-button-border)' } }]), ['x-bg']);
   assert.deepEqual(segmented([{ text: '.x-seg {} .x-segment {} /* .y-seg */ .z-choices:hover {}' }]), ['x-seg', 'z-choices']);
+  assert.equal(hitAreas("h('button', { class: 'x-row', 'data-act': 'x', 'aria-expanded': String(open) })").length, 1);
+  assert.equal(hitAreas("h('button', { class: 'x-row ui-hit', 'data-act': 'x', 'aria-expanded': String(open) })").length, 0);
+  assert.equal(hitAreas("h('button', { class: 'icon-button', 'aria-expanded': 'false' })").length, 0, 'an icon button is its own size');
+  assert.equal(hitAreas("h('div', { class: 'x-line', 'data-act': 'x' })").length, 1, 'a box that takes the click of its whole line');
+  assert.equal(hitAreas("h('div', { class: 'x-line ui-hit', 'data-act': 'x' })").length, 0);
+  assert.equal(hitAreas("h('div', { class: 'x-line' }, h('button', { 'data-act': 'x' }))").length, 0, 'the button inside takes it');
   assert.equal(tokenOf('var(--familiar-a)', { a: 'var(--familiar-b)', b: '4px' }), 'b', 'an alias is followed to the token it names');
 });

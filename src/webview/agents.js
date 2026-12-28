@@ -102,7 +102,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const heading = h('h3', { class: 'agt-section', hidden: true });
     const listA = h('div', { class: 'agt-list', role: 'list', 'aria-label': t('agt.list.aria') });
     const listC = h('div', { class: 'agt-list agt-list-tasks', role: 'list', 'aria-label': t('agt.bg') });
-    const doneToggle = (group) => h('button', { type: 'button', class: 'agt-toggle agt-done-toggle', 'data-act': 'done', 'data-group': group, 'aria-expanded': 'false', hidden: true },
+    const doneToggle = (group) => h('button', { type: 'button', class: 'agt-toggle agt-done-toggle ui-hit', 'data-act': 'done', 'data-group': group, 'aria-expanded': 'false', hidden: true },
       h('span', { class: 'agt-done-text' }), glyph('chevron-right'));
     const doneA = doneToggle('agents');
     const doneC = doneToggle('tasks');
@@ -433,7 +433,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
   // ---------- the detail view ----------
 
   /** A disclosure: its words, then a chevron that says whether it is open. */
-  const disclosure = (act, open, label, attrs = {}) => h('button', { type: 'button', class: 'agt-toggle', 'data-act': act, 'aria-expanded': String(open), ...attrs },
+  const disclosure = (act, open, label, attrs = {}) => h('button', { type: 'button', class: 'agt-toggle ui-hit', 'data-act': act, 'aria-expanded': String(open), ...attrs },
     h('span', { class: 'agt-toggle-text', text: label }), glyph(open ? 'chevron-down' : 'chevron-right'));
 
   /** Open or close a disclosure in place: no redraw, so the focus, its ring state and the scroll position stay as they were. */
@@ -561,7 +561,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     if (info && info.prompt) {
       const long = info.prompt.length > LONG_CHARS || info.prompt.split('\n').length > LONG_LINES;
       kids.push(h('div', { class: `agt-trace-prompt${long && !ui.trace.promptOpen ? ' clamped' : ''}` }, h('div', { class: 'agt-trace-text', text: info.prompt }),
-        long ? h('button', { type: 'button', class: 'agt-toggle', 'data-act': 'trace-prompt', 'aria-expanded': String(ui.trace.promptOpen) }, ui.trace.promptOpen ? t('agt.less') : t('agt.more'), glyph(ui.trace.promptOpen ? 'chevron-down' : 'chevron-right')) : undefined));
+        long ? h('button', { type: 'button', class: 'agt-toggle ui-hit', 'data-act': 'trace-prompt', 'aria-expanded': String(ui.trace.promptOpen) }, ui.trace.promptOpen ? t('agt.less') : t('agt.more'), glyph(ui.trace.promptOpen ? 'chevron-down' : 'chevron-right')) : undefined));
     }
     if (ui.trace.state === 'loading') kids.push(h('p', { class: 'agt-muted', role: 'status', text: t('agt.sub.loading') }));
     else if (ui.trace.state === 'none' || (!ui.trace.rows.length && ui.trace.total === 0)) kids.push(h('p', { class: 'agt-muted', text: t('agt.trace.none') }));

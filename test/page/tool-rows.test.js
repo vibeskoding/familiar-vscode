@@ -96,7 +96,7 @@ async function open(width, text = transcript(), { expand = true } = {}) {
   if (expand) {
     await page.evaluate(`(() => { for (const g of document.querySelectorAll('.group-head[aria-expanded="false"]')) g.click(); return true; })()`);
     await page.waitFor("document.querySelectorAll('.row-line').length > 4", { what: 'the rows' });
-    await page.evaluate(`(() => { for (const r of document.querySelectorAll('.row-line[data-act]')) { const c = r.querySelector('.chev'); if (c && c.getAttribute('aria-expanded') === 'false') c.click(); } return true; })()`);
+    await page.evaluate(`(() => { for (const r of document.querySelectorAll('.row-line')) { const c = r.querySelector('.chev'); if (c && c.getAttribute('aria-expanded') === 'false') c.click(); } return true; })()`);
   }
   await page.evaluate(`(() => { for (const [k, v] of Object.entries(${JSON.stringify(DARK)})) document.documentElement.style.setProperty(k, v); document.body.style.background = 'var(--vscode-editor-background)'; return true; })()`);
   await page.frames();
@@ -107,7 +107,7 @@ async function open(width, text = transcript(), { expand = true } = {}) {
 const MEASURE = `(() => {
   const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
   const lineHeight = (e) => parseFloat(getComputedStyle(e).lineHeight) || 21;
-  const kids = (host) => [...host.children].map((c) => ({ cls: c.className.toString(), box: box(c.matches('.icon-button') && c.querySelector('svg') ? c.querySelector('svg') : c), rects: c.getClientRects().length, lh: lineHeight(c), text: (c.textContent || '').trim().slice(0, 24) }));
+  const kids = (host) => [...host.children].flatMap((c) => (c.matches('.ui-hit') ? [...c.children] : [c])).map((c) => ({ cls: c.className.toString(), box: box(c.matches('.icon-button') && c.querySelector('svg') ? c.querySelector('svg') : c), rects: c.getClientRects().length, lh: lineHeight(c), text: (c.textContent || '').trim().slice(0, 24) }));
   const part = (host) => ({ cls: host.className, box: box(host), scrollW: host.scrollWidth, clientW: host.clientWidth, kids: kids(host) });
   const bubble = document.querySelector('.tx-item.user .bubble');
   const col = document.querySelector('.tx-item.user');
@@ -244,10 +244,11 @@ test('design review: the rows at 320, 400 and 600 px are written to FAMILIAR_SHO
 const CHEVRONS = `(() => [...document.querySelectorAll('.row-line')].filter((l) => l.querySelector('.chev') && !l.querySelector('.chev.ghost')).map((l) => {
   const chev = l.querySelector('.chev');
   const glyph = chev.querySelector('svg').getBoundingClientRect();
-  const texts = [...l.children].filter((c) => c !== chev && !c.matches('.dot, .icon-button') && c.getBoundingClientRect().width > 0);
+  const parts = [...l.children].flatMap((c) => (c.matches('.ui-hit') ? [...c.children] : [c]));
+  const texts = parts.filter((c) => c !== chev && !c.matches('.dot, .icon-button') && c.getBoundingClientRect().width > 0);
   const last = texts[texts.length - 1].getBoundingClientRect();
   const full = l.getBoundingClientRect();
-  return { kind: l.parentElement.dataset.kind, last: last.right, glyph: glyph.left + (glyph.width - 12) / 2, glyphRight: glyph.left + (glyph.width + 12) / 2, rowRight: full.right, rowLeft: full.left, cut: [...l.children].some((c) => c.scrollWidth > c.clientWidth + 1 || c.matches('.link-button')), meta: Boolean(l.querySelector('.meta:not(:empty)')), text: l.textContent.trim().slice(0, 30) };
+  return { kind: l.parentElement.dataset.kind, last: last.right, glyph: glyph.left + (glyph.width - 12) / 2, glyphRight: glyph.left + (glyph.width + 12) / 2, rowRight: full.right, rowLeft: full.left, cut: parts.some((c) => c.scrollWidth > c.clientWidth + 1 || c.matches('.link-button')), meta: Boolean(l.querySelector('.meta:not(:empty)')), text: l.textContent.trim().slice(0, 30) };
 }))()`;
 
 for (const width of WIDTHS) {

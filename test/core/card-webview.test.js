@@ -327,7 +327,7 @@ test('answered, answered elsewhere and expired cards collapse to one line; a cli
   assert.equal(open.byClass('crd-title')[0].textContent, 'Expired', 'the outcome heads the entry, not the question it asked');
   assert.equal(open.byClass('crd-readonly')[0].attrs['aria-label'], 'Expired');
   assert.ok(!open.textContent.includes('Run this command?'), 'an answered entry never reads as an open question');
-  assert.equal(open.byClass('crd-readonly')[0].byClass('crd-time')[0].textContent, open.byClass('crd-line')[0].byClass('crd-time')[0].textContent, 'with the time it was settled');
+  assert.equal(open.byClass('crd-readonly')[0].byClass('crd-time')[0].textContent, open.byClass('crd-done-row')[0].byClass('crd-time')[0].textContent, 'with the time it was settled');
   assert.deepEqual(open.byClass('crd-expiry'), [], 'no cause from the host: no line claims one');
   assert.deepEqual(open.byClass('crd-btn'), [], 'no button of any kind');
   open.byClass('crd-line')[0].click();

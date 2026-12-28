@@ -213,12 +213,13 @@ class TranscriptSession {
     });
   }
 
-  /** Height estimates of every entry from `from` (an array of whole numbers). O(entries). */
+  /** Height estimates of every entry from `from` (an array of whole numbers, at least 1: a closing line that its run hides is drawn with no height). O(entries). */
   estimates(from = 0) {
     const out = [];
     for (let i = from; i < this.index.entries.length; i += 1) {
       const recs = this.index.recordsOf(i);
-      out.push(estimateHeight(this.index.entries[i].kind, recs.reduce((n, r) => n + this.index.len[r], 0), recs.length));
+      const { kind, fold } = this.index.entries[i];
+      out.push(fold && !fold.earlier ? 1 : estimateHeight(kind, recs.reduce((n, r) => n + this.index.len[r], 0), recs.length));
     }
     return out;
   }
@@ -299,6 +300,8 @@ class TranscriptSession {
     // A message right after a reply with an action row: the page counts that row's room toward the turn gap. Said here because the page may
     // draw the message before it has the reply.
     if (item.k === 'user' && ix.entries[i - 1] && ix.entries[i - 1].last) item.afterActions = true;
+    // A run of repeated closing lines (closing-lines.js): its id, and how many lines the visible one stands for (0 on the others).
+    if (entry.fold) item.fold = { id: ix.uuid[entry.fold.first.r0], earlier: entry.fold.earlier };
     // What the reader opened is kept by this: the first record of the entry. A group gains records as results arrive, so its `id` (its last) moves.
     const from = ix.uuid[ix.recordsOf(i)[0]];
     if (from) item.from = from;

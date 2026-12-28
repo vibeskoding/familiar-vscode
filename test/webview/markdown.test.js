@@ -8,8 +8,8 @@ const { copy } = require('../../src/core/panel-copy');
 
 const render = createRenderer((key, vars) => copy(key, vars));
 
-const ALLOWED_TAGS = new Set(['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'code', 'pre', 'a', 'ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'figure', 'figcaption', 'span', 'button', 'svg', 'path', 'input', 'section', 'sup']);
-const ALLOWED_ATTRS = new Set(['aria-haspopup', 'class', 'href', 'role', 'data-url', 'data-lang', 'data-md', 'data-act', 'data-rows', 'type', 'aria-label', 'aria-hidden', 'aria-expanded', 'title', 'hidden', 'start', 'width', 'height', 'viewBox', 'fill', 'focusable', 'd', 'disabled', 'checked', 'tabindex', 'data-fn', 'data-fn-id', 'data-fn-back', 'data-code', 'data-long', 'aria-pressed', /* the outline icons of the header (panel-icons.js) */ 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'fill-rule', 'clip-rule']);
+const ALLOWED_TAGS = new Set(['p', 'br', 'wbr', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'code', 'pre', 'a', 'ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'figure', 'figcaption', 'span', 'button', 'svg', 'path', 'input', 'section', 'sup']);
+const ALLOWED_ATTRS = new Set(['dir', 'data-digits', 'aria-haspopup', 'class', 'href', 'role', 'data-url', 'data-lang', 'data-md', 'data-act', 'data-rows', 'type', 'aria-label', 'aria-hidden', 'aria-expanded', 'title', 'hidden', 'start', 'width', 'height', 'viewBox', 'fill', 'focusable', 'd', 'disabled', 'checked', 'tabindex', 'data-fn', 'data-fn-id', 'data-fn-back', 'data-code', 'data-long', 'aria-pressed', /* the outline icons of the header (panel-icons.js) */ 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'fill-rule', 'clip-rule']);
 
 /** Every tag of `html` with its attributes; a `<` that does not start a well-formed tag fails the test. */
 function tags(html) {
@@ -176,10 +176,10 @@ test('a table carries its whole Markdown source for Copy as Markdown, escaped in
 test('ordinary Markdown still works: lists, nested lists, emphasis, quotes, headings, task items as text', () => {
   const html = render('# T\n\n- a\n  - b\n- **c** *d* ~~e~~\n\n> q\n\n1. one\n2. two\n\n- [x] done\n- [ ] todo');
   assert.match(html, /<h1>T<\/h1>/);
-  assert.match(html, /<ul>\n<li>a<ul>\n<li>b<\/li>/);
+  assert.match(html, /<ul dir="auto">\n<li>a<ul dir="auto">\n<li>b<\/li>/);
   assert.match(html, /<strong>c<\/strong> <em>d<\/em> <del>e<\/del>/);
-  assert.match(html, /<blockquote>/);
-  assert.match(html, /<ol>/);
+  assert.match(html, /<blockquote dir="auto">/);
+  assert.match(html, /<ol dir="auto">/);
   assert.match(html, /<li class="task"><input type="checkbox" class="task-box" disabled checked>done<\/li>/);
   assert.match(html, /<li class="task"><input type="checkbox" class="task-box" disabled>todo<\/li>/);
   assertClosedList(html);
@@ -247,8 +247,8 @@ test('appsec F-1: an exception inside the parser also falls back to escaped text
 });
 
 test('nesting within the limit still parses (32 levels of quotes, a normal nested list)', () => {
-  assert.match(render('> '.repeat(MAX_NESTING) + 'x'), /<blockquote>/);
-  assert.match(render('- a\n  - b\n    - c'), /<ul>/);
+  assert.match(render('> '.repeat(MAX_NESTING) + 'x'), /<blockquote dir="auto">/);
+  assert.match(render('- a\n  - b\n    - c'), /<ul dir="auto">/);
   assert.equal(tooDeep('> '.repeat(MAX_NESTING)), false);
   assert.equal(tooDeep('> '.repeat(MAX_NESTING + 1)), true);
 });
@@ -281,10 +281,41 @@ test('file links: paths in prose, chips, headings, lists and cells go to the fil
     '',
     '![src/image.png](x.png)',
   ].join('\n'));
-  const found = [...html.matchAll(/<F( chip)? p="([^"]+)">([^<]+)<\/F>/g)].map((m) => [Boolean(m[1]), m[2], m[3]]);
+  // A cell may break after a slash (`<wbr>`): no character of its text.
+  assert.ok(html.includes('src/<wbr>e.js'));
+  const found = [...html.replaceAll('<wbr>', '').matchAll(/<F( chip)? p="([^"]+)">([^<]+)<\/F>/g)].map((m) => [Boolean(m[1]), m[2], m[3]]);
   assert.deepEqual(found, [[false, 'src/a.js', 'src/a.js'], [false, 'src/b.js', 'src/b.js:3'], [true, 'src/c.js', 'src/c.js'], [false, 'docs/d.md', 'docs/d.md'], [false, 'src/e.js', 'src/e.js'], [false, 'src/after.js', 'src/after.js']]);
   assert.ok(html.includes('<code class="inline">npm run x</code>'));
   assert.ok(html.includes('src/fence.js') && !html.includes('p="src/fence.js"'));
+});
+
+test('character references: outside code each is its character, once; code, an unknown name and a bare ampersand stay as written; nothing becomes markup', () => {
+  const inner = (source) => render(source).trim().replace(/^<p>|<\/p>$/g, '');
+  const cases = [
+    ['a &amp; b', 'a &amp; b'], ['&lt;tag&gt;', '&lt;tag&gt;'], ['&#8364;&#x20AC;', '\u20ac\u20ac'], ['&nbsp;x', '\u00a0x'], ['&copy; 2026', '&copy; 2026'], ['&quot;&apos;', '&quot;&#39;'],
+    ['&amp;copy;', '&amp;copy;'], ['&amp;lt;', '&amp;lt;'], ['&#0;&#xD800;&#9999999;', '\ufffd\ufffd\ufffd'],
+    ['`&amp;`', '<code class="inline">&amp;amp;</code>'], ['AT&T, R&D; a&b', 'AT&amp;T, R&amp;D; a&amp;b'], ['&copy', '&amp;copy'],
+    ['&#60;img src=x onerror=alert(1)&#62;', '&lt;img src=x onerror=alert(1)&gt;'], ['&lt;script&gt;alert(1)&lt;/script&gt;', '&lt;script&gt;alert(1)&lt;/script&gt;'],
+  ];
+  for (const [source, html] of cases) {
+    assert.equal(inner(source), html, source);
+    assertClosedList(render(source));
+  }
+  assert.match(render('[x](https://a.test/?p=1&amp;q=2)'), /data-url="https:\/\/a\.test\/\?p=1&amp;q=2"/, 'an address holds the character, escaped once');
+  assert.doesNotMatch(render('[x](&#106;avascript:alert(1))'), /data-url/);
+  const files = { html: (hit, orig) => `<F p="${hit.path}">${orig}</F>` };
+  assert.match(createRenderer((k) => k, { files })('see &lt;src/a.js&gt;'), /&lt;<F p="src\/a\.js">src\/a\.js<\/F>&gt;/, 'a path between references is found');
+  assert.ok(createRenderer((k) => k, { verbatim: true })('a &amp; b').includes('&amp;amp;'), 'a plan shows its source');
+  const long = '&amp;&copy;'.repeat(50000);
+  const started = Date.now();
+  render(long);
+  assert.ok(Date.now() - started < 3000, 'linear');
+});
+
+test('a numbered list says how many digits its longest number has, from three on', () => {
+  const digits = (source) => (/<ol[^>]*data-digits="(\d+)"/.exec(render(source)) || [])[1];
+  assert.deepEqual(['1. a', '99. a', '99. a\n100. b', '999. a', '999. a\n1000. b', '10000. a', '999999999. a\n1. b', '- a'].map(digits), [undefined, undefined, '3', '3', '4', '5', '10', undefined]);
+  assert.match(render('5. a'), /<ol start="5" dir="auto">/);
 });
 
 test('file links: without the seam the output is the same as before', () => {

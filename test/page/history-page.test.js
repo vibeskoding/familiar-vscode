@@ -186,6 +186,8 @@ test('keyboard: Down and Up move the highlight, Enter jumps and closes, Escape c
     await page.waitFor("document.querySelectorAll('.history-option').length === 4", { what: 'rows' });
     assert.equal(await page.evaluate('document.activeElement.id'), 'history-search');
     const selected = async () => (await rowsOf(page)).findIndex((r) => r.selected);
+    assert.equal(await selected(), -1, 'no row before a key moves');
+    await press(page, 'ArrowDown');
     assert.equal(await selected(), 0);
     await press(page, 'ArrowDown');
     await press(page, 'ArrowDown');

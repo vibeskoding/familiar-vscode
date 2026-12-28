@@ -747,15 +747,26 @@
     list.focus({ preventScroll: true });
   }
 
+  /** Highlights the row at `index`; an index outside the rows highlights none, and Enter then runs none. */
   function setActive(index) {
     const all = options();
-    if (!all.length) return;
-    active = (index + all.length) % all.length;
-    all.forEach((node, i) => node.setAttribute('aria-selected', String(i === active)));
-    all[active].scrollIntoView({ block: 'nearest' });
-    for (const owner of [el.text, ...el.pop.querySelectorAll('.cmp-filter, .cmp-list')]) if (owner !== popOwner()) owner.removeAttribute('aria-activedescendant');
-    popOwner().setAttribute('aria-activedescendant', all[active].id);
+    const node = all[index];
+    active = node ? index : -1;
+    all.forEach((other) => other.setAttribute('aria-selected', String(other === node)));
+    for (const owner of [el.text, ...el.pop.querySelectorAll('.cmp-filter, .cmp-list')]) if (!node || owner !== popOwner()) owner.removeAttribute('aria-activedescendant');
+    if (!node) return;
+    node.scrollIntoView({ block: 'nearest' });
+    popOwner().setAttribute('aria-activedescendant', node.id);
   }
+
+  /** One row on (`by` 1) or back (-1), around the ends; with none highlighted, the first or the last. */
+  function stepActive(by) {
+    const count = options().length;
+    setActive(active < 0 && by < 0 ? count - 1 : (active + by + count) % count);
+  }
+
+  /** The row a popover starts on when it has no current choice: none until the keys show it. */
+  const firstShown = () => (el.pop.dataset.keys === 'true' ? 0 : -1);
 
   /** The effort levels of the current model, as the CLI reports them (an empty list: the model has no effort, no slider). */
   const levels = () => (Array.isArray(session.efforts) ? session.efforts : DEFAULT_EFFORT_LEVELS);
@@ -910,7 +921,7 @@
       // Typed words pick a row, which Enter runs: it shows. A menu opened by its button shows none until the keys move (owner, 2026-12-25).
       el.pop.dataset.typed = String(initialFilter !== undefined || filter.value !== '');
       list.replaceChildren(...menuRows(filter.value));
-      setActive(0);
+      setActive(el.pop.dataset.typed === 'true' ? 0 : -1);
     };
     filter.addEventListener('input', draw);
     if (initialFilter === undefined) filter.focus();
@@ -924,7 +935,7 @@
     if (!filter || heldByDrag()) return;
     const keep = active;
     filter.dispatchEvent(new Event('input'));
-    setActive(keep);
+    if (keep >= 0) setActive(Math.min(keep, options().length - 1));
   }
 
   function menuRows(filterText) {
@@ -1116,7 +1127,8 @@
     el.pop.replaceChildren(list);
     placeAbove(el.mode);
     focusList(list);
-    setActive(keep && before >= 0 ? before : Math.max(0, all.indexOf(session.mode)));
+    const at = all.indexOf(session.mode);
+    setActive(keep && before >= 0 ? before : at >= 0 ? at : firstShown());
   }
 
   /** One step to the next mode. The extension asks the user to confirm every step; the page sends no confirmation. */
@@ -1239,7 +1251,7 @@
     el.pop.replaceChildren(list);
     focusList(list);
     const checked = options().findIndex((n) => n.getAttribute('aria-checked') === 'true' && n.className.includes('cmp-model-row'));
-    setActive(keep && before >= 0 ? before : Math.max(0, checked));
+    setActive(keep && before >= 0 ? before : checked >= 0 ? checked : firstShown());
   }
 
   /**
@@ -1505,7 +1517,7 @@
     const chosenTtl = ttlSave && ttlSave.ok ? ttlSave.ttl : session.ttlSetting;
     const list = h('ul', { cls: 'cmp-list cmp-ttl-choices', attrs: { role: 'listbox', 'aria-label': t('cmp.ttl.title'), 'aria-orientation': 'horizontal', 'aria-busy': String(Boolean(ttlSave && ttlSave.pending)) } });
     for (const ttl of TTLS) list.append(ttlOption(ttl, ttl === chosenTtl));
-    const keep = redraw && active < TTLS.length ? active : Math.max(0, TTLS.indexOf(chosenTtl));
+    const keep = redraw && active < TTLS.length ? active : TTLS.indexOf(chosenTtl);
     const parts = [head, list];
     if (!chosenTtl) parts.push(ttlNote(t('cmp.ttl.default')));
     parts.push(ttlNote(t('cmp.ttl.scope')));
@@ -1586,7 +1598,7 @@
     for (const name of moved) list.append(entries[name]());
     el.pop.replaceChildren(list);
     focusList(list);
-    setActive(0);
+    setActive(firstShown());
   }
 
   /** True for a text field of a popover's own (the window size), whose keys are typing. */
@@ -1607,7 +1619,7 @@
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       arrowed = true;
-      setActive(active + (event.key === 'ArrowDown' ? 1 : -1));
+      stepActive(event.key === 'ArrowDown' ? 1 : -1);
     } else if (event.key === 'Enter' || (event.key === ' ' && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement))) {
       const node = options()[active];
       if (node && node.run) {
@@ -1626,7 +1638,7 @@
     } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && popKind === 'ttl') {
       event.preventDefault();
       arrowed = true;
-      setActive(active + (event.key === 'ArrowRight' ? 1 : -1));
+      stepActive(event.key === 'ArrowRight' ? 1 : -1);
     } else if (event.key === 'Backspace' && popKind === 'model' && modelStep) {
       event.preventDefault();
       openModelMenu('');

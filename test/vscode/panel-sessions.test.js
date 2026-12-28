@@ -298,6 +298,29 @@ test('new session: a session that is listed after its tab gave up takes the tab 
   }
 });
 
+test('new session: a session that takes its tab while Retry still checks the folder stays there; nothing else is started', async () => {
+  const t = setup({ start: UNLISTED });
+  try {
+    const draft = await failedDraft(t);
+    let release;
+    const checked = new Promise((resolve) => { release = resolve; });
+    let asked = 0;
+    t.panels.sessions.starter.off = () => { asked += 1; return checked; };
+    draft.send({ v: 1, type: 'transcript.retry' });
+    await waitFor(() => asked === 1, 'the check of the folder');
+    t.data.sessions = [lateJob()];
+    t.panels.sync();
+    release(false);
+    await flush();
+    await flush();
+    assert.equal(t.calls.start.length, 1, 'no second session');
+    assert.deepEqual([...t.panels.entries.keys()], [sid(1), sid(777)]);
+    assert.equal(t.panels.entries.get(sid(777)).panel, draft);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('new session: Retry starts a new session only when the one it started is not listed after the wait', async () => {
   let first = true;
   const t = setup({ start: () => { const result = first ? UNLISTED : { ok: true, jobId: 'aa000778', sessionId: sid(778), row: job(778) }; first = false; return result; } });

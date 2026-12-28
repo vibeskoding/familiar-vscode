@@ -150,8 +150,12 @@ class PanelSessions {
    * one is still not listed after the same wait. While agent view is off there, the terminal again, never another `--bg` that is refused the same way.
    */
   async retryStart(draft) {
-    if (!draft.startError || !draft.state.draftId || !this.starter.available) return;
-    if (await this.agentViewOff(draft.state.cwd)) {
+    const canRetry = () => !this.isOver(draft) && Boolean(draft.startError && draft.state.draftId);
+    if (!canRetry() || !this.starter.available) return;
+    const off = await this.agentViewOff(draft.state.cwd);
+    // Meanwhile a redraw may have given the tab its session (`attachLate`), or another press of Retry went ahead.
+    if (!canRetry()) return;
+    if (off) {
       await this.starter.fallback(draft.state.cwd);
       return;
     }

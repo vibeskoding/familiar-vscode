@@ -40,6 +40,16 @@ function patchOf(before, item, parts, h) {
   return { i: item.i, h, base: before.h, set, ...(gone.length ? { gone } : {}), keep, rows: item.rows.slice(keep) };
 }
 
+/**
+ * The part of a group that was not looked at yet: `before` was sent with a hash, so nothing in its rows is a credential, and a row with the same hash is the same
+ * row. A long turn is one group that grows with every call: without this each call had every pattern run over the whole turn. O(rows).
+ */
+function unseenOf(content, parts, before) {
+  if (!before || !before.parts || before.k !== content.k) return content;
+  const seen = new Set(before.parts.rows);
+  return { ...content, rows: content.rows.filter((_, at) => !seen.has(parts.rows[at])) };
+}
+
 /** How many characters `a` and `b` share from their start. O(length). */
 function sharedStart(a, b) {
   const end = Math.min(a.length, b.length);
@@ -116,18 +126,30 @@ class ChatWire {
     const text = JSON.stringify(content);
     const before = this.groups.get(i);
     this.groups.delete(i);
-    if (isPrivate(content)) return item;
+    const parts = Array.isArray(item.rows) ? partsOf(item) : undefined;
+    // The row that kept the group off the client is still in it: nothing else needs a look.
+    if (parts && before && before.k === item.k && parts.rows.includes(before.refused)) {
+      this.keep(i, before);
+      return item;
+    }
+    if (isPrivate(parts ? unseenOf(content, parts, before) : content)) {
+      const at = parts ? item.rows.findIndex((row) => isPrivate({ k: item.k, rows: [row] })) : -1;
+      if (at >= 0) this.keep(i, { k: item.k, refused: parts.rows[at] });
+      return item;
+    }
     const h = digest(text);
     const has = this.known.has(h);
-    const parts = Array.isArray(item.rows) ? partsOf(item) : undefined;
-    if (parts) {
-      this.groups.set(i, { h, parts });
-      if (this.groups.size > TAIL_GROUPS) this.groups.delete(this.groups.keys().next().value);
-    }
+    if (parts) this.keep(i, { h, parts, k: item.k });
     const base = parts && before && this.known.has(before.h) ? before : undefined;
     this.remember(h);
     if (has) return { i, h, same: true };
     return base ? patchOf(base, item, parts, h) : { ...item, h };
+  }
+
+  /** Remember what was found of group `i`; the oldest of more than TAIL_GROUPS goes. O(1). */
+  keep(i, found) {
+    this.groups.set(i, found);
+    if (this.groups.size > TAIL_GROUPS) this.groups.delete(this.groups.keys().next().value);
   }
 
   // ---------- the reply being written ----------

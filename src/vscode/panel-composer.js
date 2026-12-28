@@ -111,6 +111,8 @@ const SEND_ROW_AGE_MS = 2000;
 
 /** The delivery results after which the CLI never got the text. */
 const WRITTEN_NOTHING = new Set(['refused', 'noLive', 'failed', 'detach']);
+/** Those after which the CLI has a command. */
+const TYPED = new Set(['sent', 'queued']);
 /** The pending effort as the page is told it, or null. */
 const shownAsk = (ask) => (ask ? { level: ask.level, state: ask.state } : null);
 const isCompact = (text) => {
@@ -1385,8 +1387,11 @@ class PanelComposer {
 
   /** `/name args` through the channel, with `failKey` as the note when it cannot be sent. */
   async runCommand(entry, line, failKey = 'cmp.note.command.failed') {
+    const undo = isCompact(`/${line}`) ? this.expectCompaction(entry) : undefined;
+    const status = await this.sendCommand(entry, line, failKey);
+    if (undo && !TYPED.has(status)) undo();
     // A command behind a running turn leaves nothing to see until the turn ends: say so.
-    if (await this.sendCommand(entry, line, failKey) === 'queued') this.note(entry, 'cmp.note.command.queued', 'info', { command: `/${line}` });
+    if (status === 'queued') this.note(entry, 'cmp.note.command.queued', 'info', { command: `/${line}` });
     this.refresh(entry).catch(NOOP);
   }
 
@@ -1661,7 +1666,6 @@ class PanelComposer {
       await this.queueVisible(entry, '/compact');
       return;
     }
-    composer.auto = autoCompact.compactionSent(composer.auto, composer.records, this.clock());
     await this.runCommand(entry, 'compact');
   }
 

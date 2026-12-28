@@ -292,3 +292,34 @@ test('the session menu offers Compact Conversation to a live session only; choos
     t.cleanup();
   }
 });
+
+for (const [name, change] of [
+  ['fails', (input) => { input.state.sendResult = { status: 'failed' }; }],
+  ['is refused because the session waits', (input) => { input.state.sendResult = { status: 'refused', reason: 'waiting' }; }],
+  ['finds no live job', (input) => { input.state.sendResult = { status: 'noLive' }; }],
+]) {
+  test(`Compact whose send ${name} leaves no compaction behind: the next message is not held`, async () => {
+    const { t, input, entry, composer } = await openWith([userRec('hello', 'u1')]);
+    try {
+      change(input);
+      await composer.compact(entry);
+      assert.deepEqual(input.calls.send.map((c) => c[1]), ['/compact']);
+      assert.equal(composer.state(entry).auto.phase, 'idle');
+      assert.equal(await composer.queue.shouldHold(entry, 'hello'), false);
+    } finally {
+      t.cleanup();
+    }
+  });
+}
+
+test('Compact that was typed is watched, and holds the next message', async () => {
+  const { t, entry, composer } = await openWith([userRec('hello', 'u1')]);
+  try {
+    composer.autoCompactDelayMs = 60000;
+    await composer.compact(entry);
+    assert.equal(composer.state(entry).auto.phase, 'compacting');
+    assert.equal(await composer.queue.shouldHold(entry, 'hello'), true);
+  } finally {
+    t.cleanup();
+  }
+});

@@ -14,14 +14,12 @@
 .crd-log {
   position: absolute;
   z-index: 20;
-  bottom: var(--cmp-pop-bottom);
   inset-inline: 0;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: var(--familiar-crd-gap);
-  /* The list scrolls inside: half the panel at most, and never past the header (the box's own rule, composer.css). */
-  max-height: min(50vh, var(--cmp-pop-room));
+  /* Its place over the box and its height are the rule of the composer's popovers (composer.css); the list scrolls inside. */
   padding: var(--familiar-crd-pad);
   overflow-y: auto;
   border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
@@ -123,8 +121,6 @@
 
 /* The scrollbars are the page-wide ones (panel.css, UI primitives); their thumb keeps the theme's own slider colour (no fixed dark value). */
 .crd-list,
-.crd-input,
-.crd-preview,
 .crd-scroll {
   --familiar-scrollbar-thumb: var(--familiar-crd-scrollbar-thumb);
 }
@@ -158,6 +154,17 @@
 
 .crd-scroll > * {
   flex: none;
+}
+
+/* One scroller at a time. While the cards fit the list, a card's request scrolls above its choices. When they do not (a short panel, a tall draft, several
+   cards), the list alone scrolls and the cards are drawn whole (cards.js `fitList`). */
+.crd-list[data-flow] .crd-card {
+  max-height: none;
+}
+
+.crd-list[data-flow] .crd-scroll {
+  flex: none;
+  overflow: visible;
 }
 
 .crd-card > :not(.crd-scroll) {
@@ -300,13 +307,12 @@
   margin-bottom: var(--familiar-crd-chip-pad);
 }
 
-/* Verbatim input: monospace, shown whole, scrolls inside the block and is never cut (FC-CRD-10). */
+/* Verbatim input: monospace, shown whole and never cut (FC-CRD-10); what holds it scrolls (the request of the card, the list, the popup), never the block. */
 .crd-input,
 .crd-preview {
   box-sizing: border-box;
   margin: 0 0 var(--familiar-crd-gap);
   padding: calc(var(--familiar-crd-gap) - var(--familiar-crd-chip-pad) / 2) var(--familiar-crd-gap);
-  overflow: auto;
   border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
   border-radius: var(--familiar-ui-radius);
   background: var(--familiar-crd-code-bg);
@@ -316,15 +322,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   unicode-bidi: isolate;
-}
-
-.crd-input {
-  margin-bottom: var(--familiar-crd-gap);
-  max-height: var(--familiar-crd-input-height);
-}
-
-.crd-preview {
-  max-height: var(--familiar-crd-preview-height);
 }
 
 .crd-row[data-k="+"] {
@@ -446,13 +443,9 @@
   overflow-wrap: anywhere;
 }
 
-/* A rule too long for the card's room: the card grows and the list scrolls all of it; the request above keeps its own scroll. */
+/* A rule too long for the card's room: the card grows and the list scrolls all of it. */
 .crd-card.crd-long {
   max-height: none;
-}
-
-.crd-card.crd-long > .crd-scroll {
-  max-height: calc(var(--familiar-crd-region-max-height) / 2);
 }
 
 .crd-card.crd-long > .crd-options,
@@ -657,6 +650,7 @@
 }
 
 .crd-readonly {
+  max-height: none;
   margin-top: var(--familiar-crd-chip-pad);
 }
 

@@ -79,7 +79,8 @@ test('the card stylesheet and script use no literal colour, only tokens that exi
   assert.ok(!/var\(--vscode-/.test(css), 'colours reach the stylesheet only through tokens');
   for (const name of Object.keys({ ...cardTokens.SIZES, ...cardTokens.COLOURS })) assert.ok(defined.has(`--familiar-${name}`), name);
   for (const [name, value] of Object.entries(cardTokens.COLOURS)) assert.match(value, /^var\(--vscode-/, name);
-  assert.equal(cardTokens.SIZES['crd-input-height'], '160px', 'FC-CRD-10: the verbatim block is 160 high');
+  const verbatim = /\.crd-input,\s*\.crd-preview \{([^}]*)\}/.exec(css)[1];
+  assert.doesNotMatch(verbatim, /overflow:|max-height:/, 'FC-CRD-10: the verbatim block is whole; the one scroller is what holds it');
 });
 
 test('the card script builds no markup from a message and uses no eval; it sends and handles every card message', () => {

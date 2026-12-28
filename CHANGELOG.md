@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel, 220 to 320 px wide: Stop stays inside the message box, the More options menu stays in the panel with its labels whole, nothing in the header lies over anything else, and a second click on Bookmarks closes the pane instead of opening History.
 - Chat panel: one running task or agent reads "1 background task running" and "1 agent running", not "1 background tasks running".
 - Chat panel: with many attached files or a notice in a short panel, Send and the footer stay inside the message box; the files shrink to one row that scrolls.
+- Chat panel: an approval card scrolls in one place. A long command or plan had a second scrollbar inside the card's own; in a short panel the whole card scrolls and its choices stay in view.
 
 ## [2.3.0] - 2026-12-29
 

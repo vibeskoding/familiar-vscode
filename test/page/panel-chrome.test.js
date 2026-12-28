@@ -228,6 +228,57 @@ for (const height of [220, 250, 300, 350, 600]) {
   }));
 }
 
+// ---------- the approval cards ----------
+
+const COMMAND = Array.from({ length: 40 }, (_, i) => `echo "step ${i}"`).join('\n');
+const card = (n, extra) => ({ id: `17660000000000000${String(n).padStart(3, '0')}-${n}`, kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'echo', title: 'Run this command?', input: COMMAND, options: [{ key: 'once', label: 'Allow once' }, { key: 'no', label: 'Deny' }, { key: 'tell', label: 'Deny and say what to do instead…' }], risks: [], fields: [], ...extra });
+const PLAN = { kind: 'plan', toolName: 'ExitPlanMode', title: 'Plan ready for review', input: '', options: [], plan: { rows: Array.from({ length: 40 }, (_, i) => ({ k: ' ', text: `${i}. a step` })), more: 0 } };
+const scrollers = (page, root) => page.evaluate(`[...document.querySelectorAll('${root}, ${root} *')].filter((n) => n.getClientRects().length && /auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight + 1).map((n) => n.id || n.className)`);
+
+for (const [what, height, cards, draft] of [
+  ['a command, 700 px high', 700, [card(1)], 1], ['a command, 380 px high', 380, [card(1)], 1], ['a command beside a 16-line draft', 700, [card(1)], 16],
+  ['a plan, 700 px high', 700, [card(1, PLAN)], 1], ['a plan, 380 px high', 380, [card(1, PLAN)], 1], ['two commands', 700, [card(1), card(2)], 1],
+]) {
+  test(`approval card, ${what}: one thing scrolls, and its last line can be read above the choices`, { skip }, () => withPage([600, height], async (page) => {
+    await typeText(page, LINES(draft));
+    await page.post({ type: 'card.init', notice: 'none' });
+    for (const c of cards) await page.post({ type: 'card.upsert', card: c });
+    await page.frames();
+    assert.equal((await scrollers(page, '#crd-list')).length, 1, JSON.stringify(await scrollers(page, '#crd-list')));
+    const end = await page.evaluate(`(() => {
+      const node = document.querySelector('.crd-card'); const text = node.querySelector('.crd-input, .crd-preview'); const press = node.querySelector('.crd-options, .crd-actions');
+      const inner = node.querySelector('.crd-scroll'); const list = document.getElementById('crd-list');
+      for (const s of [inner, list]) s.scrollTop += text.getBoundingClientRect().bottom - press.getBoundingClientRect().top;
+      const view = list.getBoundingClientRect(); const p = press.getBoundingClientRect();
+      return { text: text.getBoundingClientRect().bottom, press: p.top, bottom: p.bottom, view: view.bottom };
+    })()`);
+    assert.ok(end.text <= end.press + 1, `the last line is above the choices: ${JSON.stringify(end)}`);
+    assert.ok(end.bottom <= end.view + 1, `the choices are in view: ${JSON.stringify(end)}`);
+  }));
+}
+
+test('approval card: a short request scrolls nothing, and a taller panel gives the card its own scroll back', { skip }, () => withPage([600, 380], async (page) => {
+  await page.post({ type: 'card.init', notice: 'none' });
+  await page.post({ type: 'card.upsert', card: card(1) });
+  await page.frames();
+  assert.deepEqual(await scrollers(page, '#crd-list'), ['crd-list']);
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 600, height: 900, deviceScaleFactor: 1, mobile: false });
+  await page.waitFor("!document.getElementById('crd-list').hasAttribute('data-flow')", { what: 'the room to be measured again' });
+  assert.deepEqual(await scrollers(page, '#crd-list'), ['crd-scroll']);
+  await page.post({ type: 'card.upsert', card: card(1, { input: 'ls' }) });
+  await page.frames();
+  assert.deepEqual(await scrollers(page, '#crd-list'), []);
+}));
+
+test('an answered request opened in the approvals popup is whole: only the popup scrolls', { skip }, () => withPage([600, 700], async (page) => {
+  await page.post({ type: 'card.init', notice: 'none' });
+  await page.post({ type: 'card.upsert', card: card(1, { state: 'answered', outcome: 'Allowed once' }) });
+  await page.frames();
+  await press(page, '#cmp-log');
+  await press(page, '#crd-log .crd-line');
+  assert.deepEqual(await scrollers(page, '#crd-log'), ['crd-log']);
+}));
+
 test('Report Issue lists an error the page threw, and not the notice of a size observer', { skip }, () => withPage([600, 500], async (page) => {
   const faults = [];
   page.onMessage = (m) => { if (m.type === 'report.fault') faults.push(m.kind); };

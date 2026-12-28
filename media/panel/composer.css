@@ -546,6 +546,12 @@ body.vscode-high-contrast .cmp-box {
   box-shadow: 0 0 var(--familiar-cmp-footer-gap) var(--familiar-cmp-pop-shadow);
 }
 
+/* The popup of the approvals button (cards.css) stands at the same place: half the panel at most. */
+.crd-log {
+  bottom: var(--cmp-pop-bottom);
+  max-height: min(50vh, var(--cmp-pop-room));
+}
+
 /* Below 360 px of popover the hints go, so the labels keep their full text; the hint stays in the row's tooltip. */
 .cmp-pop {
   container-type: inline-size;

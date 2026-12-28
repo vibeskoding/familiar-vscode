@@ -568,6 +568,7 @@
     }
     entry.node = node;
     entry.drawnOpen = open;
+    fitList();
     refresh();
     if (!held) return;
     if (!moved) focusBack(node, held);
@@ -587,6 +588,18 @@
 
   /** True when `node` shows in the list's visible part; a list with no height (hidden, not laid out) says yes, so no bar rises on a guess. */
   const visible = (node) => !el.list.clientHeight || node.offsetTop < el.list.scrollTop + el.list.clientHeight && node.offsetTop + node.offsetHeight > el.list.scrollTop;
+
+  /**
+   * One scroller at a time (cards.css `data-flow`): while the cards fit the list, each card's request scrolls; when they do not, only the list does.
+   * Measured without the mark, which never changes the list's own height: with it the list is already as high as it can be. O(cards) layout.
+   */
+  function fitList() {
+    const at = el.list.scrollTop;
+    el.list.removeAttribute('data-flow');
+    if (!(el.list.scrollHeight > el.list.clientHeight + 1)) return;
+    el.list.setAttribute('data-flow', 'true');
+    el.list.scrollTop = at;
+  }
 
   let noticeWords = '';
 
@@ -670,6 +683,7 @@
     if (entry.node) entry.node.remove();
     entries.delete(id);
     dropDraft(id);
+    fitList();
     refresh();
   }
 
@@ -866,4 +880,10 @@
   el.list.addEventListener('change', onDraft);
   el.list.addEventListener('scroll', refresh);
   window.addEventListener('resize', refresh);
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      fitList();
+      refresh();
+    }).observe(el.list);
+  }
 }());

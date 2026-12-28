@@ -69,6 +69,11 @@
   flex: 0 1 auto;
   flex-direction: column;
   min-height: 0;
+  /* The room of the popovers over the box (.cmp-pop, .crd-log): from the header to the box, as the header's own popovers stay in the panel. 100% is the box's
+     height where they use it. When the box leaves less than the least room, they come down over its text instead of running under the header. */
+  --cmp-pop-area: calc(100vh - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-cmp-outer-pad) - var(--familiar-cmp-pop-gap));
+  --cmp-pop-bottom: min(calc(100% + var(--familiar-cmp-pop-gap)), calc(var(--cmp-pop-area) - var(--familiar-cmp-pop-min)));
+  --cmp-pop-room: calc(var(--cmp-pop-area) - var(--cmp-pop-bottom));
   /* The edge colour follows the mode, the focus and a drop (panel.css). */
   border: var(--familiar-divider-width) solid var(--cmp-edge, var(--familiar-cmp-border));
   border-radius: var(--familiar-cmp-radius);
@@ -521,11 +526,12 @@ body.vscode-high-contrast .cmp-box {
 .cmp-pop {
   position: absolute;
   inset-inline: 0;
-  bottom: calc(100% + var(--familiar-cmp-pop-gap));
+  bottom: var(--cmp-pop-bottom);
   z-index: 10;
   box-sizing: border-box;
   max-width: var(--familiar-cmp-pop-width);
-  max-height: var(--familiar-cmp-pop-height);
+  max-height: min(var(--familiar-cmp-pop-height), var(--cmp-pop-room));
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border);
@@ -558,7 +564,6 @@ body.vscode-high-contrast .cmp-box {
   inset-inline-end: 0;
   width: min(var(--familiar-cmp-pop-ctx), 100%);
   padding: var(--familiar-cmp-pad-x);
-  overflow-y: auto;
 }
 
 /* The mode picker is a centred list, the model picker sits over its footer button; both keep their rows inside a 6 px inset. */

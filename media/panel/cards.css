@@ -14,14 +14,14 @@
 .crd-log {
   position: absolute;
   z-index: 20;
-  bottom: calc(var(--familiar-cmp-pop-gap) + 100%);
+  bottom: var(--cmp-pop-bottom);
   inset-inline: 0;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: var(--familiar-crd-gap);
-  /* The list scrolls inside: half the panel, so the header stays in view. */
-  max-height: 50vh;
+  /* The list scrolls inside: half the panel at most, and never past the header (the box's own rule, composer.css). */
+  max-height: min(50vh, var(--cmp-pop-room));
   padding: var(--familiar-crd-pad);
   overflow-y: auto;
   border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);

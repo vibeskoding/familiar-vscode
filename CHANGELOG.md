@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- Chat panel: the model picker, the command menu and the other popovers over the message box shrink and scroll in a short panel; their first rows ran off its top.
+
 ## [2.3.0] - 2026-12-29
 
 The sidebar shows which session you are in, and a session can be renamed in any state. 73 commands and 27 settings in total (no change).

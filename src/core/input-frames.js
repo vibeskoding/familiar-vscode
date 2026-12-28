@@ -27,6 +27,9 @@ const CHUNK_CHARS = 32768;
  * token closes the completion. O(length).
  */
 const ENDS_IN_MENTION = /(?:^|\s)@(?:"[^"\n]*"|\S+)$/;
+/** The CLI reads a backslash right before Enter as "new line", also when it was pasted: the message then stays in the box (CLI 2.1.357, 2026-12-29). */
+const ENDS_IN_BACKSLASH = /\\$/;
+const needsSpace = (text) => ENDS_IN_MENTION.test(text) || ENDS_IN_BACKSLASH.test(text);
 
 /**
  * One bracketed paste then CR, for `text` after `sanitize`; undefined when nothing is left to send (empty or only controls). There is no size
@@ -35,7 +38,7 @@ const ENDS_IN_MENTION = /(?:^|\s)@(?:"[^"\n]*"|\S+)$/;
 function pasteFrame(text) {
   const clean = logic.sanitize(text);
   if (!clean.trim()) return undefined;
-  return `${PASTE_START}${clean}${ENDS_IN_MENTION.test(clean) ? ' ' : ''}${PASTE_END}${CR}`;
+  return `${PASTE_START}${clean}${needsSpace(clean) ? ' ' : ''}${PASTE_END}${CR}`;
 }
 
 /**

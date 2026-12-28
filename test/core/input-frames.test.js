@@ -57,3 +57,13 @@ test('a text that ends in an @ mention gets a space, so Enter submits instead of
     assert.equal(frames.pasteFrame(text), `${frames.PASTE_START}${text}${frames.PASTE_END}${frames.CR}`, text);
   }
 });
+
+test('a text that ends in a backslash gets a space after it: the CLI reads a backslash before Enter as a new line (CLI 2.1.357)', () => {
+  const body = (text) => frames.pasteFrame(text).slice(frames.PASTE_START.length, -(frames.PASTE_END.length + frames.CR.length));
+  assert.equal(body('look in C:\\Users\\'), 'look in C:\\Users\\ ');
+  assert.equal(body('/rename C:\\'), '/rename C:\\ ');
+  assert.equal(body('see @C:\\Users\\'), 'see @C:\\Users\\ ', 'one space, also for a mention');
+  assert.equal(body('a \\ b'), 'a \\ b', 'only at the end');
+  assert.equal(body('done\\ '), 'done\\ ', 'it has its space already');
+  assert.ok(frames.pasteParts(`${'x'.repeat(frames.CHUNK_CHARS)}\\`).at(-1).endsWith(`\\ ${frames.PASTE_END}${frames.CR}`), 'and at the end of a long one');
+});

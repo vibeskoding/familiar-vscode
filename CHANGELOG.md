@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- A message, command or name that ends in a backslash (`C:\Users\`) is sent. It stayed in the session's input box, where the next message was joined to it.
+
 ## [2.3.0] - 2026-12-29
 
 The sidebar shows which session you are in, and a session can be renamed in any state. 73 commands and 27 settings in total (no change).

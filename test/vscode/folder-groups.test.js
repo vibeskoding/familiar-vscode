@@ -86,11 +86,11 @@ test('a session below its group\'s root shows that folder first in its descripti
     const roots = await t.settled('background', 5);
     const here = roots.slice(0, 2);
     const byName = Object.fromEntries(here.map((i) => [i.session.name, i.description]));
-    assert.match(byName['Chat 1'], /^· \d+m$/, 'at the root: just the age');
-    assert.match(byName['Chat 2'], new RegExp(`^${path.join('sub', 'deep').replace(/\\/g, '\\\\')} · \\d+m$`), 'below the root: the folder below it');
+    assert.match(byName['Chat 1'], /^· (now|\d+m)$/, 'at the root: just the age');
+    assert.match(byName['Chat 2'], new RegExp(`^${path.join('sub', 'deep').replace(/\\/g, '\\\\')} · (now|\\d+m)$`), 'below the root: the folder below it');
     const project = roots[2].children();
     assert.deepEqual(project.map((i) => i.session.name), ['Chat 3', 'Chat 4']);
-    assert.match(project[1].description, /^pkg · \d+m$/);
+    assert.match(project[1].description, /^pkg · (now|\d+m)$/);
   } finally {
     t.cleanup();
   }

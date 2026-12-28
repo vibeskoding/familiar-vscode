@@ -193,10 +193,22 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
       stamp(item.ts));
   }
 
+  /** Whether a run of repeated closing lines hides this reply: not its latest line, not opened, and not one the reader bookmarked. */
+  const isFolded = ({ id, fold }) => Boolean(fold) && fold.earlier === 0 && !ui.openFolds.has(fold.id) && !ui.bookmarks.has(id);
+
+  /** The line above the latest reply of such a run: how many it stands for, and the chevron that shows them in their places. */
+  function foldToggle({ id, earlier }) {
+    const open = ui.openFolds.has(id);
+    return h('button', { type: 'button', class: 'fold-toggle ui-hit muted', 'data-act': 'fold', 'aria-expanded': String(open), title: t(open ? 'trn.fold.hide' : 'trn.fold.show') },
+      h('span', { text: t('trn.fold', { n: earlier }) }), glyph(open ? 'chevron-down' : 'chevron-right'));
+  }
+
   function reply(item) {
+    // It keeps its place in the list with no height; as a quiet row it also leaves the rows around it on their pitch.
+    if (isFolded(item)) return h('div', { class: 'tx-item note folded' });
     const body = h('div', { class: 'md', role: 'article', 'aria-label': t('trn.reply.aria') });
     markdownBox(body, item.md, `${item.id || item.i}:md`);
-    return h('div', { class: `tx-item reply${item.last ? ' acted' : ''}` }, body, item.last ? actions(item) : undefined);
+    return h('div', { class: `tx-item reply${item.last ? ' acted' : ''}` }, item.fold && item.fold.earlier ? foldToggle(item.fold) : undefined, body, item.last ? actions(item) : undefined);
   }
 
   /** The file part of a row: the name as a button that opens the file, the lines read, and the full path (LC-205). */

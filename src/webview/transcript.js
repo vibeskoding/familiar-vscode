@@ -123,7 +123,7 @@ const WINDOW_ITEMS = 60;
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), unfolded: new Set(), openBubbles: new Set(), openTables: new Set(), owners: new Map(), pics: new Map(), focus: document.body.dataset.focus === 'true',
+    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), unfolded: new Set(), openBubbles: new Set(), openTables: new Set(), openFolds: new Set(), owners: new Map(), pics: new Map(), focus: document.body.dataset.focus === 'true',
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -754,7 +754,12 @@ const WINDOW_ITEMS = 60;
     let frames = 0;
     const flash = () => {
       const node = list.elementAt(index);
-      if (!(node && node.dataset.filled)) {
+      const folded = node && node.classList.contains('folded');
+      if (folded) {
+        openFold(list.itemAt(index).fold.id, true);
+        list.scrollToIndex(index);
+      }
+      if (folded || !(node && node.dataset.filled)) {
         if ((frames += 1) < MAX_REVEAL_FRAMES) requestAnimationFrame(flash);
         return;
       }
@@ -914,6 +919,7 @@ const WINDOW_ITEMS = 60;
         ui.unfolded.clear();
         ui.openBubbles.clear();
         ui.openTables.clear();
+        ui.openFolds.clear();
       } else shiftItemState(history);
       ui.more.clear();
       ui.large.clear();
@@ -1049,7 +1055,10 @@ const WINDOW_ITEMS = 60;
       if (msg.epoch === epoch && msg.item < list.n) reveal(msg.item, Array.isArray(msg.terms) ? msg.terms.filter((term) => typeof term === 'string') : []);
     },
     'transcript.bookmarks'(msg) {
+      const before = ui.bookmarks;
       ui.bookmarks = new Set(Array.isArray(msg.ids) ? msg.ids : []);
+      // A bookmarked reply is never folded away.
+      for (const [index, { item }] of list.cache) if (item.fold && before.has(item.id) !== ui.bookmarks.has(item.id)) list.refresh(index, undefined, { host: true });
       for (const node of el.rows.querySelectorAll('[data-act="bookmark"]')) paintBookmark(node, ui.bookmarks.has(node.dataset.id));
     },
     'transcript.copied'(msg) {
@@ -1143,6 +1152,12 @@ const WINDOW_ITEMS = 60;
     list.refresh(index, { kind: 'row', row, open: !open });
   }
 
+  /** Show or hide the earlier lines of the run of closing lines `id`: every reply of it that the page holds is drawn again. O(items held). */
+  function openFold(id, open) {
+    keep(ui.openFolds, id, open);
+    for (const [index, { item }] of list.cache) if (item.fold && item.fold.id === id) list.refresh(index);
+  }
+
   /** Draw the bookmark button of a reply in state `on`: the solid green glyph, the pressed state, the label and tooltip. */
   function paintBookmark(node, on) {
     node.classList.toggle('on', on);
@@ -1161,6 +1176,13 @@ const WINDOW_ITEMS = 60;
       if (ui.openGroups.has(key)) ui.openGroups.delete(key);
       else ui.openGroups.add(key);
       list.refresh(itemOf(target));
+    },
+    fold: (target) => {
+      const index = itemOf(target);
+      const { id } = list.itemAt(index).fold;
+      // The line that was clicked stays where it is; the others open above it.
+      list.holdAt(index);
+      openFold(id, !ui.openFolds.has(id));
     },
     'shell-part': (target) => {
       const key = `s${itemOf(target)}:${target.dataset.row}`;

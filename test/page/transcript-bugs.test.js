@@ -253,3 +253,93 @@ test('a compaction tells the time as the messages around it do, and one search r
     assert.ok(label.endsWith(` \u00b7 ${time}`), `${label} against ${time}`);
   });
 });
+
+const WAIT = 'Still running. I will tell you when it is ready.';
+const LET_KNOW = 'Still running; I\u2019ll let you know once it is ready.';
+/** A session that waits for background work: a prompt, a first line, then one wake per line of `lines`. */
+const waiting = (lines) => {
+  const t = new Transcript();
+  t.user('Build all of it.');
+  t.text('Started.');
+  lines.forEach((line, i) => wake(t, i, line));
+  return t;
+};
+const wake = (t, i, line) => {
+  t.user(`<task-notification>\n<task-id>b${i}</task-id>\n<status>completed</status>\n<summary>Background command ${i} completed</summary>\n</task-notification>`);
+  if (line) t.text(line);
+};
+/** The replies on screen, top to bottom, and what the line above the latest of a run says. */
+const shown = (page) => page.evaluate("({ replies: [...document.querySelectorAll('.tx-item.reply .md')].map((e) => e.textContent.trim()), folds: [...document.querySelectorAll('.fold-toggle')].map((e) => `${e.textContent.trim()} ${e.getAttribute('aria-expanded')}`) })");
+
+test('repeated closing lines fold into the latest one, which opens them in their places by mouse and keyboard; every notification stays', { skip }, async () => {
+  await on(waiting([WAIT, LET_KNOW, WAIT, WAIT]), { name: 'closing-lines' }, async (page) => {
+    const closed = { replies: ['Started.', WAIT], folds: ['3 earlier like this false'] };
+    const open = { replies: ['Started.', WAIT, LET_KNOW, WAIT, WAIT], folds: ['3 earlier like this true'] };
+    assert.deepEqual(await shown(page), closed);
+    assert.equal(await page.evaluate("document.querySelectorAll('.tx-item.notice').length"), 4);
+    const pitch = await page.evaluate("(() => { const y = [...document.querySelectorAll('.tx-item.notice')].map((e) => Math.round(e.getBoundingClientRect().bottom)); return [...new Set(y.slice(1).map((v, i) => v - y[i]))]; })()");
+    assert.equal(pitch.length, 1, `the notifications stand on one pitch: ${pitch}`);
+    await press(page, '.fold-toggle');
+    await page.frames();
+    assert.deepEqual(await shown(page), open);
+    await page.evaluate("document.querySelector('.fold-toggle').focus(), true");
+    for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+    await page.frames();
+    assert.deepEqual(await shown(page), closed);
+    assert.equal(await page.evaluate("document.activeElement.className.includes('fold-toggle')"), true, 'the focus stays on the line');
+  });
+});
+
+test('closing lines with news, a list, a table, code or a question all stay, and so does a line that ends a wake with a change', { skip }, async () => {
+  const lines = [WAIT, 'The lint step failed. I will tell you when the rest is ready.', WAIT, `${WAIT}\n\n- one\n- two`, WAIT, '| a | b |\n|---|---|\n| 1 | 2 |', WAIT, 'Still running `npm test`.', WAIT, 'Still running. Shall I stop it?', WAIT, 'Still running, 2 of 5.', 'Still running, 3 of 5.'];
+  const t = waiting(lines);
+  wake(t, 20);
+  t.result(t.tool('Edit', { file_path: '/w/repo/a.js', old_string: 'a', new_string: 'b' }).id, 'The file has been updated.');
+  t.text('Still running, 3 of 5.');
+  await on(t, { height: 1600 }, async (page) => {
+    const { replies, folds } = await shown(page);
+    assert.equal(replies.length, 1 + lines.length + 1);
+    assert.deepEqual(folds, []);
+  });
+});
+
+test('live, a new closing line takes the place of the one before it, an opened run stays open, and a change after the line sets it free', { skip }, async () => {
+  const t = waiting([WAIT]);
+  await on(t, { working: { since: Date.now(), phase: 'wait' } }, async (page, { grow }) => {
+    assert.deepEqual(await shown(page), { replies: ['Started.', WAIT], folds: [] });
+    wake(t, 1, LET_KNOW);
+    await grow();
+    assert.deepEqual(await shown(page), { replies: ['Started.', LET_KNOW], folds: ['1 earlier like this false'] });
+    await press(page, '.fold-toggle');
+    wake(t, 2, WAIT);
+    await grow();
+    assert.deepEqual(await shown(page), { replies: ['Started.', WAIT, LET_KNOW, WAIT], folds: ['2 earlier like this true'] });
+    await press(page, '.fold-toggle');
+    t.tool('Edit', { file_path: '/w/repo/a.js', old_string: 'a', new_string: 'b' });
+    await grow();
+    assert.deepEqual(await shown(page), { replies: ['Started.', LET_KNOW, WAIT], folds: ['1 earlier like this false'] });
+  });
+});
+
+test('a folded line is reached by a search hit, stays in view when it is bookmarked, and the latest copies its own words', { skip }, async () => {
+  await on(waiting([WAIT, LET_KNOW, WAIT]), {}, async (page, { stand }) => {
+    const { items } = await stand.session.window(0, stand.session.size);
+    const hidden = items.find((i) => i.md === LET_KNOW);
+    await page.post({ type: 'transcript.bookmarks', ids: [hidden.id] });
+    await page.frames();
+    assert.deepEqual(await shown(page), { replies: ['Started.', LET_KNOW, WAIT], folds: ['2 earlier like this false'] });
+    await page.post({ type: 'transcript.bookmarks', ids: [] });
+    await page.frames();
+    assert.deepEqual((await shown(page)).replies, ['Started.', WAIT]);
+    await page.evaluate("(() => { const set = DataTransfer.prototype.setData; DataTransfer.prototype.setData = function (type, text) { if (type === 'text/plain') window.__copied = text; return set.call(this, type, text); }; })(), true");
+    // A real click: the browser lets a page write the clipboard only on one.
+    const at = await page.evaluate("(() => { const r = document.querySelector('.actions-row.always [data-act=copy]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+    for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+    await page.waitFor('window.__copied', { what: 'the copy' });
+    assert.equal((await page.evaluate('window.__copied')).trim(), WAIT, 'the reply alone, without the line above it');
+    await page.post({ type: 'transcript.reveal', epoch: stand.session.epoch, item: hidden.i, terms: ['know'] });
+    await page.waitFor("document.querySelector('.tx-item.reply.tx-flash')", { what: 'the line of the search hit' });
+    assert.equal(await page.evaluate("document.querySelector('.tx-flash .md').textContent.trim()"), LET_KNOW);
+    assert.deepEqual((await shown(page)).folds, ['2 earlier like this true']);
+  });
+});

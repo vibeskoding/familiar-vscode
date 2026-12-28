@@ -2337,6 +2337,7 @@ kbd {
   font-size: var(--familiar-tx-small-size);
 }
 
+button.fold-toggle,
 button.shell-label {
   display: inline-flex;
   align-items: center;
@@ -2350,21 +2351,35 @@ button.shell-label {
   cursor: pointer;
 }
 
+button.fold-toggle .icon,
 button.shell-label .icon {
   width: var(--familiar-tx-group-chevron);
   height: var(--familiar-tx-group-chevron);
 }
 
+button.fold-toggle:hover,
 button.shell-label:hover {
   color: var(--familiar-fg);
 }
 
+button.fold-toggle:focus-visible,
 button.shell-label:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
 .shell-part.err .out {
   color: var(--familiar-error);
+}
+
+/* A run of repeated closing lines: the hidden ones take no room, and the line that opens them is a quiet row above the latest. */
+.tx-item.note.folded {
+  display: none;
+}
+
+button.fold-toggle {
+  display: flex;
+  width: fit-content;
+  min-height: var(--familiar-tx-row-pitch);
 }
 
 /* The floating surfaces that lie over the text (selection toolbar, inline notice, copy menu): a raised fill, the composer box's soft orange edge in

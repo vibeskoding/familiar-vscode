@@ -67,6 +67,10 @@ function transcript() {
   injected('<bash-input> ls</bash-input>');
   injected('<bash-stdout>out</bash-stdout><bash-stderr>err</bash-stderr>');
   t.text('End.');
+  for (const id of ['b1', 'b2']) {
+    injected(taskNotice(id, 'Background command completed', ''));
+    t.text('Still running.');
+  }
   return t.text_();
 }
 
@@ -163,7 +167,7 @@ for (const width of WIDTHS) {
   test(`transcript rows at ${width} px: the pointer, the cursor and the click belong to the text up to the chevron, the rest of the line is dead`, { skip }, async () => {
     const page = await open(width);
     try {
-      await sweep(page, '#tx-rows', ['group-head', 'shell-label', 'notice-toggle', 'compact', 'data-line']);
+      await sweep(page, '#tx-rows', ['group-head', 'shell-label', 'notice-toggle', 'compact', 'data-line', 'fold-toggle']);
       await press(page, '.group-head', 1);
       await page.waitFor("document.querySelectorAll('.row-line').length >= 5", { what: 'the tool rows' });
       await page.frames();
@@ -174,7 +178,7 @@ for (const width of WIDTHS) {
       const places = {
         'thought group': areaOf('.group-head.think-only', ''), 'tool group': areaOf('.group-head:not(.think-only)', ''), 'tool row': areaOf('.row-line > .ui-hit', 'List files'),
         'blocked row': areaOf('.row-line > .ui-hit', 'Clean'), 'agent row': areaOf('.row-line > .ui-hit', 'Check hooks'), 'system note': areaOf('.sys-note .ui-hit', ''),
-        'agent finished': areaOf('.tx-item.notice .ui-hit', 'Lexer'), 'command output': areaOf('button.shell-label', ''), compaction: areaOf('.divider > .ui-hit', ''), 'data branch': areaOf('[role=treeitem] > .ui-hit', 'parser'),
+        'agent finished': areaOf('.tx-item.notice .ui-hit', 'Lexer'), 'command output': areaOf('button.shell-label', ''), 'repeated lines': areaOf('.fold-toggle', ''), compaction: areaOf('.divider > .ui-hit', ''), 'data branch': areaOf('[role=treeitem] > .ui-hit', 'parser'),
       };
       for (const [name, find] of Object.entries(places)) {
         const before = await page.evaluate(PLACE(find));

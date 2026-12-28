@@ -44,14 +44,17 @@ const probe = (page, html) => page.evaluate(`(() => {
   return out;
 })()`);
 
-test('working dots pulse with the token period and a step delay; the three chip dots step by the same delay', { skip }, async () => {
+test('the marks of a working session have no animation of their own; each step lights other dots, and without a step all are lit', { skip }, async () => {
   const page = await open(false);
   try {
     const dots = await page.evaluate(`(() => { const host = document.createElement('div'); host.innerHTML = '<span class="dots"><i></i><i></i><i></i></span><span class="cmp-dots"><i></i><i></i><i></i></span>'; document.body.append(host);
-      const get = (sel) => [...host.querySelectorAll(sel)].map((e) => { const s = getComputedStyle(e); return [s.animationName, s.animationDuration, s.animationDelay]; });
-      const out = { work: get('.dots i'), chip: get('.cmp-dots i') }; host.remove(); return out; })()`);
-    assert.deepEqual(dots.work, [['mo-pulse-work', '1.2s', '0s'], ['mo-pulse-work', '1.2s', '0.2s'], ['mo-pulse-work', '1.2s', '0.4s']]);
-    assert.deepEqual(dots.chip, [['cmp-pulse', '1.2s', '0s'], ['cmp-pulse', '1.2s', '0.2s'], ['cmp-pulse', '1.2s', '0.4s']]);
+      const lit = (sel) => [...host.querySelectorAll(sel)].map((e) => (getComputedStyle(e).opacity === '1' ? 1 : 0)).join('');
+      const root = document.documentElement; const steps = {};
+      for (const beat of [undefined, '0', '1', '2', '3']) { if (beat === undefined) delete root.dataset.beat; else root.dataset.beat = beat; steps[beat || 'still'] = [lit('.dots i'), lit('.cmp-dots i')]; }
+      delete root.dataset.beat;
+      const names = [...host.querySelectorAll('i')].map((e) => getComputedStyle(e).animationName); host.remove(); return { steps, names }; })()`);
+    assert.deepEqual(new Set(dots.names), new Set(['none']));
+    assert.deepEqual(dots.steps, { still: ['111', '111'], 0: ['100', '100'], 1: ['110', '110'], 2: ['111', '111'], 3: ['110', '110'] });
   } finally {
     await page.close();
   }

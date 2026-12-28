@@ -18,6 +18,7 @@ const ids = require('./ids');
 const { realpathNoShare } = require('./safe-path');
 const { isNetworkPath } = require('./path-scan');
 const { linesOf: linesOfText } = require('./diffsnip');
+const { bytesBefore } = require('./call-tracker');
 
 /**
  * Memory safeguard: the longest text (in characters) one side of a diff, a file read from disk, or any step of a rebuild may have.
@@ -271,17 +272,18 @@ function collect(lines) {
 
 /**
  * Lines of `file` as `{ text, off, len }`, streamed: a line over `maxRecordBytes` is skipped (see MAX_RECORD_BYTES) and the rest read on.
- * No limit on the size of the file. Memory O(record + chunk), time O(bytes).
+ * No limit on the size of the file. Memory O(record + chunk), time O(bytes from `start`, the first byte of a line). `open` marks the last line when its
+ * line break is not there yet.
  */
-async function* linesOf(file, { signal, maxRecordBytes = MAX_RECORD_BYTES } = {}) {
+async function* linesOf(file, { signal, maxRecordBytes = MAX_RECORD_BYTES, start: from = 0 } = {}) {
   const handle = await fs.promises.open(file, 'r');
   try {
     const buf = Buffer.alloc(CHUNK_BYTES);
     let pending = [];
     let size = 0;
     let skipping = false;
-    let lineStart = 0;
-    let base = 0;
+    let lineStart = from;
+    let base = from;
     for (;;) {
       if (signal && signal.aborted) return;
       const { bytesRead } = await handle.read(buf, 0, CHUNK_BYTES, base);
@@ -313,7 +315,7 @@ async function* linesOf(file, { signal, maxRecordBytes = MAX_RECORD_BYTES } = {}
     }
     if (!skipping && size > 0) {
       const bytes = Buffer.concat(pending);
-      yield { text: bytes.toString('utf8'), off: lineStart, len: bytes.length };
+      yield { text: bytes.toString('utf8'), off: lineStart, len: bytes.length, open: true };
     }
   } finally {
     await handle.close().catch(() => undefined);
@@ -329,6 +331,69 @@ async function scanTranscript(file, { signal, maxRecordBytes } = {}) {
     return new Collector(fileSource(file)).result();
   }
   return c.result();
+}
+
+/** True when `text` is a whole record: a line whose end is still being written does not parse. */
+function isWhole(text) {
+  try {
+    return isObject(JSON.parse(text));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The calls of one transcript that grows: `read()` gives what `scanTranscript` gives, but each read takes only the bytes added since the last one. A file that
+ * shrank, or whose bytes before the read position differ (a rewrite), is read from its start. One read at a time. Time O(new bytes), memory O(calls).
+ */
+class EditScan {
+  constructor(file) {
+    this.file = file;
+    this.busy = Promise.resolve();
+    this.reset();
+  }
+
+  reset() {
+    this.collector = new Collector(fileSource(this.file));
+    this.offset = 0;
+    this.mark = Buffer.alloc(0);
+  }
+
+  read(options) {
+    const run = this.busy.then(() => this.readOnce(options));
+    this.busy = run.catch(() => undefined);
+    return run;
+  }
+
+  async readOnce({ signal } = {}) {
+    try {
+      if (!await this.sameFile()) this.reset();
+      for await (const { text, off, len, open } of linesOf(this.file, { signal, start: this.offset })) {
+        // The end of the file can be a record still being written: it is read again next time.
+        if (open && !isWhole(text)) break;
+        this.collector.add(text, off, len);
+        this.offset = off + len + (open ? 0 : 1);
+      }
+      this.mark = await this.before(this.offset);
+    } catch {
+      this.reset();
+    }
+    return this.collector.result();
+  }
+
+  async before(at) {
+    const handle = await fs.promises.open(this.file, 'r');
+    try {
+      return await bytesBefore(handle, at);
+    } finally {
+      await handle.close();
+    }
+  }
+
+  /** Whether what was read is still there. A shorter file gives fewer bytes, which differ. O(1). */
+  async sameFile() {
+    return this.offset === 0 || this.mark.equals(await this.before(this.offset));
+  }
 }
 
 // ---------- the plan: calls grouped by file ----------
@@ -509,6 +574,6 @@ function summary(planned) {
 
 module.exports = {
   MAX_STATE_CHARS, MAX_RECORD_BYTES, TOOLS,
-  applyEdit, undoEdit, opsOfRecord, resultsOfRecord, Collector, collect, linesOf, scanTranscript, plan, loadOps, readInside, startOf, between, snippetOf,
+  applyEdit, undoEdit, opsOfRecord, resultsOfRecord, Collector, collect, linesOf, scanTranscript, EditScan, plan, loadOps, readInside, startOf, between, snippetOf,
   diffOfCall, diffOfFile, listFiles, summary, countsOfCall,
 };

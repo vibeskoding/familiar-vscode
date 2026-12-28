@@ -18,9 +18,19 @@ const shownBox = (id) => document.querySelector(`.agent-sub[data-sub="${CSS.esca
 function createAgentSub({ t, post, refresh, running }) {
   /** By tool call id: `{ state, items, from, total, itemIndex, asked, running, scroll }`. */
   const subs = new Map();
-  const timer = setInterval(() => {
-    for (const [id, sub] of subs) if (sub.running && shownBox(id)) ask(id, sub);
-  }, POLL_MS);
+  let timer;
+
+  /** Ask for every running row that is open and drawn; the timer ends with the last one and starts again when one is drawn (`body`). */
+  function poll() {
+    const live = [...subs].filter(([id, sub]) => sub.running && shownBox(id));
+    if (!live.length) stop();
+    for (const [id, sub] of live) ask(id, sub);
+  }
+
+  function stop() {
+    clearInterval(timer);
+    timer = undefined;
+  }
 
   function ask(id, sub, before) {
     sub.asked = Date.now();
@@ -55,6 +65,7 @@ function createAgentSub({ t, post, refresh, running }) {
     sub.itemIndex = item.i;
     sub.running = running(item, row);
     if (Date.now() - sub.asked > POLL_MS) ask(id, sub);
+    if (sub.running && timer === undefined) timer = setInterval(poll, POLL_MS);
     const old = shownBox(id);
     if (old) sub.scroll = old.scrollTop;
     const box = h('div', { class: 'agent-sub block', 'data-sub': id, role: 'region', tabindex: '0', 'aria-label': t('agt.sub.aria') });
@@ -94,7 +105,7 @@ function createAgentSub({ t, post, refresh, running }) {
     if (sub && sub.from > 0) ask(id, sub, sub.from);
   }
 
-  return { body, onItems, earlier, dispose: () => clearInterval(timer) };
+  return { body, onItems, earlier, dispose: stop };
 }
 
 module.exports = { createAgentSub, POLL_MS };

@@ -89,15 +89,16 @@ class AgentsSource {
 
   /**
    * The sessions as the CLI lists them, with no process snapshot, no other-window read and no state-file or transcript reads (audit B6): what the
-   * input channel needs to type into a session (`id`, `sessionId`, `kind`, `pid`, `cwd`, `state`, `status`, `waitingFor`). A full listing younger
-   * than `maxAgeMs` is used as it is; concurrent calls share one run. `fresh` is the read before a write: a run already in flight began before this
+   * input channel needs to type into a session (`id`, `sessionId`, `kind`, `pid`, `cwd`, `state`, `status`, `waitingFor`). The newer of the
+   * full and the light listing is used while it is younger than `maxAgeMs`: a full one answers before its later reads, so a light one can overtake it. Concurrent calls share one run. `fresh` is the read before a write: a run already in flight began before this
    * call and cannot show a prompt that opened since, so it is waited out. O(sessions) and one external command; on Windows it avoids a PowerShell query.
    * A `fresh` read waits for no transcript (it would open a gap between the listing and the keystroke, in which a prompt can appear):
    * it reuses the last count of running background tasks. Every other read counts again (`withPendingTasks`, the rare row that needs it).
    */
   listLight({ maxAgeMs = 0, fresh = false } = {}) {
     const young = (at) => maxAgeMs > 0 && this.clock() - at < maxAgeMs;
-    if (this.last && young(this.last.at)) return Promise.resolve(this.last.rows);
+    const lightIsNewer = Boolean(this.lastLight && this.last && this.lastLight.at > this.last.at);
+    if (this.last && !lightIsNewer && young(this.last.at)) return Promise.resolve(this.last.rows);
     const counted = async (rows) => unlessSame(rows, fresh ? rows.map((s) => this.withKnownPending(s)) : await Promise.all(rows.map((s) => this.withPendingTasks(s))));
     if (this.lastLight && young(this.lastLight.at)) return counted(this.lastLight.rows);
     const earlier = fresh ? this.flight.running.get('light') : undefined;

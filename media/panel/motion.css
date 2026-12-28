@@ -1,7 +1,7 @@
 /* Familiar chat panel: the one motion layer. Every animation and transition of the panel is here, loaded after the other stylesheets, and uses
    only the tokens of src/core/motion-tokens.js (UNMEASURED conventional values until panel-spec-diff2 measures the reference). Reduced motion:
    the tokens' durations are 0s under `prefers-reduced-motion: reduce` (src/core/motion-tokens.js), which ends every transition and every enter at once;
-   the loops are switched off in the block at the end, because an infinite animation of zero length is not defined to hold still.
+   nothing loops (see "working" below).
    Only opacity, `translate` and `rotate` move: no layout property is animated, so the transcript list's measured heights stay true.
    Things that leave (a closed popover, a closed pane, a collapsed body) go at once: they carry the `hidden` attribute or are removed, and
    holding them for an exit would delay focus and screen reader updates. */
@@ -212,78 +212,36 @@ button[data-act$='copy'] svg {
   color: inherit;
 }
 
-/* ---- working: three dots in the transcript, a pair on the agents chip; never a spinner ---- */
-@keyframes mo-pulse-work {
-  0%,
-  80%,
-  100% {
-    opacity: var(--familiar-mo-pulse-low);
-  }
-
-  40% {
-    opacity: 1;
-  }
+/* ---- working: one step a second, never a loop ----
+   A loop makes the whole window redraw at the display's rate for as long as a session works. src/webview/beat.js puts `data-beat` (0 to 3) on the root once a
+   second instead, only while something works, the page is seen and its window has the focus. Without it every mark stands still, full and in its colour. */
+:root[data-beat] .dots i,
+:root[data-beat] .cmp-dots i {
+  opacity: var(--familiar-mo-pulse-low);
 }
 
-@keyframes cmp-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: var(--familiar-mo-pulse-low);
-  }
+/* The dots fill from the first to the third and back: 1, 2, 3, 2. */
+:root[data-beat] .dots i:nth-child(1),
+:root[data-beat] .cmp-dots i:nth-child(1),
+:root[data-beat="1"] .dots i:nth-child(2),
+:root[data-beat="1"] .cmp-dots i:nth-child(2),
+:root[data-beat="2"] .dots i,
+:root[data-beat="2"] .cmp-dots i,
+:root[data-beat="3"] .dots i:nth-child(2),
+:root[data-beat="3"] .cmp-dots i:nth-child(2) {
+  opacity: 1;
 }
 
-.dots i {
-  animation: mo-pulse-work var(--familiar-mo-dur-pulse) var(--familiar-mo-ease-loop) infinite;
+/* The ring of a running group and the disc of a running agent or background command dim every other second. */
+:root:is([data-beat="1"], [data-beat="3"]) .mark[data-state="running"],
+:root:is([data-beat="1"], [data-beat="3"]) .row[data-state="running"][data-kind="agent"] .dot,
+:root:is([data-beat="1"], [data-beat="3"]) .row[data-state="running"][data-bg] .dot,
+:root:is([data-beat="1"], [data-beat="3"]) .agt-mark[data-state="running"],
+:root:is([data-beat="1"], [data-beat="3"]) .agt-mark[data-state="working"] {
+  opacity: var(--familiar-mo-pulse-soft);
 }
 
-.dots i:nth-child(2) {
-  animation-delay: var(--familiar-mo-pulse-step);
-}
-
-.dots i:nth-child(3) {
-  animation-delay: calc(2 * var(--familiar-mo-pulse-step));
-}
-
-.cmp-dots i {
-  animation: cmp-pulse var(--familiar-mo-dur-pulse) var(--familiar-mo-ease-loop) infinite;
-}
-
-.cmp-dots i:nth-child(2) {
-  animation-delay: var(--familiar-mo-pulse-step);
-}
-
-.cmp-dots i:nth-child(3) {
-  animation-delay: calc(2 * var(--familiar-mo-pulse-step));
-}
-
-/* The running ring of a group and the disc of a running agent or background command pulse like the dots (UNMEASURED). */
-.mark[data-state="running"],
-.row[data-state="running"][data-kind="agent"] .dot,
-.row[data-state="running"][data-bg] .dot {
-  animation: cmp-pulse var(--familiar-mo-dur-pulse) var(--familiar-mo-ease-loop) infinite;
-}
-
-/* The side-question popup's working dots: the same pulse as the transcript's. */
-
-
-
-/* The agents list mark: a slow, soft pulse. */
-@keyframes mo-pulse-soft {
-  50% {
-    opacity: var(--familiar-mo-pulse-soft);
-  }
-}
-
-.agt-mark[data-state="running"],
-.agt-mark[data-state="working"] {
-  animation: mo-pulse-soft var(--familiar-mo-dur-pulse-slow) var(--familiar-mo-ease-loop) infinite;
-}
-
-/* The segment of the loading bar slides across (only `translate` moves). */
+/* The segment of the loading bar slides across (only `translate` moves): ten passes, then it rests, so a load that hangs costs nothing. */
 @keyframes mo-load {
   from {
     translate: -100%;
@@ -295,19 +253,12 @@ button[data-act$='copy'] svg {
 }
 
 .load-bar::before {
-  animation: mo-load var(--familiar-mo-load-turn) linear infinite;
+  animation: mo-load var(--familiar-mo-load-turn) linear 10;
 }
 
-/* Reduced motion: the dots stay on, still and full; nothing else moves (durations are 0s by token). */
+/* Reduced motion: beat.js takes no step, so the marks stay on, still and full; nothing else moves (durations are 0s by token). */
 @media (prefers-reduced-motion: reduce) {
   .load-bar::before,
-  .dots i,
-  .cmp-dots i,
-  .agt-mark[data-state="running"],
-  .agt-mark[data-state="working"],
-  .mark[data-state="running"],
-  .row[data-state="running"][data-kind="agent"] .dot,
-  .row[data-state="running"][data-bg] .dot,
   .mo-enter,
   .mo-expand,
   .mo-chev-open,
@@ -327,35 +278,33 @@ button[data-act$='copy'] svg {
   }
 }
 
-/* ---- a compaction in progress: the wavy line slides sideways, the context ring turns (UNMEASURED) ---- */
-@keyframes mo-wave-slide {
-  to {
-    transform: translateX(calc(-1 * var(--familiar-tx-wave-period)));
-  }
-}
-
-@keyframes mo-ring-turn {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
+/* ---- a compaction in progress: the wavy line slides and the ring turns, a quarter with each step ---- */
 .compacting-row .rule .wave-fill {
   width: calc(100% + var(--familiar-tx-wave-period));
-  animation: mo-wave-slide var(--familiar-mo-dur-wave) linear infinite;
 }
 
-.cmp-ring[data-compacting="true"] .cmp-ring-svg,
-.cmp-busy-ring {
-  animation: mo-ring-turn var(--familiar-mo-dur-ring) linear infinite;
+:root[data-beat="1"] .compacting-row .rule .wave-fill {
+  translate: calc(var(--familiar-tx-wave-period) * -0.25);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .compacting-row .rule .wave-fill,
-  .cmp-ring[data-compacting="true"] .cmp-ring-svg,
-  .cmp-busy-ring {
-    animation: none;
-  }
+:root[data-beat="2"] .compacting-row .rule .wave-fill {
+  translate: calc(var(--familiar-tx-wave-period) * -0.5);
+}
+
+:root[data-beat="3"] .compacting-row .rule .wave-fill {
+  translate: calc(var(--familiar-tx-wave-period) * -0.75);
+}
+
+:root[data-beat="1"] :is(.cmp-ring[data-compacting="true"] .cmp-ring-svg, .cmp-busy-ring) {
+  rotate: 90deg;
+}
+
+:root[data-beat="2"] :is(.cmp-ring[data-compacting="true"] .cmp-ring-svg, .cmp-busy-ring) {
+  rotate: 180deg;
+}
+
+:root[data-beat="3"] :is(.cmp-ring[data-compacting="true"] .cmp-ring-svg, .cmp-busy-ring) {
+  rotate: 270deg;
 }
 
 /* A message that leaves the held queue rises into its place above the working line (no motion under reduced motion: the duration token is 0s). */

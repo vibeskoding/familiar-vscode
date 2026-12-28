@@ -22,6 +22,10 @@ const FILE_MODE = 0o600;
 const NEWLINE = 0x0a;
 /** Decision and cancel files older than this are left over from a crashed run and are removed when a spool starts. */
 const STALE_MS = 10 * 60 * 1000;
+/** The scan while both folders are watched: only the fallback for an event the watcher missed, below the 2 s a hook waits for a window. */
+const WATCHED_SCAN_MS = 1000;
+/** The folders of a spool that are watched: the requests, and the spool itself for its events file. */
+const WATCHED_FOLDERS = 2;
 /** An events file larger than this at start is dropped (its history is of no use to a new run). */
 const MAX_EVENTS_FILE_BYTES = 4 * 1024 * 1024;
 
@@ -89,8 +93,9 @@ class HookSpool {
       this.offset = await this.eventsSize();
       this.running = true;
       await this.writeLease();
-      this.timers.push(setInterval(() => this.safely(() => this.writeLease()), this.renewMs), setInterval(() => this.safely(() => this.scan()), this.scanMs));
+      this.timers.push(setInterval(() => this.safely(() => this.writeLease()), this.renewMs));
       for (const target of [paths.reqDir, paths.dir]) this.watch(target);
+      this.scanLater();
       this.safely(() => this.scan());
     })().finally(() => {
       this.starting = undefined;
@@ -108,11 +113,20 @@ class HookSpool {
     this.running = false;
     for (const timer of this.timers) clearInterval(timer);
     this.timers = [];
+    clearTimeout(this.scanTimer);
     for (const watcher of this.watchers) watcher.close();
     this.watchers = [];
     await this.fs.promises.writeFile(this.paths.leaseFile, `${Math.floor(this.now() / 1000)}\n`, { mode: FILE_MODE }).catch(() => {
       // Not writable: the lease runs out by itself within leaseSeconds.
     });
+  }
+
+  /** Scan again after `scanMs`, or at the slow rate while both folders are watched; a watcher that ends puts the fast rate back at the next turn. */
+  scanLater() {
+    this.scanTimer = setTimeout(() => {
+      this.safely(() => this.scan());
+      if (this.running) this.scanLater();
+    }, this.watchers.length === WATCHED_FOLDERS ? Math.max(this.scanMs, WATCHED_SCAN_MS) : this.scanMs);
   }
 
   watch(target) {

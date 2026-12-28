@@ -1564,12 +1564,14 @@ test('the compacting row: a wavy line and the words replace the working line; it
       await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] });
       await page.evaluate('window.familiarTranscript.setCompacting(true), true');
       await page.frames();
-      const row = await page.evaluate("(() => { const r = document.querySelector('.compacting-row'); const f = r && r.querySelector('.wave-fill'); return r ? { text: r.textContent, role: r.getAttribute('role'), anim: getComputedStyle(f).animationName, dur: getComputedStyle(f).animationDuration, working: document.querySelectorAll('.working').length } : null; })()");
+      const row = await page.evaluate("(() => { const r = document.querySelector('.compacting-row'); const f = r && r.querySelector('.wave-fill'); return r ? { text: r.textContent, role: r.getAttribute('role'), anim: getComputedStyle(f).animationName, working: document.querySelectorAll('.working').length } : null; })()");
       assert.equal(row.text, 'Compacting conversation…');
       assert.equal(row.role, 'status');
       assert.equal(row.working, 0, 'the working line gives way to the compacting row');
-      assert.equal(row.anim, reduced ? 'none' : 'mo-wave-slide');
-      if (!reduced) assert.equal(row.dur, '1.6s');
+      assert.equal(row.anim, 'none');
+      const slid = "getComputedStyle(document.querySelector('.compacting-row .wave-fill')).translate !== 'none'";
+      if (reduced) assert.equal(await page.evaluate(slid), false);
+      else await page.waitFor(slid, { what: 'the first step of the wave' });
       await page.evaluate('window.familiarTranscript.setCompacting(false), true');
       await page.frames();
       assert.equal(await count(page, '.compacting-row'), 0);

@@ -520,3 +520,22 @@ test('focusActive: the active Familiar tab gets the focus message or the History
     t.cleanup();
   }
 });
+
+test('the pages are told when the window loses and gets the focus; one that opens in a window without it is told at once, others hear nothing', async () => {
+  const t = setup();
+  try {
+    const panel = await t.open(1);
+    assert.deepEqual(panel.got('window.focus'), []);
+    t.fake.state.windowState.fire({ focused: false });
+    t.fake.state.windowState.fire({ focused: true });
+    assert.deepEqual(panel.got('window.focus').map((m) => m.focused), [false, true]);
+    t.fake.vscode.window.state = { focused: false };
+    const second = await t.open(2);
+    assert.deepEqual(second.got('window.focus').map((m) => m.focused), [false]);
+    panel.hide();
+    t.fake.state.windowState.fire({ focused: true });
+    assert.equal(panel.got('window.focus').length, 2, 'a hidden page is gone');
+  } finally {
+    t.cleanup();
+  }
+});

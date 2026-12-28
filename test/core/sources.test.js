@@ -516,6 +516,34 @@ test('AgentsSource.listLight (audit B6): the CLI listing alone, no process snaps
   assert.equal(calls.length, 3, 'a full listing that is young enough serves the light read');
 });
 
+test('AgentsSource.listLight: the newer answer is reused, also when an older full listing ends its reads after it', async () => {
+  let now = 1000;
+  let state = 'working';
+  let release;
+  const calls = [];
+  const runner = async () => { calls.push(state); return JSON.stringify([{ id: 'aa000001', sessionId: SID, kind: 'background', pid: 42, cwd: '/w', state, status: state === 'working' ? 'busy' : 'idle' }]); };
+  const table = { snapshot: () => new Promise((resolve) => { release = () => resolve(new Map()); }) };
+  const src = new sources.AgentsSource(() => 'claude', { table, configDir: h.tempDir(), runner, clock: () => now });
+  const reading = async () => { release = undefined; const full = src.list(); while (!release) await new Promise(setImmediate); return { full }; };
+  const reused = async () => (await src.listLight({ maxAgeMs: 2500 }))[0].state;
+
+  const older = await reading();
+  now += 100;
+  state = 'done';
+  await src.listLight();
+  release();
+  assert.equal((await older.full)[0].state, 'working', 'the full listing asked before the turn ended');
+  now += 100;
+  assert.equal(await reused(), 'done');
+
+  state = 'working';
+  const newer = await reading();
+  release();
+  await newer.full;
+  assert.equal(await reused(), 'working', 'the full listing is the newer one now');
+  assert.equal(calls.length, 3, 'no reuse asked the CLI');
+});
+
 test('AgentsSource.listLight: a failing CLI rejects (the caller bounds it) and leaves nothing cached', async () => {
   let fail = true;
   const runner = async () => { if (fail) throw new Error('cli down'); return '[]'; };

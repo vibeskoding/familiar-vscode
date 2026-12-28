@@ -66,15 +66,14 @@ const SHAPES = {
 const svg = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">${body}</svg>\n`;
 
 /**
- * The spinning arc over its faint full circle: the circle of the outline glyphs, same centre, diameter and stroke, turned about
- * that centre. It stands still for a user who prefers reduced motion.
+ * The open arc over its faint full circle: the circle of the outline glyphs, same centre, diameter and stroke. It stands still: the editor
+ * draws a moving image as long as its row is on screen, also in a window nobody looks at, and each step redraws the window.
  */
 function running(colour) {
   const r = RADIUS - RING_WIDTH / 2;
-  const style = `<style>@keyframes t{to{transform:rotate(360deg)}}.a{transform-origin:${CENTRE_X}px ${CENTRE_Y}px;animation:t 1.5s steps(30) infinite}@media(prefers-reduced-motion:reduce){.a{animation:none}}</style>`;
   const large = ARC_SHARE > 0.5 ? 1 : 0;
-  const arc = `<path class="a" d="M${at(ARC[0], r).join(' ')}A${r} ${r} 0 ${large} 1 ${at(ARC[1], r).join(' ')}" fill="none" stroke="${colour}" stroke-width="${RING_WIDTH}"/>`;
-  return `${style}${ring(colour, ` opacity="${TRACK_OPACITY}"`)}${arc}`;
+  const arc = `<path d="M${at(ARC[0], r).join(' ')}A${r} ${r} 0 ${large} 1 ${at(ARC[1], r).join(' ')}" fill="none" stroke="${colour}" stroke-width="${RING_WIDTH}"/>`;
+  return `${ring(colour, ` opacity="${TRACK_OPACITY}"`)}${arc}`;
 }
 
 /** `{ "<name>-<theme>.svg": text }` for every image. */

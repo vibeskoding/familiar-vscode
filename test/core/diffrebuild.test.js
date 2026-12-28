@@ -302,6 +302,67 @@ test('scanTranscript: an aborted signal stops the read', async () => {
   assert.deepEqual((await rb.scanTranscript(file, { signal: controller.signal })).ops, []);
 });
 
+/** Bytes read from files while `task` runs. */
+async function bytesRead(task) {
+  const real = fs.promises.open;
+  let total = 0;
+  fs.promises.open = async (...args) => {
+    const handle = await real(...args);
+    const read = handle.read.bind(handle);
+    handle.read = async (...rest) => {
+      const got = await read(...rest);
+      total += got.bytesRead;
+      return got;
+    };
+    return handle;
+  };
+  try {
+    await task();
+  } finally {
+    fs.promises.open = real;
+  }
+  return total;
+}
+
+test('EditScan: a transcript that grew costs what was added, and gives what a whole scan gives', async () => {
+  const file = path.join(tempDir('test-diffrebuild-'), 'session.jsonl');
+  fs.writeFileSync(file, `${write('t0', 'a.txt', 'x'.repeat(2000000))}\n`);
+  const scan = new rb.EditScan(file);
+  await scan.read();
+  for (let n = 1; n <= 5; n += 1) {
+    const added = `${edit(`t${n}`, 'a.txt', 'a', '\u65e5\n')}\n${result(`t${n}`, n === 3 ? { is_error: true } : {})}\n`;
+    fs.appendFileSync(file, added);
+    let got;
+    const cost = await bytesRead(async () => { got = await scan.read(); });
+    assert.ok(cost < Buffer.byteLength(added) + 1024, `${cost} bytes for ${added.length} added`);
+    const whole = await rb.scanTranscript(file);
+    assert.deepEqual([got.ops, got.failed, got.created], [whole.ops, whole.failed, whole.created]);
+  }
+  assert.ok(await bytesRead(() => scan.read()) < 1024, 'nothing added, nothing read');
+});
+
+test('EditScan: a record still being written waits for its end, a last record without a line break counts, and a rewrite or a lost file starts over', async () => {
+  const file = path.join(tempDir('test-diffrebuild-'), 'session.jsonl');
+  const ids = async (scan) => (await scan.read()).ops.map((o) => o.id);
+  const [one, two] = [edit('t1', 'a.txt', 'a', 'b'), edit('t2', 'a.txt', 'b', 'c')];
+  fs.writeFileSync(file, `${one}\n${two.slice(0, 40)}`);
+  const scan = new rb.EditScan(file);
+  assert.deepEqual(await ids(scan), ['t1']);
+  fs.appendFileSync(file, two.slice(40));
+  assert.deepEqual(await ids(scan), ['t1', 't2'], 'whole, with no line break yet');
+  fs.appendFileSync(file, `\n${edit('t3', 'a.txt', 'c', 'd')}\n`);
+  assert.deepEqual(await ids(scan), ['t1', 't2', 't3'], 'and counted once');
+  assert.deepEqual((await Promise.all([ids(scan), ids(scan)])), [['t1', 't2', 't3'], ['t1', 't2', 't3']], 'two reads at once');
+  fs.writeFileSync(file, `${edit('n1', 'a.txt', 'a', 'b')}\n`);
+  assert.deepEqual(await ids(scan), ['n1'], 'shorter');
+  fs.writeFileSync(file, `${edit('m1', 'a.txt', 'a', 'b')}\n${two}\n`);
+  assert.deepEqual(await ids(scan), ['m1', 't2'], 'longer, with another beginning');
+  fs.unlinkSync(file);
+  assert.deepEqual(await ids(scan), []);
+  fs.writeFileSync(file, '');
+  assert.deepEqual(await ids(scan), []);
+});
+
 test('listFiles: one entry per file in order of first change, A for a created file and M otherwise', () => {
   const planned = planOf([
     edit('t1', 'm.txt', 'a', 'b'), write('t2', 'n.txt', 'x'), result('t2', {}, { toolUseResult: { type: 'create' } }), edit('t3', 'm.txt', 'b', 'c'),

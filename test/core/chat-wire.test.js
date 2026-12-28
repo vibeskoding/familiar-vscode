@@ -82,6 +82,43 @@ test('a group that grows sends only the rows that changed, whatever its length',
   assert.ok(sent < whole / 10, `${sent} of ${whole} characters`);
 });
 
+test('a group that grows has only its new rows looked at for credentials, and one in a new row is still found', () => {
+  const looks = { rows: 0 };
+  const file = require.resolve('../../src/core/copy-privacy');
+  const wireFile = require.resolve('../../src/core/chat-wire');
+  const real = require(file);
+  const saved = { privacy: require.cache[file].exports, wire: require.cache[wireFile] };
+  require.cache[file].exports = { isPrivate: (value, ran) => { looks.rows += Array.isArray(value.rows) ? value.rows.length : 0; return real.isPrivate(value, ran); } };
+  delete require.cache[wireFile];
+  let Wire;
+  try {
+    ({ ChatWire: Wire } = require(wireFile));
+  } finally {
+    require.cache[file].exports = saved.privacy;
+    require.cache[wireFile] = saved.wire;
+  }
+  const secret = { ...row(900), out: `token ghp_${'a1B2'.repeat(9)}` };
+  const wire = new Wire();
+  const rows = [];
+  const send = (more) => wire.out(append(1, [group(1, rows.map((r) => ({ ...r })), more)])).items[0];
+  for (let n = 0; n < 100; n += 1) {
+    rows.push(row(n));
+    assert.ok(send().h);
+  }
+  assert.equal(looks.rows, 100, 'each row once, not 5,050 times');
+  rows[7] = { ...rows[7], out: secret.out };
+  assert.equal(send().h, undefined, 'an old row that changed is looked at');
+  looks.rows = 0;
+  for (let n = 100; n < 150; n += 1) {
+    rows.push(row(n));
+    assert.equal(send().h, undefined, 'the credential is still in the group');
+  }
+  assert.equal(looks.rows, 0, 'known already');
+  rows[7] = row(7);
+  assert.ok(send().h, 'gone again');
+  assert.equal(send({ title: secret.out }).h, undefined, 'a field is always looked at');
+});
+
 test('a group that lost rows or fields is the shorter one on the page too', () => {
   const wire = new ChatWire();
   const view = page([]);

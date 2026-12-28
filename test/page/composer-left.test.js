@@ -61,7 +61,7 @@ test('LC-075, LC-076, LC-087: add and commands glyph centres sit 19 and 47 from 
   }
 });
 
-test('FC-CMP-06, LC-078: the agents chip shows only while agents run: three pulsing dots in the activity colour and the label, never a spinner', { skip }, async () => {
+test('FC-CMP-06, LC-078: the agents chip shows only while agents run: three dots in the activity colour and the label, never a spinner', { skip }, async () => {
   const page = await open(900, {});
   try {
     assert.equal((await geometry(page, 'cmp-agents')).hidden, true);
@@ -69,15 +69,13 @@ test('FC-CMP-06, LC-078: the agents chip shows only while agents run: three puls
     await page.waitFor("!document.getElementById('cmp-agents').hidden", { what: 'the agents chip' });
     const chip = await page.evaluate(`(() => {
       const chip = document.getElementById('cmp-agents'); const dots = [...chip.querySelectorAll('.cmp-dots i')];
-      return { hidden: chip.hidden, label: chip.textContent.trim(), dots: dots.length, names: dots.map((d) => getComputedStyle(d).animationName), delays: dots.map((d) => getComputedStyle(d).animationDelay),
-        running: dots.map((d) => getComputedStyle(d).animationPlayState), svg: chip.querySelectorAll('svg').length, labelColor: getComputedStyle(chip.querySelector('.cmp-label')).color, chipColor: getComputedStyle(chip).color };
+      return { hidden: chip.hidden, label: chip.textContent.trim(), dots: dots.length, names: dots.map((d) => getComputedStyle(d).animationName), svg: chip.querySelectorAll('svg').length, labelColor: getComputedStyle(chip.querySelector('.cmp-label')).color, chipColor: getComputedStyle(chip).color };
     })()`);
     assert.equal(chip.hidden, false);
     assert.equal(chip.label, '3 agents');
     assert.equal(chip.dots, 3);
-    assert.deepEqual(chip.names, ['cmp-pulse', 'cmp-pulse', 'cmp-pulse']);
-    assert.equal(new Set(chip.delays).size, 3);
-    assert.deepEqual(chip.running, ['running', 'running', 'running']);
+    assert.deepEqual(chip.names, ['none', 'none', 'none'], 'the steps are beat.js, not a loop');
+    await page.waitFor("document.documentElement.dataset.beat !== undefined", { what: 'the first step' });
     assert.equal(chip.svg, 0);
     assert.equal(chip.labelColor, chip.chipColor);
     await page.post(SESSION({ agents: 1 }));
@@ -243,11 +241,11 @@ test('the context popover at 320 and 600 px: the figures and Compact now share o
 // The busy ring (owner, 2026-12-24): the running mark of the session list, three quarters bright arc and a dim quarter, in the running orange of each theme kind.
 const BUSY = [['vscode-dark', 'rgb(242, 123, 33)'], ['vscode-light', 'rgb(184, 90, 0)'], ['vscode-high-contrast', 'rgb(242, 123, 33)'], ['vscode-high-contrast vscode-high-contrast-light', 'rgb(184, 90, 0)']];
 const BUSY_STATE = `(() => { const r = document.getElementById('cmp-ring'); const part = (s) => r.querySelector(s); const style = (s) => getComputedStyle(part(s));
-  return { hidden: r.hidden, state: r.dataset.compacting, name: r.getAttribute('aria-label'), anim: getComputedStyle(part('.cmp-ring-svg')).animationName,
+  return { hidden: r.hidden, state: r.dataset.compacting, name: r.getAttribute('aria-label'), beats: document.documentElement.dataset.beat !== undefined, turn: getComputedStyle(part('.cmp-ring-svg')).rotate,
     spin: [style('.cmp-ring-spin').display, style('.cmp-ring-spin').stroke], track: [style('.cmp-ring-track').stroke, style('.cmp-ring-track').strokeOpacity],
     pie: [style('.cmp-ring-fill').display, style('.cmp-ring-arc').display], share: (100 * part('.cmp-ring-spin').getTotalLength()) / part('.cmp-ring-track').getTotalLength() }; })()`;
 
-test('the context ring while compacting: the busy mark at 75:25 in the running orange of every theme kind, shown below its threshold, turning, still under reduced motion', { skip }, async () => {
+test('the context ring while compacting: the busy mark at 75:25 in the running orange of every theme kind, shown below its threshold, turning by quarters, still under reduced motion', { skip }, async () => {
   for (const reduced of [false, true]) {
     const page = await open(900, { tokens: { used: 20000, limit: 200000 }, compacting: true });
     try {
@@ -258,14 +256,15 @@ test('the context ring while compacting: the busy mark at 75:25 in the running o
         const ring = await page.evaluate(BUSY_STATE);
         const at = `${kind}, reduced ${reduced}`;
         assert.deepEqual([ring.hidden, ring.state, ring.name], [false, 'true', 'Compacting conversation'], at);
-        assert.equal(ring.anim, reduced ? 'none' : 'mo-ring-turn', at);
         assert.deepEqual([ring.spin, ring.track, ring.pie], [['inline', orange], [orange, '0.3'], ['none', 'none']], at);
         assert.ok(Math.abs(ring.share - 75) < 1, `the bright arc is ${ring.share} % of the circle (${at})`);
       }
+      if (reduced) assert.deepEqual([(await page.evaluate(BUSY_STATE)).beats, (await page.evaluate(BUSY_STATE)).turn], [false, 'none']);
+      else await page.waitFor("getComputedStyle(document.querySelector('#cmp-ring .cmp-ring-svg')).rotate === '90deg'", { what: 'the first quarter turn' });
       await page.evaluate("document.getElementById('cmp-ring').click(), true");
       await page.frames();
       const button = await page.evaluate("(() => { const b = document.querySelector('.cmp-compact-button'); const s = getComputedStyle(b.querySelector('.cmp-busy-ring')); return { text: b.innerText, busy: b.getAttribute('aria-busy'), anim: s.animationName, opacity: getComputedStyle(b.querySelector('.cmp-busy-track')).strokeOpacity }; })()");
-      assert.deepEqual(button, { text: 'Compacting…', busy: 'true', anim: reduced ? 'none' : 'mo-ring-turn', opacity: '0.3' });
+      assert.deepEqual(button, { text: 'Compacting…', busy: 'true', anim: 'none', opacity: '0.3' });
       assert.deepEqual(await page.evaluate('window.__errors'), []);
     } finally {
       await page.close();

@@ -70,6 +70,8 @@ const MEDIA_DIR = ['media', 'panel'];
 const WEBVIEW_DIR = ['dist', 'webview'];
 /** The composer's read of the live state (at each transcript growth) is newer than the views' snapshot for this long: a little over the default poll of 5 s. */
 const WORKING_FRESH_MS = 6000;
+/** The age of the listing a redraw of the views may bring to the open tabs. */
+const SYNC_LISTING_MS = 2500;
 /** How long an open waits for a restored tab it revealed to be revived by the editor (its page and entry come only then). */
 const REVIVE_WAIT_MS = 1500;
 
@@ -349,6 +351,9 @@ class ChatPanels {
       this.planReview.serialize(),
       vscode.window.tabGroups.onDidChangeTabs((e) => this.composer.onTabs(e).catch(NOOP)),
       vscode.workspace.onDidChangeConfiguration((e) => this.onSettings(e)),
+      vscode.window.onDidChangeWindowState(({ focused }) => {
+        for (const entry of this.entries.values()) this.post(entry, panelProtocol.message('window.focus', { focused }));
+      }),
       this.events,
       this.activeChanged,
       this.stream,
@@ -876,6 +881,8 @@ class ChatPanels {
     entry.ready = true;
     entry.wire = new ChatWire(held);
     this.sendInit(entry);
+    // A page starts as one that is looked at; `state` is not there in every test editor.
+    if (vscode.window.state && !vscode.window.state.focused) this.post(entry, panelProtocol.message('window.focus', { focused: false }));
     if (this.reporter) this.reporter.tellPanel(entry);
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
     // ---- E3 ----
@@ -1072,7 +1079,8 @@ class ChatPanels {
         if (cwd) entry.poller.trigger().catch(NOOP);
       }
       this.updateLive(entry, rows);
-      this.composer.refresh(entry).catch(NOOP);
+      // The rows come from a listing made a moment ago: the footer reads that one, not two more.
+      this.composer.refresh(entry, { maxAgeMs: SYNC_LISTING_MS }).catch(NOOP);
       this.cards.refresh(entry, rows);
     }
   }

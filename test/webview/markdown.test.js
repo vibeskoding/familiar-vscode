@@ -289,6 +289,29 @@ test('file links: paths in prose, chips, headings, lists and cells go to the fil
   assert.ok(html.includes('src/fence.js') && !html.includes('p="src/fence.js"'));
 });
 
+test('character references: outside code each is its character, once; code, an unknown name and a bare ampersand stay as written; nothing becomes markup', () => {
+  const inner = (source) => render(source).trim().replace(/^<p>|<\/p>$/g, '');
+  const cases = [
+    ['a &amp; b', 'a &amp; b'], ['&lt;tag&gt;', '&lt;tag&gt;'], ['&#8364;&#x20AC;', '\u20ac\u20ac'], ['&nbsp;x', '\u00a0x'], ['&copy; 2026', '&copy; 2026'], ['&quot;&apos;', '&quot;&#39;'],
+    ['&amp;copy;', '&amp;copy;'], ['&amp;lt;', '&amp;lt;'], ['&#0;&#xD800;&#9999999;', '\ufffd\ufffd\ufffd'],
+    ['`&amp;`', '<code class="inline">&amp;amp;</code>'], ['AT&T, R&D; a&b', 'AT&amp;T, R&amp;D; a&amp;b'], ['&copy', '&amp;copy'],
+    ['&#60;img src=x onerror=alert(1)&#62;', '&lt;img src=x onerror=alert(1)&gt;'], ['&lt;script&gt;alert(1)&lt;/script&gt;', '&lt;script&gt;alert(1)&lt;/script&gt;'],
+  ];
+  for (const [source, html] of cases) {
+    assert.equal(inner(source), html, source);
+    assertClosedList(render(source));
+  }
+  assert.match(render('[x](https://a.test/?p=1&amp;q=2)'), /data-url="https:\/\/a\.test\/\?p=1&amp;q=2"/, 'an address holds the character, escaped once');
+  assert.doesNotMatch(render('[x](&#106;avascript:alert(1))'), /data-url/);
+  const files = { html: (hit, orig) => `<F p="${hit.path}">${orig}</F>` };
+  assert.match(createRenderer((k) => k, { files })('see &lt;src/a.js&gt;'), /&lt;<F p="src\/a\.js">src\/a\.js<\/F>&gt;/, 'a path between references is found');
+  assert.ok(createRenderer((k) => k, { verbatim: true })('a &amp; b').includes('&amp;amp;'), 'a plan shows its source');
+  const long = '&amp;&copy;'.repeat(50000);
+  const started = Date.now();
+  render(long);
+  assert.ok(Date.now() - started < 3000, 'linear');
+});
+
 test('file links: without the seam the output is the same as before', () => {
   assert.ok(!createRenderer((k) => k)('Edit src/b.js and `src/c.js`').includes('fpath'));
 });

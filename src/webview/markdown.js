@@ -14,6 +14,7 @@ const { fenceInfo } = require('../core/code-language');
 const { fenceHtml, markdownExtensions } = require('./renderers/registry');
 const { codeBox } = require('./renderers/code');
 const { langOf } = require('./renderers/detect-input');
+const { drawReferences } = require('./char-refs');
 const { columnAlignment, cellText } = require('./table-columns');
 const limits = require('./markdown-limits');
 const { verbatimExtension, headerInfo, seal, visibleInput, markedInput } = require('./markdown-verbatim');
@@ -124,7 +125,7 @@ function createRenderer(t, { parse, files: fileLinks, breaks = false, nested = f
       html: ({ text }) => escapeHtml(text),
       // No address is loaded or linked from here: a remote picture would tell its host that the reply was read, and a link the reader did not
       // write is a way to dress an address up as a label. Its alt text (or its address, when there is none) is shown as muted plain text.
-      image: ({ text, href }) => `<span class="image-alt">${escapeHtml(text || href || '')}</span>`,
+      image: ({ text, href }) => `<span class="image-alt">${text && !verbatim ? drawReferences(text, escapeHtml) : escapeHtml(text || href || '')}</span>`,
       checkbox: ({ checked }) => `<input type="checkbox" class="task-box" disabled${checked ? ' checked' : ''}>`,
       listitem(item) {
         return `<li${item.task ? ' class="task"' : ''}>${this.parser.parse(item.tokens)}</li>\n`;
@@ -137,7 +138,10 @@ function createRenderer(t, { parse, files: fileLinks, breaks = false, nested = f
       },
       text(token) {
         if (token.tokens) return this.parser.parseInline(token.tokens);
-        return token.escaped ? token.text : withPaths(token.text, inLink ? undefined : files, inCell);
+        if (token.escaped) return token.text;
+        const draw = (text) => withPaths(text, inLink ? undefined : files, inCell);
+        // What the person approves is read as it was written.
+        return verbatim ? draw(token.text) : drawReferences(token.text, draw);
       },
       codespan: ({ text }) => {
         const hit = files && !inLink ? codePathOf(text) : undefined;
@@ -153,7 +157,7 @@ function createRenderer(t, { parse, files: fileLinks, breaks = false, nested = f
         } finally {
           inLink = false;
         }
-        const url = safeUrl(token.href);
+        const url = safeUrl(verbatim ? token.href : token.href.replace(/&amp;/g, '&'));
         // A link to a file of this machine opens like any path, with the same gesture and host checks.
         const hit = !url && files ? linkPathOf(token.href) : undefined;
         if (hit) return files.wrap(hit, inner);

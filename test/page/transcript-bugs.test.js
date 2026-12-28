@@ -174,3 +174,9 @@ test('a table wider than a narrow panel scrolls in its box and keeps its words w
     assert.deepEqual(m, { split: [], scrolls: true, reached: true, page: true });
   });
 });
+
+test('character references outside code are drawn as characters, in code as written', { skip }, async () => {
+  await on(reply('Fish &amp; chips, &lt;tag&gt;, &copy; 2026, a&nbsp;b, &euro;5 and `&amp;`.\n\n## Q&amp;A\n\n| a &amp; b |\n|---|\n| &lt;br&gt; |'), {}, async (page) => {
+    assert.deepEqual(await texts(page, '.md > p, .md h2, .md th, .md td'), ['Fish & chips, <tag>, \u00a9 2026, a\u00a0b, \u20ac5 and &amp;.', 'Q&A', 'a & b', '<br>']);
+  });
+});

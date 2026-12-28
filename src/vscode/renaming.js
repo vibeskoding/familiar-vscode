@@ -14,6 +14,8 @@ const ids = require('../core/ids');
 const model = require('../core/model');
 const text = require('../core/text');
 const { titlesFromChunk } = require('../core/projects');
+const { readJobState } = require('../core/sources');
+const { readLines } = require('../core/util');
 
 const KEY_PREFIX = 'familiar.rename.';
 /** How much of a transcript's end is read for its current title. */
@@ -45,10 +47,10 @@ const idleAlone = (rows) => rows.some(isJob)
 /** What one listed row is known by from one listing to the next. */
 const rowKey = (row) => row.id || `pid:${row.pid}`;
 
-/** Whether a row is listed under a name that is neither the one it had when the rename was asked nor one of Familiar's: someone renamed it since. O(rows + names). */
+/** The rows listed under a name that is neither the one they had when the rename was asked nor one of Familiar's. O(rows + names). */
 function renamedSince(rows, entry) {
   const ours = new Set([entry.name, ...entry.own].map((n) => text.cleanDisplay(n)));
-  return rows.some((r) => {
+  return rows.filter((r) => {
     const was = entry.listed[rowKey(r)];
     const is = r.name && text.cleanDisplay(r.name);
     return Boolean(was && is) && is !== was && !ours.has(is);
@@ -64,6 +66,22 @@ function signatureOf(rows) {
 async function currentTitle(file) {
   const title = titlesFromChunk(await host.readTail(file, TITLE_TAIL_BYTES)).customTitle;
   return title === undefined ? undefined : text.cleanDisplay(title);
+}
+
+/** The last title written from byte `from` on, for one that lies further back than currentTitle reads. O(bytes after `from`). */
+async function titleSince(file, from) {
+  let title;
+  for await (const line of readLines(file, { start: from })) {
+    const found = line.includes('"custom-title"') ? titlesFromChunk(line).customTitle : undefined;
+    if (found !== undefined) title = found;
+  }
+  return title === undefined ? undefined : text.cleanDisplay(title);
+}
+
+/** Whether background job `id` is listed under a name the CLI made up itself: its state file says `nameSource: "auto"`, and `user` after a `/rename`. */
+async function nameIsAuto(configDir, id) {
+  const read = await readJobState(configDir, id);
+  return Boolean(read && read.job) && read.job.nameSource === 'auto';
 }
 
 /**
@@ -95,13 +113,14 @@ class SessionRenames {
    * `locate(sessionId, cwd)` resolves its transcript file or undefined. `send(sessionId, line)` types into its job (InputChannel.send).
    * `wake({ sessionId, cwd, name, rows })` renames a job without a process and resolves false when that cannot be done now. `lock(sessionId)` resolves
    * a release function, or undefined while another window or action holds the session. `ready()` says whether the CLI may be run (a trusted workspace).
-   * `changed()` redraws, `applied(name)` and `failed(error)` tell the user, `tabTitles()` are the titles of this window's chat tabs, `stopped()` says the
-   * window is going away; `sleep` and `now` are test seams.
+   * `changed()` redraws; `applied(name)`, `replaced(name)` (a newer name is kept instead) and `failed(error)` tell the user. `autoNamed(jobId)` resolves
+   * whether the CLI named that job itself, `tabTitles()` are the titles of this window's chat tabs, `stopped()` says the window is going away; `sleep`
+   * and `now` are test seams.
    */
   constructor({ memento, rows, locate, send, wake, lock, ready = () => true, changed = () => {}, applied = () => {}, failed = () => {},
-    tabTitles = () => [], stopped = () => false, sleep, now = Date.now, confirmMs = CONFIRM_MS }) {
+    replaced = () => {}, autoNamed = async () => false, tabTitles = () => [], stopped = () => false, sleep, now = Date.now, confirmMs = CONFIRM_MS }) {
     this.memento = memento;
-    this.deps = { rows, locate, send, wake, lock, ready, changed, applied, failed, tabTitles, stopped, sleep };
+    this.deps = { rows, locate, send, wake, lock, ready, changed, applied, failed, replaced, autoNamed, tabTitles, stopped, sleep };
     this.now = now;
     this.confirmMs = confirmMs;
     this.busy = new Set();
@@ -138,22 +157,23 @@ class SessionRenames {
     if (!next) this.deps.changed();
   }
 
-  /** The user's rename of `session` to the clean one-line `name`. Resolves `done`, `gone` (no such session any more), or how it waits: `hold`, `defer`, `pending` or `busy`. */
+  /** The user's rename of `session` to the clean one-line `name`. Resolves `done`, `replaced` (a newer name is kept), `gone` (no such session any more), or how it waits: `hold`, `defer`, `pending` or `busy`. */
   async request(session, name) {
     const { sessionId, cwd } = session;
     if (!ids.isSessionId(sessionId)) throw new Error('the session has no valid id');
     const rows = await this.deps.rows(sessionId).catch(() => []);
     const file = await this.deps.locate(sessionId, cwd);
     const title = file && await currentTitle(file);
+    const from = file ? (await fs.promises.stat(file)).size : 0;
     const earlier = this.get(sessionId) || { own: [], known: [] };
     const clean = (names) => [...new Set(names.filter(Boolean).map((n) => text.cleanDisplay(n)))];
     this.stamp = Math.max(this.now(), this.stamp + 1);
     await this.memento.update(KEY_PREFIX + sessionId, {
-      name, cwd, at: this.stamp,
+      name, cwd, at: this.stamp, from,
       // The names the session has had: a title that is none of these was set by someone else, later, and theirs wins.
       known: clean([title, session.name, ...rows.map((r) => r.name), earlier.name, ...earlier.known]),
-      // The names Familiar itself may still be applying, and each row's listed name now: any other listed name later is someone's rename.
-      own: clean([earlier.name, ...earlier.own]),
+      // The names a row may still move to by itself (the title, and what Familiar is applying), and each row's listed name now: any other listed name later is someone's rename.
+      own: clean([title, earlier.name, ...earlier.own]),
       listed: Object.fromEntries(rows.filter((r) => r.name).map((r) => [rowKey(r), text.cleanDisplay(r.name)])),
     });
     this.tried.delete(sessionId);
@@ -171,10 +191,11 @@ class SessionRenames {
       const { name } = this.get(id);
       const outcome = await this.apply(id).catch((e) => this.deps.failed(e));
       if (outcome === 'done') this.deps.applied(name);
+      else if (outcome === 'replaced') this.deps.replaced(name);
     }
   }
 
-  /** One try at a time per session, in one window at a time; a newer name that arrived meanwhile is tried right after. */
+  /** One try at a time per session, in one window at a time; a newer name that arrived meanwhile is tried right after, and this one is `replaced`. */
   async apply(sessionId) {
     if (this.busy.has(sessionId)) return 'busy';
     this.busy.add(sessionId);
@@ -193,14 +214,17 @@ class SessionRenames {
       this.busy.delete(sessionId);
     }
     const now = this.get(sessionId);
-    return now && started && now.at !== started.at ? this.apply(sessionId) : outcome;
+    if (!now || !started || now.at === started.at) return outcome;
+    await this.apply(sessionId);
+    return 'replaced';
   }
 
   /** What the CLI shows now: the listing's rows, the transcript's title, and whether they show the pending name. */
   async look(sessionId, entry) {
     const rows = await this.deps.rows(sessionId).catch(() => undefined);
     const file = await this.deps.locate(sessionId, entry.cwd);
-    const title = file ? await currentTitle(file).catch(() => undefined) : undefined;
+    let title = file ? await currentTitle(file).catch(() => undefined) : undefined;
+    if (file && title === undefined) title = await titleSince(file, entry.from).catch(() => undefined);
     const name = text.cleanDisplay(entry.name);
     const listed = rows || [];
     const shown = listed.some((r) => isJob(r) && r.name === name)
@@ -208,8 +232,14 @@ class SessionRenames {
       // The CLI's own record of `/rename`, unless Familiar wrote it.
       || (listed.some(isJob) && !entry.written && title === name);
     // A title nobody had yet, or a listed name that changed: a later rename, also back to an earlier name or further back than the title is read.
-    const replaced = (title !== undefined && title !== name && !entry.known.includes(title)) || renamedSince(listed, entry);
+    const replaced = (title !== undefined && title !== name && !entry.known.includes(title)) || await this.renamedBySomeone(renamedSince(listed, entry));
     return { rows, file, title, name, shown, replaced };
+  }
+
+  /** Whether one of the renamed `rows` was renamed by someone: a name the CLI gave a job itself is nobody's rename. O(rows). */
+  async renamedBySomeone(rows) {
+    for (const r of rows) if (!isJob(r) || !await this.deps.autoNamed(r.id)) return true;
+    return false;
   }
 
   async step(sessionId) {
@@ -219,7 +249,8 @@ class SessionRenames {
     const gone = Boolean(seen.rows) && !seen.rows.length && !seen.file;
     if (seen.shown || seen.replaced || gone) {
       await this.settle(sessionId, entry);
-      return gone ? 'gone' : 'done';
+      if (gone) return 'gone';
+      return seen.shown ? 'done' : 'replaced';
     }
     // With no listing nothing is known about the processes: only the append is safe then.
     const route = seen.rows ? routeOf(seen.rows) : 'hold';
@@ -275,4 +306,4 @@ class SessionRenames {
   }
 }
 
-module.exports = { SessionRenames, routeOf, writeTitle, currentTitle, KEY_PREFIX };
+module.exports = { SessionRenames, routeOf, writeTitle, currentTitle, nameIsAuto, KEY_PREFIX };

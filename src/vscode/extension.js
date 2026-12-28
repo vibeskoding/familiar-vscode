@@ -44,7 +44,7 @@ const watchAllSessions = require('./watch-all');
 const { PanelInput } = require('./input');
 const panelNewchat = require('../core/panel-newchat');
 const { contextText } = require('../core/link-copy');
-const { SessionRenames } = require('./renaming');
+const { SessionRenames, nameIsAuto } = require('./renaming');
 const { locateTranscript } = require('../core/panel-follow');
 const { handleRequest } = require('./requests');
 const { NeedsNotice } = require('./needs-notice');
@@ -160,6 +160,7 @@ function activate(context) {
   let first = true;
   let heartbeatReady = false;
 
+  const renameReplaced = (name) => status(`"${name}" was not applied: the session has a newer name, which is kept`);
   // Renames the CLI does not show yet (renaming.js): kept in global state, tried again when their session changes.
   const renames = new SessionRenames({
     memento: context.globalState,
@@ -174,6 +175,8 @@ function activate(context) {
     applied: (name) => status(`renamed to "${name}"`),
     failed: (e) => notify.error(`Rename failed: ${cliMessage(e)}`),
     tabTitles: () => chatTabs().map((t) => t.label),
+    replaced: renameReplaced,
+    autoNamed: (id) => nameIsAuto(host.configDir(), id),
     sleep: (ms) => life.sleep(ms),
     stopped: () => life.disposed,
   });
@@ -862,6 +865,7 @@ function activate(context) {
       const outcome = await renames.request(s, name);
       if (outcome === 'gone') notify.error('Rename failed: the conversation is no longer there');
       else if (outcome === 'done') status(`renamed to "${name}"`);
+      else if (outcome === 'replaced') renameReplaced(name);
       else if (outcome === 'hold') status(`renamed to "${name}"; the program that has the session open shows it after it opens the session again`);
       else status(`renamed to "${name}"; it is applied to the session as soon as it can take it`);
     } catch (e) {

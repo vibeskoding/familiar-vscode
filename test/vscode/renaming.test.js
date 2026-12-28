@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { SessionRenames, routeOf, writeTitle, currentTitle } = require('../../src/vscode/renaming');
+const { SessionRenames, routeOf, writeTitle, currentTitle, nameIsAuto } = require('../../src/vscode/renaming');
 
 const SID = '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e01';
 const job = (over = {}) => ({ kind: 'background', id: 'ab12cd01', sessionId: SID, name: 'Old', state: 'done', status: 'idle', pid: 4242, ...over });
@@ -50,10 +50,10 @@ const titleRecords = (file) => lines(file).filter((r) => r.type === 'custom-titl
  * A SessionRenames over a fake CLI: `rows` (mutable) is the listing, `typed` what was typed, `woken` the wakes. By default a typed or woken name shows at
  * once on the job and in the transcript, as the CLI does; `cli.send` and `cli.wake` replace that. A new object over the same `store` is a reload.
  */
-function harness({ rows = [], store = new Map(), dir = scratch(), title = 'Old', ready = true, tabs = [] } = {}) {
+function harness({ rows = [], store = new Map(), dir = scratch(), title = 'Old', ready = true, tabs = [], auto = new Set() } = {}) {
   const file = path.join(dir, `${SID}.jsonl`);
   if (title !== null && !fs.existsSync(file)) fs.writeFileSync(file, `${JSON.stringify({ type: 'custom-title', customTitle: title, sessionId: SID })}\n`);
-  const seen = { typed: [], woken: [], applied: [], failed: [] };
+  const seen = { typed: [], woken: [], applied: [], replaced: [], failed: [] };
   const rename = (name) => {
     for (const r of rows) if (r.kind === 'background') r.name = name;
     fs.appendFileSync(file, `${JSON.stringify({ type: 'custom-title', customTitle: name, sessionId: SID })}\n`);
@@ -69,6 +69,8 @@ function harness({ rows = [], store = new Map(), dir = scratch(), title = 'Old',
     lock: async () => (cli.held ? undefined : () => undefined),
     ready: () => ready,
     tabTitles: () => tabs,
+    replaced: (name) => seen.replaced.push(name),
+    autoNamed: async (id) => auto.has(id),
     applied: (name) => seen.applied.push(name),
     failed: (e) => seen.failed.push(e.message),
     sleep: async (ms) => { time += ms; },
@@ -204,6 +206,7 @@ test('a later rename made elsewhere wins: the pending name is dropped and never 
     await t.poll();
     assert.deepEqual(t.seen.typed, []);
     assert.deepEqual(t.renames.pending(), []);
+    assert.deepEqual([t.seen.applied, t.seen.replaced], [[], ['New name']], 'it is not said to be renamed');
   } finally {
     t.cleanup();
   }
@@ -317,7 +320,7 @@ test('a second rename saved while the first one is checked or written is neither
           rows[0].name = line.slice('/rename '.length);
           return { status: 'sent' };
         };
-        await t.renames.request(session, 'First');
+        assert.equal(await t.renames.request(session, 'First'), 'replaced', 'the first one is not said to be renamed');
         assert.deepEqual(t.seen.typed, ['/rename First', '/rename Second'], name);
       } else {
         const write = t.renames.write.bind(t.renames);
@@ -399,6 +402,71 @@ test('a name that cannot be written is reported and no longer shown', { skip: pr
       fs.chmodSync(t.file, 0o644);
       t.cleanup();
     }
+  }
+});
+
+test('a second rename asked while the listing still lags behind the applied first one is not dropped when the listing catches up', async () => {
+  const rows = [job()];
+  const t = harness({ rows });
+  try {
+    t.cli.send = async () => ({ status: 'sent' });
+    fs.appendFileSync(t.file, `${JSON.stringify({ type: 'custom-title', customTitle: 'First', sessionId: SID })}\n`);
+    Object.assign(rows[0], card);
+    assert.equal(await t.renames.request({ ...session, name: 'Old' }, 'Second'), 'defer');
+    rows[0].name = 'First';
+    await t.poll();
+    assert.deepEqual(t.renames.pending(), [SID]);
+    assert.deepEqual(t.seen.replaced, []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a rename made in a terminal that ended unseen, too far back for the end of the file, is not overwritten', async () => {
+  const rows = [terminal()];
+  const t = harness({ rows });
+  try {
+    await t.renames.request(session, 'New name');
+    const bulk = JSON.stringify({ type: 'user', text: 'x'.repeat(300000) });
+    fs.appendFileSync(t.file, `${JSON.stringify({ type: 'custom-title', customTitle: 'Theirs', sessionId: SID })}\n${bulk}\n`);
+    rows.length = 0;
+    const before = fs.statSync(t.file).size;
+    await t.poll();
+    assert.equal(fs.statSync(t.file).size, before);
+    assert.deepEqual([t.renames.pending(), t.seen.replaced], [[], ['New name']]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a name the CLI gives a new job itself does not cancel the pending rename', async () => {
+  const rows = [job({ ...card, name: 'paint the kitchen wall' })];
+  const t = harness({ rows, title: null, auto: new Set(['ab12cd01']) });
+  try {
+    fs.writeFileSync(t.file, '');
+    assert.equal(await t.renames.request({ ...session, name: 'paint the kitchen wall' }, 'New name'), 'defer');
+    rows[0].name = 'Kitchen wall colour';
+    await t.poll();
+    assert.deepEqual(t.renames.pending(), [SID]);
+    Object.assign(rows[0], { status: 'idle', waitingFor: undefined });
+    await t.poll();
+    assert.deepEqual(t.seen.typed, ['/rename New name']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('nameIsAuto reads the job state file: only the CLI\'s own naming counts', async () => {
+  const dir = scratch();
+  try {
+    for (const [id, state, auto] of [['ab12cd01', { nameSource: 'auto' }, true], ['ab12cd02', { nameSource: 'user' }, false], ['ab12cd03', {}, false]]) {
+      fs.mkdirSync(path.join(dir, 'jobs', id), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'jobs', id, 'state.json'), JSON.stringify(state));
+      assert.equal(await nameIsAuto(dir, id), auto, id);
+    }
+    assert.equal(await nameIsAuto(dir, 'ffffffff'), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

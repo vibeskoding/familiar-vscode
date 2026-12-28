@@ -82,7 +82,16 @@ class ActiveSession {
     if (!tab) return undefined;
     // A Claude Code tab is known by its title only: two chats of one title name none.
     if (isChatTab(tab)) return onlySession(this.data.sessions.filter((s) => s.inPanel && s.name === tab.label));
-    return tab.input instanceof vscode.TabInputTerminal ? this.inTerminal(vscode.window.activeTerminal) : undefined;
+    return tab.input instanceof vscode.TabInputTerminal ? this.inTerminal(this.terminalOf(tab)) : undefined;
+  }
+
+  /**
+   * The terminal in editor tab `tab`. The API does not link the two, and the active terminal can be one of the panel area, so it is known by
+   * its title, which both show; two terminals of one title name none. O(open terminals).
+   */
+  terminalOf(tab) {
+    const named = vscode.window.terminals.filter((t) => t.name === tab.label);
+    return named.length === 1 ? named[0] : undefined;
   }
 
   /** The session that runs in `terminal`: by the process the listing names (it follows a `/clear`), else by what Familiar started there. O(sessions). */

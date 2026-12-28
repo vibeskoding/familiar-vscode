@@ -93,6 +93,17 @@ describe('The active session is highlighted on all its rows', needs('e2', 'e8'),
     await marked([`Background: ${NOTES.name}`]);
   });
 
+  it('follows a terminal tab, and a terminal of the panel area that takes the focus leaves the mark where it is', async () => {
+    await vscode.commands.executeCommand('familiar.attach', sessionArg(LOGIN));
+    await marked(everywhere(LOGIN));
+    const other = vscode.window.createTerminal({ name: 'other', location: vscode.TerminalLocation.Panel });
+    other.show();
+    await waitFor('the other terminal to be the active one', () => vscode.window.activeTerminal === other);
+    await session.settle();
+    await marked(everywhere(LOGIN));
+    await vscode.commands.executeCommand('workbench.action.closePanel');
+  });
+
   it('a row dropped on the editor area does nothing, as before; dropped on the one of another window it opens its session there: never an error tab', async () => {
     const cdp = session.cdp();
     const from = await rowPoint(cdp, 'Projects', LOGIN.name);

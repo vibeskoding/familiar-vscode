@@ -25,7 +25,7 @@ The official Claude Code VS Code extension is optional. Familiar opens sessions 
 
 A session with a tab in the Familiar panel keeps its state colour; its tooltip says `Familiar panel: open in this window` and a screen reader hears "open in Familiar panel". The tab of a session whose folder is not inside a folder open here ends in that folder's name.
 
-The session you are in is highlighted on every row it has, in every section at once: its text takes your theme's list highlight colour (`list.highlightForeground`) and a small arrow (◂) stands at the end of the row. "In" means the active editor tab: a Familiar chat, a Claude Code chat whose title only one session has, or a terminal in the editor area that runs a session. Another kind of editor (a file, a diff) clears it; a click in the sidebar does not. Familiar does not scroll to the row or open its folder. With `explorer.decorations.colors` off only the arrow shows, with `explorer.decorations.badges` off only the colour.
+The session you are in is highlighted on every row it has, in every section at once: its text takes your theme's list highlight colour (`list.highlightForeground`) and a small arrow (◂) stands at the end of the row. "In" means the active editor tab: a Familiar chat, a Claude Code chat whose title only one session has, or a terminal in the editor area that runs a session and whose title no other open terminal has. Another kind of editor (a file, a diff) clears it; a click in the sidebar does not. Familiar does not scroll to the row or open its folder. With `explorer.decorations.colors` off only the arrow shows, with `explorer.decorations.badges` off only the colour.
 
 ## Feature tour
 

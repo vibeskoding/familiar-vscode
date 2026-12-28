@@ -1185,7 +1185,7 @@ function activate(context) {
   context.subscriptions.push(
     ...panels.register(),
     ...activeSession.register(),
-    new SessionEditor({ data, open: (session) => vscode.commands.executeCommand('familiar.open', { session }) }).register(),
+    new SessionEditor({ data, saved: () => panels.sessions.historyList(), open: (session) => vscode.commands.executeCommand('familiar.open', { session }) }).register(),
     ...Object.values(views),
     ...Object.values(views).map((v) => v.onDidChangeVisibility(onVisibility)),
     vscode.window.onDidCloseTerminal((t) => terminals.closed(t)),

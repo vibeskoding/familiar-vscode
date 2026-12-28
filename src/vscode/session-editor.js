@@ -4,14 +4,21 @@
 // read it. This read-only custom editor is what it finds instead: it opens the session as a click on the row does, and its own tab goes.
 const vscode = require('vscode');
 const { sessionIdOf } = require('./active-session');
+const notify = require('./notify');
 
 /** The editor's id; package.json (`customEditors`) names it for the URIs of session rows. */
 const VIEW_TYPE = 'familiar.sessionRow';
 
+const NOT_FOUND = 'This session is not on the machine this window works on, so Familiar cannot open it here.';
+
 class SessionEditor {
-  /** `data` (the views' data: the rows a drag can start from) and `open(session)` (what a click on the row runs). */
-  constructor({ data, open }) {
+  /**
+   * `data` (the views' data: the rows this window lists), `saved()` (the saved conversations of every folder, `{ sessionId, label, cwd }`) and
+   * `open(session)` (what a click on the row runs).
+   */
+  constructor({ data, saved, open }) {
     this.data = data;
+    this.saved = saved;
     this.open = open;
   }
 
@@ -23,12 +30,20 @@ class SessionEditor {
     return { uri, dispose() {} };
   }
 
-  /** The session opens first, so that it takes the place of this tab, also in a group the drop made. O(rows). */
+  /** The session `id`: a row of this window, else a saved conversation of another folder or one this window has not listed yet. O(sessions). */
+  async find(id) {
+    const listed = [...this.data.visible(), ...this.data.projects].find((s) => s.sessionId === id);
+    if (listed) return listed;
+    const entry = (await this.saved()).find((e) => e.sessionId === id);
+    return entry && { sessionId: id, name: entry.label, cwd: entry.cwd };
+  }
+
+  /** The session opens first, so that it takes the place of this tab, also in a group the drop made; one that is nowhere is said, not dropped in silence. */
   async resolveCustomEditor(document, panel) {
-    const id = sessionIdOf(document.uri);
-    const session = id && [...this.data.visible(), ...this.data.projects].find((s) => s.sessionId === id);
     try {
+      const session = await this.find(sessionIdOf(document.uri));
       if (session) await this.open(session);
+      else notify.info(NOT_FOUND);
     } finally {
       panel.dispose();
     }

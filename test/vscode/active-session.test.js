@@ -10,7 +10,7 @@ const CHAT_TAB = 'mainThreadWebview-claudeVSCodePanel';
 const [A, B] = [sid(1), sid(2)];
 const TEXT = { label: 'notes.md', input: {} };
 const chat = (label) => ({ label, input: new FakeTabInputWebview(CHAT_TAB) });
-const TERMINAL = { label: 'zsh', input: new FakeTabInputTerminal() };
+const terminalTab = (label) => ({ label, input: new FakeTabInputTerminal() });
 
 /** An ActiveSession over a fake editor whose active tab, terminal and Familiar tab the test sets; `redrawn` holds the session ids of each fire. */
 function setup({ sessions = [] } = {}) {
@@ -127,21 +127,45 @@ test('an editor that is no session clears the mark, also when only the focused g
 test('a terminal tab marks the session Familiar opened there: an attach by its job, a resumed conversation by its id', async () => {
   const t = setup({ sessions: [{ kind: 'background', id: 'ab12cd01', sessionId: A }] });
   try {
-    const attach = await t.terminals.open('attach:ab12cd01', 'x', []);
-    const resume = await t.terminals.open(`resume:${B}`, 'x', []);
-    const plain = await t.terminals.open('new:1', 'x', []);
-    t.group(TERMINAL);
-    t.terminal(attach);
-    assert.equal(t.mark.current, A);
-    t.terminal(resume);
-    assert.equal(t.mark.current, B);
-    t.terminal(plain);
-    assert.equal(t.mark.current, undefined);
-    t.terminal(attach);
+    await t.terminals.open('attach:ab12cd01', 'one', []);
+    await t.terminals.open(`resume:${B}`, 'two', []);
+    await t.terminals.open('new:1', 'three', []);
+    for (const [label, expected] of [['one', A], ['two', B], ['three', undefined], ['one', A], ['closed', undefined]]) {
+      t.tab(terminalTab(label));
+      assert.equal(t.mark.current, expected, label);
+    }
+  } finally {
+    t.done();
+  }
+});
+
+test('a click on a terminal of the panel area keeps the session of the terminal tab, whether that one runs a session or none', async () => {
+  const t = setup({ sessions: [{ kind: 'background', id: 'ab12cd01', sessionId: A }] });
+  try {
+    const inTab = await t.terminals.open('attach:ab12cd01', 'one', []);
+    const other = await t.terminals.open(`resume:${B}`, 'two', [], undefined, { panel: true });
+    const plain = await t.terminals.open('new:1', 'three', [], undefined, { panel: true });
+    t.tab(terminalTab('one'));
+    for (const terminal of [inTab, other, plain, undefined]) {
+      t.terminal(terminal);
+      assert.equal(t.mark.current, A);
+    }
     t.group(TEXT);
-    assert.equal(t.mark.current, undefined, 'the terminal is still the last active one, but a file is in front');
+    t.terminal(inTab);
+    assert.equal(t.mark.current, undefined, 'a file is in front, whatever the panel area shows');
+  } finally {
+    t.done();
+  }
+});
+
+test('two terminals of one title name no session: the tab could be either', async () => {
+  const t = setup();
+  try {
+    await t.terminals.open(`resume:${B}`, 'same', []);
+    t.tab(terminalTab('same'));
+    assert.equal(t.mark.current, B);
+    await t.terminals.open('new:1', 'same', [], undefined, { panel: true });
     t.terminal(undefined);
-    t.group(TERMINAL);
     assert.equal(t.mark.current, undefined);
   } finally {
     t.done();
@@ -151,10 +175,10 @@ test('a terminal tab marks the session Familiar opened there: an attach by its j
 test('a terminal where the user started the session is known by its process: the shell is its parent, or the terminal is the session', async () => {
   const t = setup({ sessions: [{ sessionId: A, pid: 900, ppid: 800 }, { sessionId: B, pid: 901, ppid: 1 }] });
   try {
-    t.group(TERMINAL);
     const cases = [[async () => 800, A], [async () => 901, B], [async () => 777, undefined], [async () => undefined, undefined], [async () => { throw new Error('gone'); }, undefined]];
-    for (const [processId, expected] of cases) {
-      t.terminal({ processId: processId() });
+    for (const [i, [processId, expected]] of cases.entries()) {
+      t.fake.state.terminals.push({ name: `shell ${i}`, processId: processId() });
+      t.tab(terminalTab(`shell ${i}`));
       await new Promise(setImmediate);
       assert.equal(t.mark.current, expected);
     }
@@ -201,7 +225,7 @@ test('in the extension: every row of the active session in every view is marked,
   }
 });
 
-test('the URI of a session row, opened as an editor (a drop in another window), opens its session and leaves no other tab; one that is gone only closes the tab', async () => {
+test('the URI of a session row, opened as an editor (a drop in another window), opens its session and leaves no other tab, also when this window has not listed it; one that is nowhere is said', async () => {
   const t = window();
   try {
     const { MANIFEST } = require('./fake-vscode');
@@ -220,8 +244,15 @@ test('the URI of a session row, opened as an editor (a drop in another window), 
     };
     assert.equal(await drop(row.resourceUri), true);
     assert.deepEqual(t.run.fake.state.panels.map((p) => p.title), ['Chat 1']);
-    assert.equal(await drop(t.run.fake.vscode.Uri.from({ scheme: SCHEME, path: `/${sid(9)}` })), true);
-    assert.equal(t.run.fake.state.panels.length, 1);
+    const uri = (id) => t.run.fake.vscode.Uri.from({ scheme: SCHEME, path: `/${id}` });
+    t.write(t.dir('other-project'), B);
+    assert.equal(await drop(uri(B)), true);
+    assert.deepEqual([t.run.fake.state.panels.length, t.messages('info')], [2, []], 'a conversation of a folder this window does not list');
+    for (const id of [sid(9), '']) {
+      assert.equal(await drop(uri(id)), true);
+      assert.match(t.messages('info').pop().message, /not on the machine this window works on/);
+    }
+    assert.equal(t.run.fake.state.panels.length, 2);
     assert.deepEqual(t.messages('error'), []);
   } finally {
     t.cleanup();

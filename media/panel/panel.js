@@ -121,39 +121,52 @@
     for (const other of popups) if (other !== popup && other.isOpen()) other.close();
   }
 
+  /** How long after a finger or a pen lifts its click may still come; a press that was no tap sends none. */
+  const TAP_MS = 400;
+
   /**
    * Keeps the open popover `pop` still under the pointer while the host's facts arrive. A redraw between the press and the release takes the pressed row off
    * the page, and the browser then sends no click; rows that come or go put another row under a pointer that is about to press. A redraw the host asks for
-   * goes through `holds(moves)`: true means it waits, and `redraw` runs once the pointer lets go or leaves. `moves()` says whether rows would come, go or
+   * goes through `holds(moves)`: true means it waits, and `redraw` runs once the pointer lets go or leaves, or a key is pressed. `moves()` says whether rows would come, go or
    * change places; other changes wait for a press only. The pointer counts once it moved over the popover, until a key is pressed. O(1) beside `moves`.
    */
   function steady(pop, redraw) {
     let pressed = false;
+    let settling;
     let aiming = false;
     let held = false;
     const flush = () => {
-      if (!held) return;
+      if (!held || pressed) return;
       held = false;
       redraw();
     };
-    // The click follows the release in the same task: what waited is drawn after it.
-    const release = () => {
+    // What waited is drawn after the click: a mouse sends it in the task of the release, a finger or a pen in a later one.
+    const release = (ms) => {
       if (!pressed) return;
-      window.setTimeout(() => {
+      window.clearTimeout(settling);
+      settling = window.setTimeout(() => {
         pressed = false;
         flush();
-      }, 0);
+      }, ms);
     };
-    pop.addEventListener('pointerdown', () => { pressed = true; });
+    pop.addEventListener('pointerdown', () => {
+      window.clearTimeout(settling);
+      pressed = true;
+    });
     pop.addEventListener('pointermove', () => { aiming = true; });
     pop.addEventListener('pointerleave', () => {
       aiming = false;
       flush();
     });
-    document.addEventListener('keydown', () => { aiming = false; }, true);
-    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, release, true);
+    // After the key did its work on the rows it saw: Enter never runs a row that was drawn under it.
+    document.addEventListener('keydown', () => {
+      aiming = false;
+      window.setTimeout(flush, 0);
+    }, true);
+    window.addEventListener('pointerup', (event) => release(event.pointerType === 'mouse' ? 0 : TAP_MS), true);
+    for (const type of ['click', 'pointercancel']) window.addEventListener(type, () => release(0), true);
     // Not captured: only the window's own blur, not that of a control the press took the focus from.
-    window.addEventListener('blur', release);
+    window.addEventListener('blur', () => release(0));
     return Object.freeze({
       holds(moves) {
         held = pressed || (aiming && moves());

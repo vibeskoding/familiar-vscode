@@ -184,6 +184,35 @@ test('a job that ended while its rename waited is not started again: the title i
   }
 });
 
+test('a wake that fails drops the name: one error, the old name back, and nothing is tried again', async () => {
+  const rows = [stopped({ state: 'stopped' })];
+  const t = harness({ rows });
+  try {
+    t.cli.wake = async () => { throw new Error('the folder no longer exists'); };
+    await assert.rejects(t.renames.request(session, 'New name'), /no longer exists/);
+    assert.deepEqual(t.renames.pending(), []);
+    assert.equal(t.renames.overlay(t.listing())[0].name, 'Old');
+    for (const state of ['done', 'stopped']) {
+      rows[0].state = state;
+      await t.poll();
+    }
+    assert.deepEqual([t.seen.woken, t.seen.failed], [['New name'], []]);
+
+    // Woken only at a later try: the error is told once, there.
+    t.cli.wake = async () => false;
+    await t.renames.request(session, 'New name');
+    t.cli.wake = async () => { throw new Error('the folder no longer exists'); };
+    for (const state of ['done', 'stopped', 'done']) {
+      rows[0].state = state;
+      await t.poll();
+    }
+    assert.equal(t.seen.failed.length, 1);
+    assert.deepEqual(t.renames.pending(), []);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('a saved conversation gets both title records appended, with no CLI run; a last line without a newline is closed first', async () => {
   const t = harness();
   try {

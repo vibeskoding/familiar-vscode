@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - A background session whose conversation is kept under another folder than the one it is listed with (its job worked in a worktree) stays in Background and in search, opens, and keeps running when its tab closes. It was taken for an empty chat and offered for removal. Remove on an empty chat no longer removes a job that may have a worktree of its own.
 - Renaming a session that waits for an answer, then stopping it, no longer starts it again to apply the name.
+- Renaming a stopped session that cannot be started (its folder is gone) shows one error and the old name, not the same error again at every change.
 
 ## [2.3.0] - 2026-12-29
 

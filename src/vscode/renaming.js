@@ -274,7 +274,7 @@ class SessionRenames {
       return 'hold';
     }
     if (route === 'defer' || !this.deps.ready()) return 'defer';
-    const wake = (rows) => this.deps.wake({ sessionId, cwd: entry.cwd, name: entry.name, rows });
+    const wake = (rows) => this.orDrop(sessionId, entry, () => this.deps.wake({ sessionId, cwd: entry.cwd, name: entry.name, rows }));
     if (route === 'wake') return await wake(seen.rows) ? this.confirm(sessionId, entry) : 'defer';
     const sent = await this.deps.send(sessionId, `/rename ${entry.name}`);
     if (sent.status === 'sent' || sent.status === 'queued' || sent.wrote) return this.confirm(sessionId, entry);
@@ -283,10 +283,15 @@ class SessionRenames {
     return idleAlone(rows) && await wake(rows) ? this.confirm(sessionId, entry) : 'defer';
   }
 
-  /** writeTitle for the pending `entry`. A name that could not be written is not shown as if it had been: it is dropped and the error goes to the caller. */
-  async write(file, sessionId, entry, options) {
+  /** writeTitle for the pending `entry`. */
+  write(file, sessionId, entry, options) {
+    return this.orDrop(sessionId, entry, () => writeTitle(file, sessionId, entry.name, options));
+  }
+
+  /** `apply()` for the pending `entry`. A name that could not be applied is not shown as if it had been, nor tried again: it is dropped and the error goes to the caller. */
+  async orDrop(sessionId, entry, apply) {
     try {
-      return await writeTitle(file, sessionId, entry.name, options);
+      return await apply();
     } catch (e) {
       await this.settle(sessionId, entry);
       throw e;

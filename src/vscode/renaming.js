@@ -51,6 +51,9 @@ const idleAlone = (rows) => rows.some(isJob)
 /** What one listed row is known by from one listing to the next. */
 const rowKey = (row) => row.id || `pid:${row.pid}`;
 
+/** Whether `row` is listed under the pending name. */
+const showsName = (row, entry) => row.name === text.cleanDisplay(entry.name);
+
 /** The rows listed under a name that is neither the one they had when the rename was asked nor one of Familiar's. O(rows + names). */
 function renamedSince(rows, entry) {
   const ours = new Set([entry.name, ...entry.own].map((n) => text.cleanDisplay(n)));
@@ -193,12 +196,18 @@ class SessionRenames {
     if (!waiting.size) return;
     for (const row of rows) if (waiting.has(row.sessionId)) waiting.get(row.sessionId).push(row);
     for (const [id, mine] of waiting) {
-      if (this.tried.get(id) === signatureOf(mine)) continue;
-      const { name } = this.get(id);
+      const entry = this.get(id);
+      if (this.tried.get(id) === signatureOf(mine) || (this.isGiven(entry) && !mine.some((r) => showsName(r, entry)))) continue;
+      const { name } = entry;
       const outcome = await this.apply(id).catch((e) => this.deps.failed(e));
       if (outcome === 'done') this.deps.applied(name);
       else if (outcome === 'replaced') this.deps.replaced(name);
     }
+  }
+
+  /** Whether the CLI was given the name less than `confirmMs` ago (a clock set back does not make that last longer). */
+  isGiven(entry) {
+    return entry.given !== undefined && Math.abs(this.now() - entry.given) < this.confirmMs;
   }
 
   /** One try at a time per session, in one window at a time; a newer name that arrived meanwhile is tried right after, and this one is `replaced`. */
@@ -212,6 +221,8 @@ class SessionRenames {
       if (release) {
         try {
           outcome = await this.step(sessionId);
+          // Saved before the release: the next holder of the lock, also in another window, waits for the name to show instead of giving it again.
+          if (outcome.confirm) await this.settle(sessionId, outcome.confirm, { ...outcome.confirm, given: this.now() });
         } finally {
           await release();
         }
@@ -261,6 +272,7 @@ class SessionRenames {
       if (gone) return 'gone';
       return seen.shown ? 'done' : 'replaced';
     }
+    if (this.isGiven(entry)) return 'pending';
     // With no listing nothing is known about the processes: only the append is safe then.
     const route = seen.rows ? routeOf(seen.rows) : 'hold';
     if (seen.rows) this.tried.set(sessionId, signatureOf(seen.rows));

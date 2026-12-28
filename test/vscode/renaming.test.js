@@ -235,6 +235,32 @@ test('the session is free again as soon as the CLI has the name, and the wait fo
   }
 });
 
+test('a name the CLI was given is not given again by another window until it had its time to show', async () => {
+  for (const [name, row] of [['typed', job()], ['woken', stopped({ state: 'stopped' })]]) {
+    const first = harness({ rows: [row] });
+    const other = harness({ rows: first.rows, store: first.store, dir: first.dir });
+    try {
+      let meanwhile;
+      first.cli.send = async () => ({ status: 'sent' });
+      first.cli.wake = async () => true;
+      const { sleep } = first.renames.deps;
+      first.renames.deps.sleep = async (ms) => {
+        meanwhile = meanwhile || [await other.renames.apply(SID), await other.poll()];
+        return sleep(ms);
+      };
+      assert.equal(await first.renames.request(session, 'New name'), 'pending', name);
+      assert.equal(meanwhile[0], 'pending', name);
+      assert.deepEqual([other.seen.typed, other.seen.woken], [[], []], name);
+      other.renames.now = () => 20000;
+      await other.poll();
+      assert.equal(other.seen.typed.length + other.seen.woken.length, 1, `${name}: tried once more after its time`);
+      assert.deepEqual(first.renames.pending(), []);
+    } finally {
+      first.cleanup();
+    }
+  }
+});
+
 test('a saved conversation gets both title records appended, with no CLI run; a last line without a newline is closed first', async () => {
   const t = harness();
   try {

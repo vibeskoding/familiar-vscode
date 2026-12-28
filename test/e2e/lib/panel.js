@@ -11,6 +11,8 @@ const session = require('./session');
 
 const VIEW_TYPE = 'familiar.panel';
 const LOAD_MS = 30000;
+/** How long the pointer follows an element that is still moving (a popover that fills) or is covered. */
+const AIM_MS = 10000;
 
 /** The panel tabs of the window (a tab of a session or a new session), `{ label, tab }`. */
 function panelTabs() {
@@ -117,34 +119,40 @@ class PanelPage {
   }
 
   /**
-   * A real pointer on the element: move onto it, then press and release where it is drawn, so whatever covers it takes the click. Resolves
-   * whether the element (or a child) was on top at that point.
+   * A real pointer on the element: move onto it, look again where it is drawn, then press and release there once, so whatever covers it takes the click.
+   * An element that moved before the pointer was on it is followed, as an eye does; nothing is pressed until the pointer is on it. Resolves whether it was
+   * on top there (false, and no click, when it never was).
    */
   async pointer(selector) {
     // Until the boot layer is gone the page takes no pointer (core/panel-boot.js), although its scripts already answer: a person cannot click yet either.
     await this.wait('the page to be revealed', (d) => d.documentElement.hasAttribute('data-ready'));
-    const centre = () => this.inner((d, w, sel) => {
+    const at = await waitFor(`the pointer on ${selector}`, () => this.moveOnto(selector), { timeoutMs: AIM_MS }).catch(() => undefined);
+    if (!at) return false;
+    const click = { ...at, button: 'left', clickCount: 1 };
+    await this.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...click });
+    await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...click });
+    return true;
+  }
+
+  /** Moves the pointer to the middle of the element; resolves the point when the element (or a child) is on top there afterwards, else undefined. */
+  async moveOnto(selector) {
+    const centre = await this.inner((d, w, sel) => {
       const el = d.querySelector(sel);
       if (!el) return null;
       el.scrollIntoView({ block: 'nearest' });
       const r = el.getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     }, selector);
-    const at = await centre();
-    if (!at) return false;
+    if (!centre) return undefined;
     // The panel's document is a frame inside the webview's own page: its offset is added for the input event.
     const offset = await this.cdp.send('Runtime.evaluate', { expression: "(() => { const r = document.getElementById('active-frame').getBoundingClientRect(); return { x: r.left, y: r.top }; })()", returnByValue: true });
-    const x = at.x + offset.result.value.x;
-    const y = at.y + offset.result.value.y;
-    await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    const at = { x: centre.x + offset.result.value.x, y: centre.y + offset.result.value.y };
+    await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
     const top = await this.inner((d, w, sel, px, py) => {
       const hit = d.elementFromPoint(px, py);
       return Boolean(hit) && Boolean(hit.closest(sel));
-    }, selector, at.x, at.y);
-    const click = { x, y, button: 'left', clickCount: 1 };
-    await this.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...click });
-    await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...click });
-    return top;
+    }, selector, centre.x, centre.y);
+    return top ? at : undefined;
   }
 
   /** A `keydown` on the composer's box (`key` as `KeyboardEvent.key`). Resolves whether the page left it alone (not default-prevented). */

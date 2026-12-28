@@ -145,10 +145,20 @@
     bridge.post('history.query', { query: el.search.value, rows: asked });
   }
 
+  /** The host's last answer, and the list that stays still under the pointer: rows added at the end move none, a new message on top moves all. */
+  let answer;
+  const still = bridge.steady(el.pop, () => show(answer));
+  const movesRows = (next) => rows.some((row, k) => !next[k] || next[k].i !== row.i);
+
   /** The host's answer: only the one for what the field holds now counts (an older keystroke's answer arrives late). */
   function show(msg) {
     if (!isOpen || typeof msg.query !== 'string' || msg.query !== el.search.value || !Array.isArray(msg.rows)) return;
     const fresh = msg.query !== shownQuery;
+    answer = msg;
+    if (still.holds(() => !fresh && movesRows(msg.rows.filter(isRow)))) {
+      el.status.textContent = statusOf(msg);
+      return;
+    }
     const keep = !fresh && active >= 0 && rows[active] ? rows[active].i : -1;
     const wasAt = active;
     rows = msg.rows.filter(isRow);
@@ -184,6 +194,7 @@
     if (el.button.closest('[inert]')) return;
     origin = from;
     bridge.opened(popup);
+    still.closed();
     isOpen = true;
     rows = [];
     more = false;

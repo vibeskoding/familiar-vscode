@@ -775,6 +775,7 @@
   let popActions = null;
   let isOpen = false;
   let refilling = false;
+  let still = null;
 
   /** The button says the state in words (name and tooltip) and in the glyph and the dot; the popover, if open, follows. */
   function showApprovals(next) {
@@ -785,7 +786,7 @@
     apprBtn.dataset.watched = String(view.watched);
     apprBtn.setAttribute('aria-label', t(view.name));
     apprBtn.title = t(view.name);
-    if (isOpen) fillPop();
+    if (isOpen && !still.holds(() => false)) fillPop();
   }
 
   /** The popover's paragraphs and its buttons (this session's next step, then "watch all sessions"); text only. */
@@ -831,6 +832,7 @@
       if (!(event.relatedTarget instanceof Node) || (!pop.contains(event.relatedTarget) && event.relatedTarget !== apprBtn)) closePop(false);
     });
     apprHeader.append(pop);
+    still = window.familiarPanel.steady(pop, () => isOpen && fillPop());
     apprBtn.setAttribute('aria-controls', 'approvals-pop');
   }
 

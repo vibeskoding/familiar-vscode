@@ -110,8 +110,10 @@ function load({ stored, transcript = true, recall = false } = {}) {
     getSelection: () => page.selection || { isCollapsed: true, toString: () => '' },
   };
   window.familiarPanel = Object.freeze({
-    // The registry of panel.js (one popover at a time, dismissal) is covered in the browser: test/page/dismiss.test.js.
+    // The registry of panel.js (one popover at a time, dismissal) and what waits for the pointer are covered in the browser: test/page/dismiss.test.js and
+    // test/page/steady-popovers.test.js.
     opened: () => {},
+    steady: () => ({ holds: () => false, drawn: () => undefined, closed: () => undefined }),
     api: { getState: () => (state === undefined ? undefined : JSON.parse(JSON.stringify(state))), setState: () => {} }, protocol: V,
     post: (type, payload) => page.posted.push(JSON.parse(JSON.stringify({ ...payload, type }))), remember,
   });

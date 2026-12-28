@@ -204,9 +204,11 @@ class PanelQueue {
     this.changed(entry);
   }
 
-  /** The tab's job went on under a new session id (`/clear`): what was held goes with the tab, and the copy under the old id goes. */
+  /** The tab's job went on under a new session id (`/clear`): what was held, and what still waits to be seen, goes with the tab, and the copy under the old id goes. */
   moved(entry, from) {
     const held = this.of(entry);
+    const { input } = this.composer;
+    if (from && typeof input.moved === 'function') input.moved(from, entry.state.sessionId).catch(NOOP);
     if (this.memento && from) {
       const before = this.savedOf(from);
       this.recordRemoved(from, [...held.base.keys()]);

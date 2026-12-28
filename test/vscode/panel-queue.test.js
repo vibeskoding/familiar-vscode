@@ -656,3 +656,21 @@ test('a queue that emptied and holds again still ends its poll with the panel', 
     t.cleanup();
   }
 });
+
+test('a message still waiting at /clear goes along with the tab: its delivery reaches the page under the new session', async () => {
+  const input = makeInput();
+  const moves = [];
+  input.moved = async (from, to) => { moves.push([from, to]); };
+  const { t, panel, entry } = await open({ input });
+  try {
+    const { composer } = t.panels;
+    composer.state(entry).pending.set('m1', { text: 'hello', state: 'queued', files: [] });
+    t.panels.sessions.moveTo(entry, { sessionId: sid(9), jobId: 'aa000001' });
+    assert.deepEqual(moves, [[sid(1), sid(9)]]);
+    composer.onDelivery(sid(9), 'm1', 'sent');
+    assert.ok(panel.got('input.delivery').some((m) => m.clientId === 'm1' && m.state === 'sent'));
+    assert.equal(composer.state(entry).pending.size, 0);
+  } finally {
+    t.cleanup();
+  }
+});

@@ -1943,3 +1943,30 @@ test('sending a message again while its first try still hangs types it once', as
   assert.deepEqual(log.deliveries.filter(([id]) => id === 'm1').map(([, state]) => state), ['sending', 'failed', 'sending', 'sent'], 'the late try does not mark the new one');
   channel.dispose();
 });
+
+// ---------- /clear: the job goes on under a new session id ----------
+
+test('messages still waiting when the session id changes go along: what the old transcript shows is Sent, the rest settles under the new id', async () => {
+  const { channel, clock, world, log } = setup();
+  const NEXT = '00000000-0000-4000-8000-000000000002';
+  const reports = [];
+  channel.deps.onDelivery = (sessionId, clientId, state) => reports.push([sessionId === NEXT ? 'new' : 'old', clientId, state]);
+  for (const [id, text] of [['m1', 'in the old one'], ['m2', 'in the new one'], ['m3', 'nowhere']]) channel.track(id, { text, queued: true, sessionId: SID });
+  channel.track('x', { text: 'of another session', queued: true, sessionId: '00000000-0000-4000-8000-000000000003' });
+  reports.length = 0;
+  const records = { [SID]: [{ type: 'user', timestamp: iso(clock.t), message: { content: 'in the old one' } }], [NEXT]: [] };
+  channel.deps.probe = async (sessionId) => records[sessionId] || [];
+  await channel.moved(SID, NEXT);
+  assert.deepEqual(reports, [['new', 'm1', 'sent']]);
+  records[NEXT].push({ type: 'user', timestamp: iso(clock.t), message: { content: 'in the new one' } });
+  await channel.poll();
+  assert.deepEqual(reports.slice(1), [['new', 'm2', 'sent']]);
+  clock.t += 15000;
+  world.row.state = 'done';
+  await channel.poll();
+  assert.ok(reports.some((r) => r.join() === 'new,m3,failed'), 'never seen: the user hears of it');
+  assert.deepEqual(channel.drawn(NEXT, [{ k: 'user', id: 'n0', i: 0, text: 'in the new one', ts: clock.t }]), ['m2'], 'and its bubble goes when it is drawn');
+  assert.deepEqual(channel.drawn(NEXT, [{ k: 'user', id: 'n1', i: 1, text: 'in the old one', ts: clock.t }]), [], 'what was in the old one waits for no item of the new one');
+  assert.deepEqual(log.writes, [], 'nothing is typed again');
+  channel.dispose();
+});

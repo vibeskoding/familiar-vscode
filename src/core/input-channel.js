@@ -706,6 +706,22 @@ class InputChannel {
   }
 
   /**
+   * The job went on under session id `to` (`/clear`): the messages of `from` still waiting are followed there, because one the CLI held behind
+   * the command runs in the new session. One that the old transcript already shows is Sent, and no item of the new one will come for it. O(waiting + records).
+   */
+  async moved(from, to) {
+    const waiting = this.waitingOf(from);
+    for (const { clientId } of waiting) this.delivery.get(clientId).sessionId = to;
+    for (const item of this.undrawn.values()) if (item.sessionId === from) item.sessionId = to;
+    if (!waiting.length) return;
+    const records = await this.records(from);
+    for (const { clientId } of this.claimsOf(this.claimed, from).match(waiting, records.map(fromRecord))) {
+      this.undrawn.delete(clientId);
+      this.delivery.seen(clientId);
+    }
+  }
+
+  /**
    * A Queued message of a session whose turn has ended cannot still be in the CLI's queue (it drains when the turn ends, background agents or not), so
    * once it is older than QUEUE_STALE_MS and its prompt was not matched it is Not sent: never dropped silently (the panel keeps it with its actions).
    * A command left the queue too, and ran: it is Unrecorded, never Not sent, because a Retry would run it a second time. O(queued).

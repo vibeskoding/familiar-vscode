@@ -305,6 +305,11 @@ class PanelInput {
     this.channel.adopt(sessionId, clientId, text, sentAt);
   }
 
+  /** The job's session id changed: the messages still waiting go along (input-channel.js `moved`). */
+  moved(from, to) {
+    return this.channel.moved(from, to);
+  }
+
   /**
    * The ids of `items` (`{ id, text, sentAt }`) whose prompt or command record the whole transcript shows (delivery-match.heldBy): used once,
    * after a reload, when the record may be far above the tail. A stream, O(file) time and one line of memory.

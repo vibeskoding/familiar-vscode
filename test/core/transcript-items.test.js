@@ -6,6 +6,8 @@ const path = require('path');
 const { TranscriptSession, resolveTranscript, estimateHeight, MAX_WINDOW, MAX_PARSED_PROMPT_BYTES } = require('../../src/core/transcript-session');
 const { RENDER_CAP } = require('../../src/core/transcript-index');
 const { MAX_FIELD, failure } = require('../../src/core/transcript-items');
+const { summarize } = require('../../src/core/tool-summary');
+const { copy } = require('../../src/core/panel-copy');
 const { Transcript, SESSION } = require('./transcript-fixture');
 const { tempDir, cleanup } = require('./helpers');
 
@@ -105,6 +107,10 @@ test('failure: a hook refusal is blocked with the hook text and event, a decline
   assert.deepEqual(failure('PreToolUse:Bash hook blocking error from command: "check.sh": No force push'), { state: 'blocked', event: 'PreToolUse:Bash', text: 'No force push' });
   assert.deepEqual(failure('[Request interrupted by user for tool use]'), { state: 'stopped' });
   assert.deepEqual(failure("The user doesn't want to proceed with this tool use."), { state: 'stopped', rejected: true });
+  for (const words of ["The user doesn't want to proceed with this tool use.", "doesn't want to proceed", 'The user rejected the request', 'The change was rejected by the user']) {
+    assert.deepEqual(failure(`Exit code 1\n${words}`), { state: 'failed' }, `a command that ran and printed: ${words}`);
+  }
+  for (const words of ['The user rejected the request', 'The change was rejected by the user']) assert.deepEqual(failure(words), { state: 'failed' }, `not the CLI's sentence: ${words}`);
   assert.deepEqual(failure('command not found'), { state: 'failed' });
   assert.deepEqual(failure(''), { state: 'failed' });
 });
@@ -799,4 +805,16 @@ test('turnState: a turn stays open around a local command, a prompt command and 
   note.text('a');
   note.user('<task-notification><task-id>b1</task-id><status>completed</status></task-notification>');
   assert.equal((await turnOf(note)).open, true);
+});
+
+test('a command that ran and failed counts as failed, whatever it printed about a user who rejected something', async () => {
+  const t = new Transcript();
+  t.user('go');
+  t.result(t.tool('Bash', { command: 'npm test' }).id, 'Exit code 1\nthe request was rejected by the user', { isError: true });
+  const { s } = await sessionOf(t);
+  const [, group] = await all(s);
+  assert.equal(group.rows[0].state, 'failed');
+  assert.equal(group.rows[0].rejected, undefined);
+  const summary = summarize(group.rows, copy);
+  assert.deepEqual([summary.sentence, summary.failed, summary.stopped], ['Ran a command', 1, 0]);
 });

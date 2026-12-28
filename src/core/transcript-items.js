@@ -115,13 +115,14 @@ function readRange(input) {
 }
 
 const HOOK_RE = /^([A-Za-z]+(?::[^\s]+)?) hook[^:\n]*:\s*(?:"[^"\n]*":\s*)?([\s\S]*)$/;
-const REJECTED_RE = /doesn't want to proceed|The user rejected|was rejected by the user/i;
+/** The CLI's own sentence, and only as the start of the result: a command that ran and failed may print the same words (its result starts with its exit code). */
+const REJECTED_RE = /^The user doesn't want to proceed with this tool use\b/;
 const INTERRUPTED_RE = /^\[Request interrupted by user/i;
 
 /**
  * Whether a failed result is a refusal and why. **[UNVERIFIED]** the wording the CLI writes for a hook's refusal is matched from
  * observed transcripts of our own machine, not from a published contract: a result that starts with a hook event name and "hook"
- * is blocked (with the hook's text), one that says the user interrupted is stopped, one that says the user declined is stopped and `rejected` (it
+ * is blocked (with the hook's text), one that says the user interrupted is stopped, one that starts with the CLI's sentence for a call the user declined is stopped and `rejected` (it
  * never ran), any other error is failed.
  */
 function failure(text) {

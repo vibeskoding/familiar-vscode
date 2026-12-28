@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Two messages sent quickly while the session is slow to answer: the second is no longer shown as Not sent while it waits for the first, and a message shown as Not sent is never typed afterwards, so sending it again cannot enter it twice.
 - After Stop before the first word of a reply, the next message goes out alone. The CLI puts the stopped message back into its input box, and only its last line was cleared, or nothing when you typed on within 2 seconds.
 - Compact that could not be sent no longer leaves the chat "compacting" with every new message held.
+- A session that stops or ends while it compacts no longer holds your messages for good: the chat says that the compaction did not finish, and the next message goes out.
 
 ## [2.3.0] - 2026-12-29
 

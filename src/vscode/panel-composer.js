@@ -474,7 +474,7 @@ class PanelComposer {
     const records = await this.input.records(sessionId, { cwd, maxAgeMs: 0 });
     if (composer.hiddenTimer === undefined) return;
     composer.records = records;
-    await this.autoCompactStep(entry, records, { live: Boolean(row) && this.active, working: Boolean(row) && row.state === 'working', waiting: Boolean(row) && isWaiting(row) });
+    await this.autoCompactStep(entry, records, { live: Boolean(row) && this.active, working: Boolean(row) && row.state === 'working', waiting: Boolean(row) && isWaiting(row) }, { gone: !row });
   }
 
   /** The tab became visible or hidden: the clock only runs while it is seen. */
@@ -611,7 +611,7 @@ class PanelComposer {
     payload.draft = this.draft(entry);
     payload.working = payload.working && payload.live;
     composer.records = records;
-    payload.compacting = await this.autoCompactStep(entry, records, payload);
+    payload.compacting = await this.autoCompactStep(entry, records, payload, { gone: listed && !row });
     payload.compactQueued = composer.auto.phase === 'compacting' && Boolean(composer.auto.queued);
     if (this.disposed || entry.disposed || !entry.ready) return;
     this.settleEffort(composer, sessionId, records, payload);
@@ -669,15 +669,17 @@ class PanelComposer {
   /**
    * One step of the auto-compact machine (src/core/auto-compact.js) on the records just read: sends `/compact` once for a "Prompt is too long" error the CLI
    * did not handle itself, queues the failed message again, reports a failed compaction with a Compact now retry, and looks again after a wait. Returns
-   * whether a compaction is in flight (the footer ring and the transcript show it). O(records).
+   * whether a compaction is in flight (the footer ring and the transcript show it). `gone`: the listing was read and has no job for the session. O(records).
    */
-  async autoCompactStep(entry, records, payload) {
+  async autoCompactStep(entry, records, payload, { gone = false } = {}) {
     const composer = this.state(entry);
     const sessionId = entry.state.sessionId;
-    if (!sessionId || !payload.live) return false;
+    // The job ended while it compacted: nothing will write the boundary any more, so the compaction is over now, not after the usual wait.
+    const ended = gone && composer.auto.phase === 'compacting';
+    if (!sessionId || (!payload.live && !ended)) return false;
     // A queued /compact stays queued while the turn waits for an answer.
     const working = payload.working || (composer.auto.queued && payload.waiting === true);
-    const result = autoCompact.step(composer.auto, { records, working, enabled: this.autoCompactOn() !== false, now: this.clock(), delayMs: this.autoCompactDelayMs });
+    const result = autoCompact.step(composer.auto, { records, working, enabled: this.autoCompactOn() !== false, now: this.clock(), delayMs: ended ? 0 : this.autoCompactDelayMs });
     composer.auto = result.state;
     for (const effect of result.effects) {
       if (effect.type === 'wait') {

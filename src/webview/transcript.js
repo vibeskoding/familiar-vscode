@@ -1124,6 +1124,14 @@ const WINDOW_ITEMS = 60;
     list.refresh(index, { kind: 'group', open: ui.openGroups.has(index) });
   }
 
+  /**
+   * The reader opened something in a group: it stays open when its last running call ends, which would fold a group that is open only because it
+   * runs. A group the reader closed keeps its choice.
+   */
+  function holdGroup(index) {
+    if (!ui.closedGroups.has(index)) ui.openGroups.add(index);
+  }
+
   function toggleRow(index, row) {
     const item = list.itemAt(index);
     const found = item && item.rows ? [...ui.groupRows(item).drawable].find((r) => (r.ri !== undefined ? r.ri : -1) === row) : undefined;
@@ -1131,6 +1139,7 @@ const WINDOW_ITEMS = 60;
     const key = `${index}:${row}`;
     const open = ui.openRows.has(key) ? ui.openRows.get(key) : found.open === true && !ui.focus;
     ui.openRows.set(key, !open);
+    if (!open) holdGroup(index);
     list.refresh(index, { kind: 'row', row, open: !open });
   }
 
@@ -1168,7 +1177,10 @@ const WINDOW_ITEMS = 60;
     sysnote: (target) => {
       const { key } = target.closest('[data-key]').dataset;
       if (ui.openGroups.has(key)) ui.openGroups.delete(key);
-      else ui.openGroups.add(key);
+      else {
+        ui.openGroups.add(key);
+        holdGroup(itemOf(target));
+      }
       list.refresh(itemOf(target));
     },
     'quote-more': (target) => {
@@ -1208,7 +1220,10 @@ const WINDOW_ITEMS = 60;
       post('transcript.bookmark', { epoch, id: target.dataset.id });
     },
     file: (target) => post('transcript.file', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
-    full: (target) => post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) }),
+    full: (target) => {
+      if (target.closest('.group-rows')) holdGroup(itemOf(target));
+      post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) });
+    },
     plan: (target) => post('transcript.plan', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
     'view-image': (target) => post('transcript.view', { epoch, item: itemOf(target), n: Number(target.dataset.n) }),
     'more-rows': (target) => {
@@ -1235,6 +1250,7 @@ const WINDOW_ITEMS = 60;
     'more-out': (target) => {
       list.holdAt(itemOf(target));
       ui.unfolded.add(target.dataset.fold);
+      if (target.closest('.group-rows')) holdGroup(itemOf(target));
       target.previousElementSibling.classList.remove('clipped');
       target.remove();
       list.schedule();

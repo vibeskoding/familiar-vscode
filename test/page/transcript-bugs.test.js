@@ -132,3 +132,24 @@ test('links are text: no gap after a footnote number, and a long address wraps w
     assert.ok(m.column >= -0.5, 'inside the column');
   });
 });
+
+test('an output opened by hand stays when the last running call ends; a group nobody touched folds, and so does one the reader closed', { skip }, async () => {
+  for (const [name, act, stays] of [['opened', '.row-line > .ui-hit[data-act=row]', true], ['untouched', undefined, false], ['closed', '.group-head', false]]) {
+    const t = new Transcript({ start: Date.now() - 60000 });
+    t.user('go');
+    t.result(t.tool('Bash', { command: 'ls', description: 'List files' }).id, 'a\nb');
+    const slow = t.tool('Bash', { command: 'sleep 9', description: 'Wait' });
+    await on(t, { working: { since: Date.now() - 5000, phase: 'run' } }, async (page, { stand, grow }) => {
+      const state = () => page.evaluate("[document.querySelector('.group-head').getAttribute('aria-expanded'), document.querySelectorAll('.block.cmd .out').length]");
+      assert.deepEqual(await state(), ['true', 0], 'a running group is open by itself');
+      if (act) await press(page, act);
+      await page.frames();
+      t.result(slow.id, 'done');
+      t.text('Finished.');
+      stand.working = null;
+      await grow();
+      await page.waitFor("document.querySelector('.tx-item.reply')", { what: 'the reply' });
+      assert.deepEqual(await state(), stays ? ['true', 1] : ['false', 0], name);
+    });
+  }
+});

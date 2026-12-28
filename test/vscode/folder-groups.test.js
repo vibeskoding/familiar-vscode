@@ -412,6 +412,21 @@ test('New Group… in folder mode switches to custom groups first and says so', 
   }
 });
 
+test('New Group… with a name that is taken says so and adds nothing; a new or empty name says nothing', async () => {
+  const t = setup();
+  try {
+    for (const [input, notes, groups] of [['billing', 0, ['billing']], [' billing ', 1, ['billing']], ['Billing', 1, ['billing', 'Billing']], ['', 1, ['billing', 'Billing']]]) {
+      t.run.fake.state.input = input;
+      await t.command('familiar.newGroup');
+      const said = t.run.fake.state.messages.map((m) => m.message);
+      assert.deepEqual(said, Array(notes).fill('There is already a group named "billing".'), `"${input}"`);
+      assert.deepEqual(t.run.context.globalState.get('familiar.groups'), groups);
+    }
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('someone who made custom groups before keeps them: the first start sets custom once, unless a grouping was chosen', async () => {
   const kept = [
     [{ 'familiar.groups': ['billing'] }, undefined, 'custom', 'a stored group'],

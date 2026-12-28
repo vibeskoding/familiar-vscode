@@ -977,7 +977,12 @@ function activate(context) {
         status('Background now uses custom groups.');
       }
       const name = model.cleanName(await vscode.window.showInputBox({ title: 'New group', placeHolder: 'e.g. backend' }));
-      if (name) await store.update((st) => { if (!st.groups.includes(name)) st.groups.push(name); }).then(redraw);
+      if (!name) return;
+      if (store.get().groups.includes(name)) {
+        notify.info(`There is already a group named "${name}".`);
+        return;
+      }
+      await store.update((st) => { if (!st.groups.includes(name)) st.groups.push(name); }).then(redraw);
     },
     'familiar.renameGroup': async (arg) => {
       const old = arg && arg.label;

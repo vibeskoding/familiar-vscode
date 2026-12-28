@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - A side question or command that finished is no longer reported as timed out when a server it started keeps its output open.
 - Search Sessions says when no session matches; the sidebar was left empty.
 - The sidebar shows a session active less than a minute ago as "now", as the session picker does, and the search count reads "1 session" instead of "1 session(s)".
+- New Group says when a group of that name already exists.
 
 ## [2.3.0] - 2026-12-29
 

@@ -26,7 +26,7 @@ const STATES = {
   rewound: { label: 'Rewound or forked' },
 };
 // The bullet (owner's sheet, 2026-12-22): colour = status, shape = where the session's folder lies and whether it was forked.
-// Running is one spinning arc for every shape. The colours and the drawings are in tools/status-icons/generate.js.
+// Running is one orange ring for every shape. The colours and the drawings are in tools/status-icons/generate.js.
 const STATUSES = {
   idle: { label: 'Idle' },
   running: { label: 'Running' },

@@ -53,7 +53,7 @@ Much less battery and CPU use, the session you are in marked with the list's own
 - The diff of an edit opens for a session whose conversation is kept under another folder.
 - Questions and notices say "1 session" or "2 files" instead of "session(s)" and "file(s)".
 - A file that a `workbench.editorAssociations` entry sends to Familiar's editor for session rows opens as text. Its tab closed before, or a listed session opened instead.
-- Battery: a working session no longer redraws the window all the time. The dots and rings of the chat panel take one step a second instead of moving at the display's rate, and stand still while the window is in the background; the sidebar's orange arc stands still.
+- Battery: a working session no longer redraws the window all the time. The dots and rings of the chat panel take one step a second instead of moving at the display's rate, and stand still while the window is in the background; the sidebar's running mark is a whole orange ring that stands still, where it was a turning arc.
 - Battery: while a session works, the chat panel no longer reads the whole transcript again every two seconds, looks through a long turn again with every call, or runs `claude agents` more than about once in two seconds.
 - Battery: while no session works, Familiar runs `claude agents` once a minute instead of every five seconds, and otherwise only when a file of Claude Code changes or you act. A session that starts, ends or needs input shows within two seconds.
 - Chat panel: the model picker, the command menu and the other popovers over the message box shrink and scroll in a short panel; their first rows ran off its top.

@@ -160,29 +160,19 @@ test('every glyph leaves 3 px to the tree guide on the box\'s first pixel, with 
   }
 });
 
-test('the running mark is the outline circle: a faint track and an arc of the same centre, radius and stroke', () => {
-  const [x, y] = [9.5, 8];
+test('the running mark is the whole ring in the running orange: no fill, no arc, no motion', () => {
   const made = images();
   for (const theme of ['light', 'dark']) {
-    const text = made[`running-${theme}.svg`];
-    const [, radius, width] = /<circle cx="9\.5" cy="8" r="([\d.]+)" fill="none" stroke="#\w{6}" stroke-width="([\d.]+)" opacity="0\.3"/.exec(text);
-    assert.ok(made[`outside-idle-${theme}.svg`].includes(`r="${radius}" fill="none"`) && made[`outside-idle-${theme}.svg`].includes(`stroke-width="${width}"`), 'the outline glyph\'s circle');
-    const arc = /<path d="M([\d.]+) ([\d.]+)A([\d.]+) \3 0 1 1 ([\d.]+) ([\d.]+)" fill="none" stroke="#\w{6}" stroke-width="([\d.]+)"/.exec(text).slice(1).map(Number);
-    assert.deepEqual([arc[2], arc[5]], [Number(radius), Number(width)]);
-    for (const [px, py] of [[arc[0], arc[1]], [arc[3], arc[4]]]) assert.ok(Math.abs(Math.hypot(px - x, py - y) - radius) < 0.01, `${px},${py} on the circle`);
-    // 75:25 (owner, 2026-12-24): the clockwise sweep from the start to the end of the large arc is three quarters of the circle.
-    const angle = (px, py) => (Math.atan2(px - x, y - py) * 180) / Math.PI;
-    const sweep = (((angle(arc[3], arc[4]) - angle(arc[0], arc[1])) % 360) + 360) % 360;
-    assert.ok(Math.abs(sweep - 270) < 0.5, `the bright arc is ${sweep} of 360 degrees`);
+    const outline = made[`outside-idle-${theme}.svg`].replace(PALETTE[theme].idle, PALETTE[theme].running);
+    assert.equal(made[`running-${theme}.svg`], outline, 'the hollow ring, recoloured');
+    assert.doesNotMatch(made[`running-${theme}.svg`], /<path|<animate|opacity=/);
   }
 });
 
-test('the composer\'s busy ring is the running mark: the same share of bright arc and the same dim track', () => {
+test('the composer\'s busy ring: three quarters of bright arc over a dim track, in the running orange', () => {
   const logic = require('../../src/core/composer-logic');
-  const { ARC_SHARE, TRACK_OPACITY } = require('../../tools/status-icons/generate');
-  assert.equal(ARC_SHARE, 0.75);
-  assert.equal(logic.BUSY_ARC_PERCENT, ARC_SHARE * 100);
-  assert.equal(logic.BUSY_TRACK_OPACITY, TRACK_OPACITY);
+  assert.equal(logic.BUSY_ARC_PERCENT, 75);
+  assert.equal(logic.BUSY_TRACK_OPACITY, 0.3);
   const css = fs.readFileSync(path.join(ROOT, 'media', 'panel', 'composer.css'), 'utf8');
   assert.match(css, /\.cmp-ring\[data-compacting="true"\] \.cmp-ring-track \{\s*stroke: var\(--familiar-cmp-busy\);\s*stroke-opacity: 0\.3;/);
   assert.match(css, /\.cmp-busy-track \{\s*stroke-opacity: 0\.3;/);

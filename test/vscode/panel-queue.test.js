@@ -180,6 +180,30 @@ test('an item the channel refused goes back in its place and no bubble stays', a
   }
 });
 
+test('a held message refused over a draft in the CLI\'s box is Not sent: the poll never tries it again, Send now does', async () => {
+  const { t, panel, input, entry, queue, advance } = await open();
+  try {
+    sendMsg(panel, 'one', 'a');
+    await waitFor(() => ids(panel).length === 1, 'the item');
+    input.world.results.push({ status: 'refused', reason: 'draft' });
+    input.world.state = 'done';
+    advance(HOLD_MS + 1);
+    await queue.pump(entry);
+    assert.equal(input.world.sends.length, 1, 'the first try');
+    assert.deepEqual(lastItems(panel).map((i) => [i.id, i.unsent]), [['a', true]]);
+    for (let poll = 0; poll < 3; poll += 1) {
+      advance(HOLD_MS + 1);
+      await queue.pump(entry);
+    }
+    assert.equal(input.world.sends.length, 1, 'no try without a click');
+    panel.send({ v: 1, type: 'queue.sendNow', id: 'a' });
+    await waitFor(() => input.world.sends.length === 2, 'the click');
+    await waitFor(() => ids(panel).length === 0, 'the item is out');
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('edit changes the text in place and keeps the position; an empty text without files is ignored; the sent text is the edited one', async () => {
   const { t, panel, input, entry, queue } = await open();
   try {

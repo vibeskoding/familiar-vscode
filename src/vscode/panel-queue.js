@@ -450,7 +450,9 @@ class PanelQueue {
       await this.unclaim(item.id);
       composerState.pending.delete(item.id);
       // Back in the queue before the save: an item missing from a save counts as removed.
-      held.queue.add(gone.item, gone.index);
+      // Over the user's draft in the CLI's box every try is refused until he clears it: Not sent, and typed only on a click.
+      const paused = result.reason === 'draft' && !gone.item.unconfirmed;
+      held.queue.add(paused ? { ...gone.item, unsent: true } : gone.item, gone.index);
       held.outbox.delete(item.id);
       this.changed(entry);
       if (result.status !== 'detach') composer.report(entry, undefined, result);

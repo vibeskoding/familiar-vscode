@@ -61,6 +61,18 @@ test('agentRow: the live background job of the session, its folder, and a state 
   }
 });
 
+test('the channel reads the prompt box off the session\'s screen; without a readable screen (Windows) it is unread', async () => {
+  const t = setup({ rows: [row()], platform: 'win32' });
+  try {
+    assert.equal(await t.input.channel.deps.readBox(SID), undefined);
+    const RULE = '─'.repeat(40);
+    t.input.boxScreen = async (sessionId, matchFor) => sessionId === SID && matchFor()([RULE, '❯ my draft', RULE].map((text) => ({ text })));
+    assert.equal(await t.input.channel.deps.readBox(SID), 'my draft');
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('agentRow: a waiting dialog is reported through waitingFor; a bad job id is never used', async () => {
   const t = setup({ rows: [row({ status: 'waiting', waitingFor: 'dialog open' })] });
   try {

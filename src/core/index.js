@@ -166,6 +166,7 @@ module.exports = {
   'pr-lookup': require('./pr-lookup'),
   'program-cache': require('./program-cache'),
   projects: require('./projects'),
+  'prompt-box': require('./prompt-box'),
   redact: require('./redact'),
   report: require('./report'),
   'report-copy': require('./report-copy'),

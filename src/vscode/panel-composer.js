@@ -12,6 +12,7 @@ const attachments = require('../core/composer-attachments');
 const refs = require('../core/attachment-refs');
 const reuse = require('../core/reuse-message');
 const messageCopy = require('../core/message-copy');
+const { NOTES: BOX_NOTE } = require('../core/prompt-box');
 const { splitImageMentions } = require('../core/message-images');
 const claudeSettings = require('../core/claude-settings');
 const compactWindow = require('../core/compact-window');
@@ -296,6 +297,14 @@ class PanelComposer {
   note(entry, key, tone = 'error', vars, action) {
     if (tone === 'error') notify.record(key, { during: entry.composer && entry.composer.facts && entry.composer.facts.working ? 'working' : undefined });
     this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars).slice(0, protocol.MAX_NOTICE_CHARS), tone, ...(action ? { action } : {}) }));
+  }
+
+  /** Say that the CLI's prompt box was left as it was: over the user's draft (nothing was sent), or because it could not be read. False when `result` is neither. */
+  boxNote(entry, result) {
+    const draft = result.status === 'refused' && result.reason === 'draft';
+    if (!draft && !result.boxUnread) return false;
+    this.panels.post(entry, panelProtocol.message('composer.notice', { text: draft ? BOX_NOTE.draft : BOX_NOTE.unread, tone: draft ? 'error' : 'info' }));
+    return true;
   }
 
   // ---------- keeping the footer current ----------
@@ -1006,8 +1015,10 @@ class PanelComposer {
    */
   report(entry, clientId, result) {
     const refusal = result.status === 'refused' || result.status === 'noLive';
-    if (result.status === 'refused') this.note(entry, REFUSED_NOTE[result.reason] || 'cmp.note.failed', result.reason === 'waiting' ? 'wait' : 'error');
-    else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
+    const told = this.boxNote(entry, result);
+    if (result.status === 'refused') {
+      if (!told) this.note(entry, REFUSED_NOTE[result.reason] || 'cmp.note.failed', result.reason === 'waiting' ? 'wait' : 'error');
+    } else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
     else if (result.status === 'failed') this.note(entry, 'cmp.note.failed');
     else return;
     if (refusal && result.reason === 'waiting') this.offerTerminal(entry);
@@ -1476,7 +1487,8 @@ class PanelComposer {
     }
     const command = `/${line}`;
     const result = await this.input.send(sessionId, command);
-    if (result.status === 'refused' || result.status === 'failed') {
+    const told = this.boxNote(entry, result);
+    if ((result.status === 'refused' && !told) || result.status === 'failed') {
       const key = result.status === 'refused' ? REFUSED_NOTE[result.reason] || failKey : failKey;
       this.note(entry, key, key === 'cmp.note.waiting' ? 'wait' : 'error', { command });
     } else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');

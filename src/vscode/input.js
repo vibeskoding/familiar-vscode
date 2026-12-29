@@ -18,6 +18,7 @@ const { dialogReader } = require('../core/dialog-reader');
 const { modeReader } = require('../core/mode-screen');
 const { lookAtScreen } = require('../core/screen-snapshot');
 const { driveRewind, rewindScreen } = require('../core/rewind-screen');
+const { boxText } = require('../core/prompt-box');
 const { closableScreen } = require('../core/cli-screens');
 const probes = require('../core/input-probe');
 const { sessionScreen } = require('../core/session-screen');
@@ -160,6 +161,7 @@ class PanelInput {
         return read.job.needs;
       },
       checkText: async (sessionId, text) => this.checkText(sessionId, text),
+      readBox: (sessionId) => this.boxScreen(sessionId, () => boxText),
       onDelivery,
       onStep,
       showAttach,
@@ -171,6 +173,7 @@ class PanelInput {
     this.rewinder = rewindScreen({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, cliVersion, Terminal, platform });
     // Waits for the line of a level: the look starts before the command is typed, and the typing needs an attach of its own.
     this.effortScreen = sessionScreen({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, Terminal, platform, look: (options) => lookAtScreen({ ...options, waitMs: EFFORT_LOOK_MS }) });
+    this.boxScreen = sessionScreen({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, Terminal, platform });
     this.modes = modeReader({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, Terminal, platform });
     // The key route of the approval cards (decision D-9a): the only caller of `channel.answer`. Off unless the user setting is on.
     this.gateway = new AnswerGateway({

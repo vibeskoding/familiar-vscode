@@ -20,7 +20,7 @@ const iso = (t) => new Date(t).toISOString();
 /** A channel on fakes. `world` holds the pretend CLI: what a write does to the transcript and to the agent row. */
 function setup({ state = 'done', records = [], registry = new Set(['context', 'status', 'add-dir', 'compact', 'model']), keep = false, ready, started } = {}) {
   const clock = { t: T0 };
-  const world = { records: [...records], row: { jobId: 'aa000001', cwd: CWD, state, waitingFor: undefined }, accept: () => true, dialogOnPaste: false, closeDialogAfterPolls: undefined, polls: 0, onEsc: undefined, needs: undefined };
+  const world = { records: [...records], row: { jobId: 'aa000001', cwd: CWD, state, waitingFor: undefined }, accept: () => true, dialogOnPaste: false, closeDialogAfterPolls: undefined, polls: 0, onEsc: undefined, needs: undefined, box: '' };
   const log = { writes: [], opened: [], shown: 0, hidden: 0, disposed: 0, steps: [], screens: [], deliveries: [], at: [] };
   const timers = { handles: new Map(), n: 0, set(fn, ms) { this.n += 1; const id = this.n; this.handles.set(id, { fn: () => { this.handles.delete(id); fn(); }, ms }); return id; }, clear(h) { this.handles.delete(h); } };
   let closed = false;
@@ -28,6 +28,7 @@ function setup({ state = 'done', records = [], registry = new Set(['context', 's
     write(bytes) {
       log.writes.push(bytes);
       log.at.push(clock.t);
+      if (frames.isClear(bytes) && world.box) world.box = '';
       if (bytes === ESC && world.onEsc) world.onEsc();
       if (bytes === frames.KEYS.enter) world.row.waitingFor = undefined;
       if (bytes.startsWith(`${ESC}[200~`)) {
@@ -65,6 +66,7 @@ function setup({ state = 'done', records = [], registry = new Set(['context', 's
       return world.needs;
     },
     checkText: async (_id, text) => cmd.check(text, registry),
+    readBox: async () => world.box,
     onDelivery: (sessionId, clientId, deliveryState) => log.deliveries.push([clientId, deliveryState]),
     onStep: (sessionId, what, command) => { log.steps.push(what); if (command) log.screens.push(command); },
     now: () => clock.t,
@@ -96,6 +98,7 @@ test('a message is one write: bracketed paste, sanitised text, end of paste, CR;
 test('an unconfirmed message gets Ctrl+U and one more write, then it is confirmed', async () => {
   const { channel, log, world } = setup();
   world.accept = (_text, writeNumber) => writeNumber >= 3;
+  world.box = 'hello';
   const result = await channel.send(SID, 'hello', { clientId: 'm1' });
   assert.equal(result.status, 'sent');
   assert.deepEqual(log.writes, [paste('hello'), frames.KEYS.clearLine, paste('hello')]);
@@ -138,7 +141,8 @@ test('Retry after Not sent writes again; when the message showed up after all it
 });
 
 test('Ctrl+U goes first when the last prompt has no reply and no interrupt (a restored draft, finding S2)', async () => {
-  const { channel, log } = setup({ records: [{ type: 'user', timestamp: iso(T0 - 5000), message: { content: 'old essay request' } }] });
+  const { channel, log, world } = setup({ records: [{ type: 'user', timestamp: iso(T0 - 5000), message: { content: 'old essay request' } }] });
+  world.box = 'old essay request';
   await channel.send(SID, 'next', { clientId: 'm1' });
   assert.deepEqual(log.writes, [frames.KEYS.clearLine, paste('next')]);
   channel.dispose();
@@ -877,6 +881,7 @@ test('Ctrl+U only for an idle session and a prompt older than 2 s: never during 
   assert.deepEqual(quick.log.writes, [paste('second')], 'the previous prompt is half a second old: it is a turn, not a restored draft');
   quick.channel.dispose();
   const old = setup({ records: unanswered(5000) });
+  old.world.box = 'earlier';
   await old.channel.send(SID, 'third');
   assert.deepEqual(old.log.writes, [frames.KEYS.clearLine, paste('third')]);
   old.channel.dispose();
@@ -929,7 +934,8 @@ test('a shell command typed while the agent works is written once and stays Queu
 });
 
 test('Ctrl+U before a shell command only when the session is idle: a leftover draft would be glued to the "!"', async () => {
-  const { channel, log } = setup({ records: [{ type: 'user', timestamp: iso(T0 - 5000), message: { content: 'old' } }] });
+  const { channel, log, world } = setup({ records: [{ type: 'user', timestamp: iso(T0 - 5000), message: { content: 'old' } }] });
+  world.box = 'old';
   await channel.send(SID, '!pwd');
   assert.deepEqual(log.writes, [frames.KEYS.clearLine, paste('!pwd')], 'Ctrl+U first, then the paste into an empty prompt switches to shell mode');
   channel.dispose();
@@ -1093,6 +1099,7 @@ test('a prompt that opens while the input box is being cleared gets no paste, on
   for (const clears of ['first', 'second']) {
     const { channel, log, world, terminal } = setup({ records: clears === 'first' ? [{ type: 'user', timestamp: iso(T0 - 60000), message: { content: 'no reply yet' } }] : [] });
     world.accept = () => false;
+    world.box = clears === 'first' ? 'no reply yet' : 'hello';
     const write = terminal.write.bind(terminal);
     terminal.write = (bytes) => {
       write(bytes);
@@ -1419,6 +1426,7 @@ test('a command the terminal takes only after its window is never typed a second
 test('a message that shows while the box is cleared is not written again', async () => {
   const { channel, log, world, clock } = setup();
   world.accept = () => false;
+  world.box = 'hello';
   const original = channel.deps.agentRow;
   channel.deps.agentRow = async (...args) => {
     if (log.writes.at(-1) === frames.KEYS.clearLine && !world.records.length) world.records.push({ type: 'user', timestamp: iso(clock.t), message: { role: 'user', content: 'hello' } });
@@ -1515,7 +1523,10 @@ test('a screen left open longer than the send limit keeps its terminal: the step
 
 test('the first send after stopping a command clears the input line: the CLI puts it back there, and it would swallow the message', async () => {
   const { channel, log, world } = setup({ registry: new Set(['compact']) });
-  world.onEsc = () => { world.row.state = 'done'; };
+  world.onEsc = () => {
+    world.row.state = 'done';
+    world.box = '/compact  <optional custom summarization instructions>';
+  };
   await channel.send(SID, '/compact');
   world.row.state = 'working';
   await channel.stop(SID);
@@ -1545,7 +1556,10 @@ test('a Stop after the reply began adds no key to the next send', async () => {
 
 test('a Stop before the first token puts the whole message back in the box (CLI 2.1.357): the next send clears all its lines, however soon it comes', async () => {
   const { channel, log, world } = setup();
-  world.onEsc = () => { world.row.state = 'done'; };
+  world.onEsc = () => {
+    world.row.state = 'done';
+    world.box = 'one\n  two\n  three';
+  };
   await channel.send(SID, 'one\ntwo\nthree');
   world.row.state = 'working';
   await channel.stop(SID);
@@ -1561,7 +1575,11 @@ test('a Stop before the first token puts the whole message back in the box (CLI 
 
 test('the restored message is cleared also when the listing still says working at the first look, and a stopped command after a message is remembered', async () => {
   const { channel, log, world } = setup({ registry: new Set(['compact']) });
-  world.onEsc = () => { world.row.state = 'done'; };
+  let restored = 'one\n  two';
+  world.onEsc = () => {
+    world.row.state = 'done';
+    world.box = restored;
+  };
   await channel.send(SID, 'one\ntwo');
   world.row.state = 'working';
   await channel.stop(SID);
@@ -1572,6 +1590,7 @@ test('the restored message is cleared also when the listing still says working a
   await channel.send(SID, '/compact');
   assert.deepEqual(log.writes, [frames.clearFrame('one\ntwo'), paste('/compact')]);
   world.row.state = 'working';
+  restored = '/compact';
   await channel.stop(SID);
   log.writes.length = 0;
   await channel.send(SID, 'again');
@@ -1579,9 +1598,73 @@ test('the restored message is cleared also when the listing still says working a
   channel.dispose();
 });
 
+/** A channel whose message 'one\ntwo' was stopped before the first token, and which then holds `box`. */
+async function stoppedWith(box) {
+  const t = setup();
+  t.world.onEsc = () => {
+    t.world.row.state = 'done';
+    t.world.box = box;
+  };
+  await t.channel.send(SID, 'one\ntwo');
+  t.world.row.state = 'working';
+  await t.channel.stop(SID);
+  t.log.writes.length = 0;
+  return t;
+}
+
+test('security: after a Stop a draft typed in a terminal is never cleared, alone or behind the restored message: nothing is typed and the send is refused', async () => {
+  for (const draft of ['my own draft\n  of two lines', 'one\n  two and my draft']) {
+    const { channel, log, world } = await stoppedWith(draft);
+    assert.deepEqual(await channel.send(SID, 'again', { clientId: 'm2' }), { status: 'refused', reason: 'draft' });
+    assert.deepEqual(log.writes, [], draft);
+    assert.equal(world.box, draft);
+    // Sent or cleared by the user: the same message goes out.
+    world.box = '';
+    assert.equal((await channel.send(SID, 'again', { clientId: 'm2' })).status, 'sent');
+    assert.deepEqual(log.writes, [paste('again')]);
+    channel.dispose();
+  }
+});
+
+test('security: a draft over an unanswered prompt, without a Stop from here, is not cleared either', async () => {
+  const { channel, log, world } = setup({ records: [{ type: 'user', timestamp: iso(T0 - 60000), message: { content: 'no reply yet' } }] });
+  world.box = 'my draft';
+  assert.equal((await channel.send(SID, 'again')).reason, 'draft');
+  assert.deepEqual(log.writes, []);
+  channel.dispose();
+});
+
+test('a box that cannot be read is not cleared: the message goes out and the result says so; an empty box gets no key', async () => {
+  const blind = await stoppedWith(undefined);
+  assert.deepEqual(await blind.channel.send(SID, 'again', { clientId: 'm2' }), { status: 'sent', boxUnread: true });
+  assert.deepEqual(blind.log.writes, [paste('again')]);
+  blind.channel.dispose();
+  const failing = await stoppedWith('one\n  two');
+  failing.channel.deps.readBox = async () => { throw new Error('no screen'); };
+  assert.equal((await failing.channel.send(SID, 'again')).boxUnread, true);
+  assert.deepEqual(failing.log.writes, [paste('again')]);
+  failing.channel.dispose();
+  const empty = await stoppedWith('');
+  assert.deepEqual(await empty.channel.send(SID, 'again', { clientId: 'm2' }), { status: 'sent' });
+  assert.deepEqual(empty.log.writes, [paste('again')]);
+  empty.channel.dispose();
+});
+
+test('an unconfirmed message is written again only over its own text or an empty box, never over a draft or a box that cannot be read', async () => {
+  for (const [box, again] of [['hello', [frames.KEYS.clearLine, paste('hello')]], ['', [paste('hello')]], ['my draft', []], [undefined, []]]) {
+    const { channel, log, world } = setup();
+    world.accept = () => false;
+    world.box = box;
+    assert.equal((await channel.send(SID, 'hello', { clientId: 'm1' })).status, 'failed');
+    assert.deepEqual(log.writes, [paste('hello'), ...again], String(box));
+    channel.dispose();
+  }
+});
+
 test('a message of several lines that is not confirmed is cleared whole before it is written again', async () => {
   const { channel, log, world } = setup();
   world.accept = (_text, writeNumber) => writeNumber >= 3;
+  world.box = 'one\n  two';
   assert.equal((await channel.send(SID, 'one\ntwo', { clientId: 'm1' })).status, 'sent');
   assert.deepEqual(log.writes, [paste('one\ntwo'), frames.clearFrame('one\ntwo'), paste('one\ntwo')]);
   channel.dispose();
@@ -2055,6 +2138,7 @@ test('a Stop before the first token while background agents run: the box is clea
   await channel.send(SID, 'one\ntwo');
   Object.assign(world.row, { state: 'working', row: { state: 'working', status: 'busy' } });
   world.onEsc = () => { world.row.row = { state: 'done', status: 'busy' }; };
+  world.box = 'one\n  two';
   assert.equal(await channel.stop(SID), 'stopped');
   log.writes.length = 0;
   assert.equal((await channel.send(SID, 'again', { clientId: 'm2' })).status, 'sent');

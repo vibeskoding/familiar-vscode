@@ -14,7 +14,7 @@ Describes Familiar 2.0.1. Familiar has **no telemetry** and makes **no network c
 
 Familiar never uses, stores or sends credentials. A Claude Code state file may contain such a value; Familiar keeps only the status fields and discards the rest. It does not read or change the official Claude Code extension.
 
-Reading is automatic, on a timer (`familiar.pollSeconds`, `familiar.hiddenPollSeconds`) and when you act.
+Reading is automatic, on a timer (`familiar.pollSeconds`, `familiar.hiddenPollSeconds`), when Claude Code writes one of its files, and when you act. While no session works, `claude agents` runs once a minute and after such a write.
 
 ## What Familiar runs
 
@@ -33,6 +33,7 @@ On Linux it reads `/proc` and starts no extra program. It runs no other program.
 |---|---|---|
 | VS Code global state | Groups, archive marks, a list of sessions that could not be resolved, and for at most 60 s a pending Dismiss (session id, title, job ids, process id, deadline) | When you organise, archive or remove |
 | VS Code workspace state `familiar.panelSeen` | For this window's chats: session id, name, folder, status and process id | While chats are open, so a chat closed right before a window reload still moves to Background |
+| VS Code workspace state `familiar.startedJob.*` | The id of the background session started for a New session tab | From the start until the tab shows that session or is closed, so a slow start or a window reload does not start a second one |
 | The session, through `claude attach` | What you type or pick in the Familiar panel, including `/model`, `/effort` and `/compact` (`familiar.autoCompact` sends `/compact` once without a click after a "Prompt is too long" error) | When you send |
 | The storage of the Familiar panel's own page, in the Visual Studio Code profile of the machine you sit at (with Remote-SSH: your laptop, not the server) | A copy of the newest part of each chat you opened, as the panel shows it, so its text is drawn before the host has answered. An answer, a file or a command output in which Familiar recognises a credential (a token, a private key, an authorization or cookie header, an address with a password, a webhook, `NAME_PASSWORD=value`) or a sign-in file is left out. This is pattern matching and cannot recognise everything: a key that stands alone, with no known name or prefix, can be stored in a copy. The name of a copy does not say which session or machine it is of. The copies are not encrypted: they are as safe as the profile folder, as `~/.claude/projects` is | While a chat is open; 500 MiB in all, the longest unused go first. A copy goes when its session is deleted for good, and all of them with **Clear Saved Chats on This Device** (with no chat open, when you next open one; a chat that is open is saved again when it changes) |
 | The same storage | A message you sent, with its text and the names of its files, until the session has it | From Enter until it is delivered, so a closed tab or a lost connection does not lose it; at most 30 days. A message in which Familiar recognises a credential is not stored. **Clear Saved Chats on This Device** leaves messages that are not sent yet, and says so |

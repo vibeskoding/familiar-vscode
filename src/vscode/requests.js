@@ -13,8 +13,9 @@ async function handleRequest(p, deps) {
   if (p.action === 'new') {
     if (deps.trusted()) await deps.openNewChat();
   } else if (p.action === 'focus') {
-    const tab = typeof p.name === 'string' ? deps.chatTabs().find((t) => t.label === p.name) : undefined;
-    if (tab) await deps.focusTab(tab);
+    // A title is all the request and a tab share: with two chats of one title neither is known to be the one meant.
+    const tabs = typeof p.name === 'string' ? deps.chatTabs().filter((t) => t.label === p.name) : [];
+    if (tabs.length === 1) await deps.focusTab(tabs[0]);
   } else if (p.action === 'open') {
     await openListed(p, deps);
   } else if (p.action === 'reveal' && ids.isSessionId(p.sessionId) && deps.reveal) {

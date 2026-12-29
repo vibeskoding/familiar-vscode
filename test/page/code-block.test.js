@@ -211,7 +211,7 @@ const STUCK = (selector) => `(() => { const f = document.querySelector('${select
   return { gap: Math.round((h.top - edge) * 10) / 10, cardAbove: Boolean(above && f.contains(above)) || (f.getBoundingClientRect().top < h.top - 0.5 && h.top > edge + 0.5), buttons, bubble: style.visibility === 'visible' && style.opacity === '1', pinnedShown: !pinned.hidden, scrollTop: document.getElementById('tx-scroller').scrollTop }; })()`;
 const settle = async (page) => {
   await page.frames();
-  await page.evaluate("Promise.all(document.getAnimations().map((a) => a.finished)).then(() => true)");
+  await page.settled();
   await page.frames();
 };
 const shot = async (page, name) => {

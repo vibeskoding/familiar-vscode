@@ -36,4 +36,23 @@ async function sessionSize(pid, { platform = process.platform, run = cp.execFile
   return rows > 0 && cols > 0 && rows <= MAX_CELLS_PER_SIDE && cols <= MAX_CELLS_PER_SIDE ? { cols, rows } : undefined;
 }
 
-module.exports = { sessionSize };
+/** A size that cannot be read is "not known", not "resized"; one that stays unknown for this many looks in a row is given up. */
+const UNREAD_LOOKS = 3;
+
+/**
+ * What judges each look at the size of a session whose attach was made for `size`: true while the attach may stay. A look that read nothing
+ * does not count while `busy()`. O(1).
+ */
+function sizeWatch(size, busy = () => false) {
+  let unread = 0;
+  return (now) => {
+    if (now) {
+      unread = 0;
+      return now.cols === size.cols && now.rows === size.rows;
+    }
+    if (!busy()) unread += 1;
+    return unread < UNREAD_LOOKS;
+  };
+}
+
+module.exports = { sessionSize, sizeWatch, UNREAD_LOOKS };

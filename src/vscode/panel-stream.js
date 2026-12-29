@@ -14,7 +14,7 @@ const { isTested } = require('../core/cliversion');
 const panelProtocol = require('../core/panel-protocol');
 const { AttachScreen } = require('../core/attach-screen');
 const { streamLaunch } = require('../core/stream-launch');
-const { sessionSize } = require('../core/session-size');
+const { sessionSize, sizeWatch } = require('../core/session-size');
 const { RecordedReplies, Reliability, KEPT } = require('../core/reply-match');
 
 /** Each reader is one more `claude attach` process (about 89 MB resident). */
@@ -23,8 +23,10 @@ const MAX_READERS = 2;
 const HOLD_MS = 1500;
 /** A reader is replaced after this long. */
 const LIFE_MS = 600000;
-/** How often the session's terminal size is read again: a reader drawn for another size is replaced. */
-const SIZE_MS = 1000;
+/** How often the session's terminal size is read again (each read starts `stty`): a reader drawn for another size is replaced. */
+const SIZE_MS = 5000;
+/** A reply that starts, is rewritten or cannot be read may be drawn for another size: the size is read this long after it, once for all of them. */
+const REDRAW_MS = 1000;
 /** After another Familiar attach of the job ended with this one, the size is read again only once those detaches have reached the session. */
 const DETACH_MS = 1000;
 /** A reader that ended on its own starts again after RETRY_MS, at most MAX_FAILURES times while the session keeps working. */
@@ -36,7 +38,7 @@ class PanelStream {
    * `post(entry, message)`, `entries` (the open panels), `claudePath()`, `cliVersion()`, `enabled()`, `pidOf(entry)` (the process of the
    * entry's job), `counted(entry)` (the screen's token counter changed). Test seams: `launchOf`, `sizeOf`, `Screen`, the times.
    */
-  constructor({ post, entries, claudePath, cliVersion, enabled, pidOf, counted = () => {}, launchOf = defaultLaunch, sizeOf = sessionSize, Screen = AttachScreen, holdMs = HOLD_MS, lifeMs = LIFE_MS, retryMs = RETRY_MS, sizeMs = SIZE_MS, detachMs = DETACH_MS }) {
+  constructor({ post, entries, claudePath, cliVersion, enabled, pidOf, counted = () => {}, launchOf = defaultLaunch, sizeOf = sessionSize, Screen = AttachScreen, holdMs = HOLD_MS, lifeMs = LIFE_MS, retryMs = RETRY_MS, sizeMs = SIZE_MS, redrawMs = REDRAW_MS, detachMs = DETACH_MS }) {
     this.post = post;
     this.entries = entries;
     this.claudePath = claudePath;
@@ -51,6 +53,7 @@ class PanelStream {
     this.lifeMs = lifeMs;
     this.retryMs = retryMs;
     this.sizeMs = sizeMs;
+    this.redrawMs = redrawMs;
     this.detachMs = detachMs;
     this.reliability = new Reliability();
     this.readers = 0;
@@ -83,13 +86,14 @@ class PanelStream {
   }
 
   async start(entry) {
-    const stream = { jobId: entry.state.jobId, text: '', held: false, recorded: new RecordedReplies(), stopped: false };
+    const stream = { jobId: entry.state.jobId, size: undefined, text: '', held: false, recorded: new RecordedReplies(), stopped: false };
     entry.stream = stream;
     this.readers += 1;
     try {
       const size = await this.sizeOf(this.pidOf(entry));
       const launch = size && await this.launchOf(this.claudePath(), stream.jobId, size);
       if (stream.stopped) return;
+      stream.size = size;
       // What the transcript holds already is never shown as being written: the first paint of an attach is the whole last screen.
       const { session } = entry.tx;
       stream.recorded.add(await session.replyTexts(session.size - KEPT));
@@ -103,16 +107,26 @@ class PanelStream {
       stream.screen.start();
       stream.leave = attachGroup.join(stream.jobId, () => this.yield(entry, stream));
       stream.life = setTimeout(() => this.replace(entry, stream), this.lifeMs);
-      stream.sizeTimer = setInterval(() => this.checkSize(entry, stream, size), this.sizeMs);
+      stream.fits = sizeWatch(size);
+      stream.sizeTimer = setInterval(() => this.checkSize(entry, stream), this.sizeMs);
     } catch {
       this.onEnd(entry, stream);
     }
   }
 
   /** The session's terminal was resized (by the user or by another client): the reader is drawn for the old size. */
-  async checkSize(entry, stream, size) {
-    const now = await this.sizeOf(this.pidOf(entry));
-    if (!now || now.cols !== size.cols || now.rows !== size.rows) this.replace(entry, stream);
+  async checkSize(entry, stream) {
+    const now = await this.sizeOf(this.pidOf(entry)).catch(() => undefined);
+    if (!stream.fits(now)) this.replace(entry, stream);
+  }
+
+  /** The screen may have been drawn again for a new size: read the size soon, not at the next round. Plain growing text never comes here. */
+  checkSizeSoon(entry, stream) {
+    if (stream.redrawTimer) return;
+    stream.redrawTimer = setTimeout(() => {
+      stream.redrawTimer = undefined;
+      this.checkSize(entry, stream);
+    }, this.redrawMs);
   }
 
   replace(entry, stream) {
@@ -149,14 +163,21 @@ class PanelStream {
     // Reply text is read from a layout that only the tested versions are known to draw; the token counter has one strict line of its own.
     if (stream.stopped || !isTested(this.cliVersion())) return;
     if (text === null) {
-      if (stream.text && !stream.hold) stream.hold = setTimeout(() => this.show(entry, stream, ''), this.holdMs);
+      if (!stream.text) return;
+      this.checkSizeSoon(entry, stream);
+      if (!stream.hold) stream.hold = setTimeout(() => this.show(entry, stream, ''), this.holdMs);
       return;
     }
     clearTimeout(stream.hold);
     stream.hold = undefined;
-    if (stream.recorded.covers(text)) this.show(entry, stream, '');
+    if (stream.recorded.covers(text)) {
+      this.show(entry, stream, '');
+      return;
+    }
     // A redraw in progress shows less than before: the longer text stands.
-    else if (!stream.text.startsWith(text) || (text === stream.text && held !== stream.held)) this.show(entry, stream, text, held);
+    if (stream.text.startsWith(text) && (text !== stream.text || held === stream.held)) return;
+    if (stream.text ? !text.startsWith(stream.text) : text) this.checkSizeSoon(entry, stream);
+    this.show(entry, stream, text, held);
   }
 
   /** The CLI's own token counter as its screen shows it now. */
@@ -209,6 +230,7 @@ class PanelStream {
     clearTimeout(stream.hold);
     clearTimeout(stream.life);
     clearInterval(stream.sizeTimer);
+    clearTimeout(stream.redrawTimer);
     if (stream.screen) stream.screen.stop();
     if (stream.leave && stream.leave()) this.pause(entry);
     entry.stream = undefined;

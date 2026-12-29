@@ -19,6 +19,7 @@ const { notificationsOf, launchOf } = require('./task-notes');
 const { shellRecord } = require('./shell-record');
 const notice = require('./notice');
 const { isMidTurnMessage } = require('./queued-command');
+const { closingKey, markFolds, READING_TOOLS } = require('./closing-lines');
 
 /** A line longer than this is not parsed or drawn (FC-TRN-24: 1 MiB). */
 const RENDER_CAP = 1048576;
@@ -69,6 +70,8 @@ const FLAG_SUMMARY = Buffer.from('"isCompactSummary":true');
 const FLAG_ERROR = Buffer.from('"isApiErrorMessage":true');
 const MAX_NAME = 40;
 const NOTE_TAG = Buffer.from('<task-notification>');
+/** A longer line is not parsed to see whether it is a closing line: a short text with its usage figures is one to two kilobytes. */
+const CLOSING_BYTES = 8192;
 /** Tools that write the task list (todo-list.js), and the mark of the result of a task creation (it names the new task's id). */
 const TODO_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate']);
 const TODO_RESULT = Buffer.from('"task":{"id"');
@@ -283,6 +286,9 @@ class TranscriptIndex {
     this.toolMeta = new Map();
     /** A local command's own records (`<command-name>` and its output), record -> the notice variant; they open no turn. */
     this.commands = new Map();
+    /** Short replies that end the wake of a task notification: record -> what the line says (closing-lines.js). `woken`: no reply or prompt since the last one. */
+    this.closing = new Map();
+    this.woken = false;
     /** Assistant records that report output tokens: record -> `{ id, n }` (one message writes several records with the same usage). */
     this.outputs = new Map();
     /** Records that write the task list (the calls and the results that name a created task), in file order; `todoVersion` rises with each. */
@@ -330,6 +336,7 @@ class TranscriptIndex {
       this.entries = previous.slice(0, from);
       this.buildFrom(from ? this.entries[from - 1].b + 1 : 0, from === 0);
       this.markLast(from);
+      markFolds(this.entries, from, (entry) => this.wakeRole(entry));
       // A task's new state redraws the entry that launched it, but changes no text there: a reader of the text starts at `textFrom`.
       const textFrom = reset ? 0 : firstDifference(previous, this.entries, from);
       const redrawFrom = Math.min(textFrom, this.firstTaskEntry());
@@ -352,6 +359,7 @@ class TranscriptIndex {
     this.entries = [];
     this.buildFrom(0);
     this.markLast(0);
+    markFolds(this.entries, 0, (entry) => this.wakeRole(entry));
     this.epoch += 1;
     return true;
   }
@@ -457,6 +465,7 @@ class TranscriptIndex {
     }
     if (c.tool && c.tool.name === 'ExitPlanMode') this.planRecs.push(at);
     if (view) this.noteTasks(at, c.kind, view);
+    this.noteClosing(at, c, view);
     if (c.uuid === undefined) {
       if (c.kind !== K.SKIP) this.anchor(at);
       return true;
@@ -464,6 +473,16 @@ class TranscriptIndex {
     this.byUuid.set(c.uuid, at);
     this.link(at, c.kind, parentAt);
     return true;
+  }
+
+  /** Keep what record `at` says when it is the first reply after a task notification and a closing line. O(1), or O(length) for that one reply. */
+  noteClosing(at, c, view) {
+    if (c.kind === K.NOTICE) this.woken = c.command === undefined;
+    else if (c.kind === K.ASSISTANT && this.woken) {
+      this.woken = false;
+      const key = view && view.length <= CLOSING_BYTES && c.uuid !== undefined ? closingKeyOf(view) : undefined;
+      if (key !== undefined) this.closing.set(at, key);
+    } else if (c.kind === K.USER || c.kind === K.MIDTURN) this.woken = false;
   }
 
   /**
@@ -622,6 +641,19 @@ class TranscriptIndex {
     }
   }
 
+  /** What `entry` is for the runs of closing lines (`markFolds`). O(records of the entry). */
+  wakeRole(entry) {
+    if (entry.record !== undefined) return {};
+    if (entry.kind === E.NOTICE) return { wake: !this.commands.has(entry.r0) };
+    if (entry.kind === E.ASSISTANT) return { key: this.closing.get(entry.r0) };
+    if (entry.kind !== E.TOOLS) return {};
+    for (let p = entry.a; p <= entry.b; p += 1) {
+      const rec = this.chain[p];
+      if (this.kind[rec] === K.TOOLUSE && !READING_TOOLS.has((this.toolMeta.get(rec) || {}).name)) return {};
+    }
+    return { quiet: true };
+  }
+
   /** Record indexes (into the arrays above) that make up entry `i`, in file order. */
   recordsOf(i) {
     const e = this.entries[i];
@@ -675,12 +707,24 @@ async function readHead(handle, length) {
   return buf.toString('latin1', 0, bytesRead);
 }
 
+/** What the closing line `view` (a whole record) says, or undefined (closing-lines.js). */
+function closingKeyOf(view) {
+  try {
+    return closingKey(JSON.parse(view.toString('utf8')).message.content);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether two states of one entry fold the same way: the same run, and the same number of lines behind it. */
+const sameFold = (x, y) => (x.fold && x.fold.first.r0) === (y.fold && y.fold.first.r0) && (x.fold && x.fold.earlier) === (y.fold && y.fold.earlier);
+
 /** The first index at or after `from` where `after` differs from `before` (or the length of `before` when `after` only grew). O(entries). */
 function firstDifference(before, after, from) {
   for (let i = from; i < before.length; i += 1) {
     const x = before[i];
     const y = after[i];
-    if (!y || x.kind !== y.kind || x.r0 !== y.r0 || x.r1 !== y.r1 || x.a !== y.a || x.b !== y.b || x.last !== y.last || x.record !== y.record) return i;
+    if (!y || x.kind !== y.kind || x.r0 !== y.r0 || x.r1 !== y.r1 || x.a !== y.a || x.b !== y.b || x.last !== y.last || x.record !== y.record || !sameFold(x, y)) return i;
   }
   return before.length;
 }

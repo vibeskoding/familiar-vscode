@@ -9,6 +9,7 @@ const { waitFor } = require('./harness');
 const { cleanup, NO_APPROVAL_HOOK } = require('../core/helpers');
 const { setup, sid, DOCS, OTHER, NOW, MIN } = require('./panel-fixture');
 const { Transcript } = require('../core/transcript-fixture');
+const { LIST_ATTEMPTS } = require('../../src/core/panel-newchat');
 
 /** A test of the approval hook's cards: skipped on Windows, where Familiar builds no hook. */
 const hookTest = (name, fn) => test(name, { skip: NO_APPROVAL_HOOK }, fn);
@@ -221,7 +222,7 @@ test('new session: with no folder to offer the folder picker opens at once; a se
 test('new session: a failed start keeps the draft tab with one sentence and no notice (folder, CLI, not listed); Retry starts again', async () => {
   const cases = [
     [{ ok: false, reason: 'folder' }, 'That folder is not available, so no session was started'],
-    [{ ok: false, reason: 'unlisted', jobId: 'aa000001' }, 'The session started but is not listed yet. Find it under Background'],
+    [{ ok: false, reason: 'unlisted' }, 'The session started but is not listed yet. Find it under Background'],
     [{ ok: false, reason: 'cli', error: Object.assign(new Error('Workspace not trusted\nsecond line'), { code: 1 }) }, 'The session could not start: Workspace not trusted'],
     [{ ok: false, reason: 'cli', error: Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' }) }, 'The session could not start: Claude Code CLI not found. Install Claude Code or set familiar.claudePath.'],
   ];
@@ -247,6 +248,136 @@ test('new session: a failed start keeps the draft tab with one sentence and no n
     } finally {
       t.cleanup();
     }
+  }
+});
+
+const UNLISTED = { ok: false, reason: 'unlisted', jobId: 'aa000777' };
+const lateJob = () => job(777, { name: undefined });
+
+/** Press New session in a first tab and wait until the start of the draft failed. Resolves the draft's panel. */
+async function failedDraft(t) {
+  t.life.sleep = async () => undefined;
+  t.fake.state.quickPick = (items) => items[0];
+  const panel = await t.open(1);
+  panel.send({ v: 1, type: 'chat.new' });
+  await waitFor(() => t.all.length === 2, 'the draft tab');
+  const draft = t.all[1];
+  draft.send({ v: 1, type: 'ready' });
+  await waitFor(() => draft.got('transcript.status').some((m) => m.status === 'startFailed'), 'the failure in the tab');
+  return draft;
+}
+
+test('new session: Retry after "not listed yet" takes the session that was started, not a second one', async () => {
+  const t = setup({ start: UNLISTED });
+  try {
+    const draft = await failedDraft(t);
+    let reads = 0;
+    t.panels.sessions.refreshList = () => { reads += 1; if (reads === 3) t.data.sessions = [lateJob()]; };
+    draft.send({ v: 1, type: 'transcript.retry' });
+    await waitFor(() => t.panels.entries.has(sid(777)), 'the tab of the session that was started');
+    assert.equal(t.panels.entries.get(sid(777)).panel, draft);
+    assert.equal(t.calls.start.length, 1, 'nothing is started twice');
+    assert.equal(reads, 3, 'a fresh listing is asked for each look');
+    assert.deepEqual(t.context.workspaceState.keys(), [], 'the note of the job is gone');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('new session: a session that is listed after its tab gave up takes the tab by itself', async () => {
+  const t = setup({ start: UNLISTED });
+  try {
+    const draft = await failedDraft(t);
+    t.data.sessions = [job(776), lateJob()];
+    t.panels.sync();
+    assert.equal(t.panels.entries.get(sid(777)).panel, draft);
+    assert.equal(t.panels.entries.get(sid(777)).startError, '', 'Retry of this tab is the transcript\'s again');
+    assert.equal(t.calls.start.length, 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('new session: a session that takes its tab while Retry still checks the folder stays there; nothing else is started', async () => {
+  const t = setup({ start: UNLISTED });
+  try {
+    const draft = await failedDraft(t);
+    let release;
+    const checked = new Promise((resolve) => { release = resolve; });
+    let asked = 0;
+    t.panels.sessions.starter.off = () => { asked += 1; return checked; };
+    draft.send({ v: 1, type: 'transcript.retry' });
+    await waitFor(() => asked === 1, 'the check of the folder');
+    t.data.sessions = [lateJob()];
+    t.panels.sync();
+    release(false);
+    await flush();
+    await flush();
+    assert.equal(t.calls.start.length, 1, 'no second session');
+    assert.deepEqual([...t.panels.entries.keys()], [sid(1), sid(777)]);
+    assert.equal(t.panels.entries.get(sid(777)).panel, draft);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('new session: Retry starts a new session only when the one it started is not listed after the wait', async () => {
+  let first = true;
+  const t = setup({ start: () => { const result = first ? UNLISTED : { ok: true, jobId: 'aa000778', sessionId: sid(778), row: job(778) }; first = false; return result; } });
+  try {
+    const draft = await failedDraft(t);
+    let reads = 0;
+    t.panels.sessions.refreshList = () => { reads += 1; };
+    draft.send({ v: 1, type: 'transcript.retry' });
+    await waitFor(() => t.panels.entries.has(sid(778)), 'the new session');
+    assert.equal(reads, LIST_ATTEMPTS);
+    assert.equal(t.calls.start.length, 2);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('new session: a window reload while the session starts: the restored tab finds the session, and Retry starts no second one', async () => {
+  let release;
+  const t = setup({ start: async (cwd, isCancelled) => { isCancelled('aa000777'); await new Promise((resolve) => { release = resolve; }); return UNLISTED; } });
+  let saved;
+  try {
+    t.fake.state.quickPick = (items) => items[0];
+    const panel = await t.open(1);
+    panel.send({ v: 1, type: 'chat.new' });
+    await waitFor(() => release, 'the start');
+    saved = { state: [...t.panels.entries.values()].find((e) => e.state.draftId).state, store: t.context.workspaceState };
+  } finally {
+    t.cleanup();
+    release();
+  }
+  const u = setup();
+  try {
+    u.panels.sessions.memento = saved.store;
+    const restored = await u.fake.restorePanel('familiar.panel', saved.state);
+    assert.match([...u.panels.entries.values()][0].startError, /./, 'the start was interrupted');
+    u.data.sessions = [lateJob()];
+    u.panels.sync();
+    assert.equal(u.panels.entries.get(sid(777)).panel, restored);
+    assert.deepEqual(u.calls.start, []);
+    assert.deepEqual(saved.store.keys(), []);
+  } finally {
+    u.cleanup();
+  }
+});
+
+test('new session: closing the tab of a failed start forgets its job; a stored value that is no job id is not used', async () => {
+  const t = setup({ start: UNLISTED });
+  try {
+    const draft = await failedDraft(t);
+    assert.equal(t.context.workspaceState.keys().length, 1);
+    const [key] = t.context.workspaceState.keys();
+    await t.context.workspaceState.update(key, '../x');
+    assert.equal(t.panels.sessions.startedJob([...t.panels.entries.values()].find((e) => e.state.draftId)), undefined);
+    draft.dispose();
+    assert.deepEqual(t.context.workspaceState.keys(), []);
+  } finally {
+    t.cleanup();
   }
 });
 
@@ -286,18 +417,7 @@ test('new session: refused in Restricted Mode with the one explanation; the star
   }
 });
 
-test('new session: the tab limit is checked before anything starts; a session that already has a tab closes the draft', async () => {
-  const t = setup();
-  try {
-    t.fake.state.quickPick = (items) => items[0];
-    for (let i = 1; i <= 30; i += 1) await t.panels.open({ sessionId: sid(i), name: `s${i}`, cwd: DOCS });
-    const panel = t.all[0];
-    panel.send({ v: 1, type: 'chat.new' });
-    await waitFor(() => t.fake.state.messages.some((m) => m.level === 'warning'), 'the limit notice');
-    assert.deepEqual(t.calls.start, [], 'no session started for a tab that cannot open');
-  } finally {
-    t.cleanup();
-  }
+test('new session: a session that already has a tab closes the draft', async () => {
   const u = setup({ start: { ok: true, jobId: 'aa000009', sessionId: sid(9), row: job(9) } });
   try {
     u.fake.state.quickPick = (items) => items[0];
@@ -351,6 +471,81 @@ test('follow: when the job gets a new session id (/clear) the tab moves to it: s
     t.panels.sync();
     assert.equal(t.events.length, again, 'a redraw that changes nothing follows nothing');
     assert.equal(panel.got('init').length, 2);
+  } finally {
+    t.cleanup();
+  }
+});
+
+/** Write a request of session `n` into the shared spool as the hook does, and let the window see it. Resolves the card id. */
+async function askIn(t, n, stamp, ask = { tool_name: 'Write', tool_input: { file_path: path.join(DOCS, 'a.txt'), content: String(stamp) } }) {
+  const id = `${Date.now() - 1000}${String(stamp).padStart(6, '0')}-${stamp}`;
+  const { spool } = t.panels.cards;
+  fs.writeFileSync(spool.paths.req(id), JSON.stringify({ session_id: sid(n), cwd: DOCS, permission_mode: 'default', ...ask }), { mode: 0o600 });
+  await spool.scan();
+  return id;
+}
+
+hookTest('follow: the approval cards go with the tab through /clear: an open card is still answered, the session stays watched, also after a reload', async () => {
+  const t = setup({ rows: { sessions: [job(1)] } });
+  try {
+    const panel = await t.open(1);
+    const { cards } = t.panels;
+    await cards.ready;
+    await cards.sessionSettings(sid(1));
+    const record = cards.recs.get(sid(1));
+    const shown = (id) => panel.got('card.upsert').filter((m) => m.card.id === id).pop();
+    const before = await askIn(t, 1, 7001);
+    await waitFor(() => shown(before), 'the card');
+
+    for (const next of [2, 3]) {
+      t.data.sessions = [job(1, { sessionId: sid(next) })];
+      t.panels.sync();
+      assert.deepEqual([...cards.recs.keys()], [sid(next)], 'one record, under the new session');
+      assert.equal(cards.recs.get(sid(next)), record);
+      assert.deepEqual([cards.approvalsOf(record).state, cards.approvalsOf(record).route], ['pending', 'hook']);
+      await waitFor(() => fs.existsSync(path.join(cards.bindRoot, sid(next))), 'the link to the settings of the first session');
+    }
+    assert.equal(await cards.hasSettingsFile({ state: { sessionId: sid(3) } }), true, 'watched after a reload too');
+
+    const after = await askIn(t, 3, 7002);
+    await waitFor(() => shown(after), 'a request of the new session becomes a card');
+    for (const id of [before, after]) {
+      panel.send({ v: 1, type: 'card.answer', id, choice: 'once' });
+      await waitFor(() => fs.existsSync(cards.spool.paths.dec(id)), 'the decision');
+    }
+  } finally {
+    t.cleanup();
+  }
+});
+
+hookTest('follow: the comments and the note of an open plan go with the tab through /clear, on the card and in the review tab', async () => {
+  const t = setup({ rows: { sessions: [job(1)] } });
+  try {
+    const panel = await t.open(1);
+    const { cards } = t.panels;
+    await cards.ready;
+    const plan = '# Plan\n\n1. Write a.txt.';
+    const id = await askIn(t, 1, 7003, { tool_name: 'ExitPlanMode', tool_input: { plan } });
+    const shown = () => panel.got('card.upsert').filter((m) => m.card.id === id).pop();
+    await waitFor(shown, 'the plan card');
+    panel.send({ v: 1, type: 'plan.review' });
+    const review = await waitFor(() => t.all.find((p) => p.viewType === 'familiar.planReview'), 'the review tab');
+    const page = () => review.got('show').pop();
+    review.send({ type: 'ready' });
+    await waitFor(page, 'the plan on show');
+    review.send({ type: 'add', key: page().key, start: 0, quote: 'Write a.txt.', text: 'Name it b.txt.' });
+    review.send({ type: 'note', key: page().key, note: 'Shorter.' });
+    await waitFor(() => page().comments.length === 1 && page().review.note === 'Shorter.', 'the comment and the note');
+
+    t.data.sessions = [job(1, { sessionId: sid(2) })];
+    t.panels.sync();
+    await waitFor(() => page().session === sid(2), 'the review tab of the new session');
+    assert.deepEqual([page().status, page().comments.length, page().review.note], ['pending', 1, 'Shorter.']);
+    assert.deepEqual(cards.reviews.read(sid(1), page().key), { comments: [], note: '' }, 'moved, not copied');
+    panel.send({ v: 1, type: 'card.answer', id, choice: 'feedback' });
+    await waitFor(() => fs.existsSync(cards.spool.paths.dec(id)), 'the decision');
+    const sent = fs.readFileSync(cards.spool.paths.dec(id), 'utf8');
+    assert.match(sent, /Name it b\.txt\..*Shorter\./);
   } finally {
     t.cleanup();
   }

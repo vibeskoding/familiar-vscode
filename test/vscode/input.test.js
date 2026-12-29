@@ -61,6 +61,18 @@ test('agentRow: the live background job of the session, its folder, and a state 
   }
 });
 
+test('the channel reads the prompt box off the session\'s screen; without a readable screen (Windows) it is unread', async () => {
+  const t = setup({ rows: [row()], platform: 'win32' });
+  try {
+    assert.equal(await t.input.channel.deps.readBox(SID), undefined);
+    const RULE = '─'.repeat(40);
+    t.input.boxScreen = async (sessionId, matchFor) => sessionId === SID && matchFor()([RULE, '❯ my draft', RULE].map((text) => ({ text })));
+    assert.equal(await t.input.channel.deps.readBox(SID), 'my draft');
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('agentRow: a waiting dialog is reported through waitingFor; a bad job id is never used', async () => {
   const t = setup({ rows: [row({ status: 'waiting', waitingFor: 'dialog open' })] });
   try {
@@ -319,6 +331,42 @@ for (const [name, after] of [['another client gives the session another size', {
     }
   });
 }
+
+test('a size that cannot be read once is not a resize: the attach stays, and one that is being written to stays until it can be read again', { skip: !fs.existsSync('/usr/bin/script') }, async () => {
+  const good = { cols: 160, rows: 45 };
+  const answers = [good];
+  let reads = 0;
+  let last = good;
+  const t = setup({ rows: [row()], sizeOf: async () => { reads += 1; if (answers.length) last = answers.shift(); return last; } });
+  const looks = async (n) => { const from = reads; await waitFor(() => reads >= from + n, `${n} size reads`); };
+  try {
+    const terminal = await t.input.open({ jobId: JOB, cwd: path.resolve('work-docs') });
+    answers.push(good, undefined, good, undefined, undefined, good);
+    await looks(9);
+    assert.equal(terminal.isClosed(), false, 'a look that fails is made again');
+    terminal.inUse(true);
+    answers.push(undefined);
+    await looks(6);
+    assert.equal(terminal.isClosed(), false, 'never in the middle of a send');
+    terminal.inUse(false);
+    await waitFor(() => terminal.isClosed(), 'the attach to close when the size stays unknown');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('an attach that is being written to is still closed at once by a real resize', { skip: !fs.existsSync('/usr/bin/script') }, async () => {
+  let size = { cols: 160, rows: 45 };
+  const t = setup({ rows: [row()], sizeOf: async () => size });
+  try {
+    const terminal = await t.input.open({ jobId: JOB, cwd: path.resolve('work-docs') });
+    terminal.inUse(true);
+    size = { cols: 100, rows: 30 };
+    await waitFor(() => terminal.isClosed(), 'the attach to close');
+  } finally {
+    t.cleanup();
+  }
+});
 
 test('open on Windows: the plain attach, with no sh and no stty (the pty stays at the editor default; documented limit)', async () => {
   const t = setup({ platform: 'win32' });

@@ -3,9 +3,6 @@
 // Visual Studio Code theme variable, never a value. `panel-tokens.js` merges them into the one `:root` block, so cards.css uses only
 // names from this table. Values marked "ours" are our design (FC-CRD-07: the other cards follow the permission card at the same size).
 const SIZES = Object.freeze({
-  // The block of verbatim input scrolls inside 160 high and is never cut (FC-CRD-10).
-  'crd-input-height': '160px',
-  'crd-preview-height': '120px',
   // The region above the composer takes at most this much of the panel; longer lists scroll (ours).
   'crd-region-max-height': '45vh',
   // The least room the card region keeps while it holds a card: its header line and the four choices of a permission card (4 x 25 + the header line + a gap; the rest of

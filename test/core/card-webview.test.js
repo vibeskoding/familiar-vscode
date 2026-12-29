@@ -148,7 +148,7 @@ function load() {
   const context = {
     document: { getElementById: (id) => ids[id] || null, createElement: make, createElementNS: (ns, tag) => make(tag), createTextNode: (data) => Object.assign(make('#text'), { data }) },
     Event: class { constructor(type) { this.type = type; } },
-    window: { dispatchEvent: () => true, addEventListener: (type, fn) => { (windowListeners[type] = windowListeners[type] || []).push(fn); }, familiarPanel: { protocol: V, post: (type, payload) => posted.push({ ...payload, type }), placePopover: () => {}, opened: () => {} }, familiarCardLogic: LOGIC },
+    window: { dispatchEvent: () => true, addEventListener: (type, fn) => { (windowListeners[type] = windowListeners[type] || []).push(fn); }, familiarPanel: { protocol: V, post: (type, payload) => posted.push({ ...payload, type }), placePopover: () => {}, opened: () => {}, steady: () => ({ holds: () => false, drawn: () => undefined, closed: () => undefined }) }, familiarCardLogic: LOGIC },
     JSON, Object, Array, String, Number, Date, Math,
   };
   vm.runInNewContext(SOURCE, context, { filename: 'cards.js' });
@@ -327,7 +327,7 @@ test('answered, answered elsewhere and expired cards collapse to one line; a cli
   assert.equal(open.byClass('crd-title')[0].textContent, 'Expired', 'the outcome heads the entry, not the question it asked');
   assert.equal(open.byClass('crd-readonly')[0].attrs['aria-label'], 'Expired');
   assert.ok(!open.textContent.includes('Run this command?'), 'an answered entry never reads as an open question');
-  assert.equal(open.byClass('crd-readonly')[0].byClass('crd-time')[0].textContent, open.byClass('crd-line')[0].byClass('crd-time')[0].textContent, 'with the time it was settled');
+  assert.equal(open.byClass('crd-readonly')[0].byClass('crd-time')[0].textContent, open.byClass('crd-done-row')[0].byClass('crd-time')[0].textContent, 'with the time it was settled');
   assert.deepEqual(open.byClass('crd-expiry'), [], 'no cause from the host: no line claims one');
   assert.deepEqual(open.byClass('crd-btn'), [], 'no button of any kind');
   open.byClass('crd-line')[0].click();

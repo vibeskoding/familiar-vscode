@@ -56,9 +56,39 @@ test('a search that finishes shows its results and its count', async () => {
   try {
     await t.searching.run('alpha');
     assert.equal(t.provider.results.length, ENTRIES);
-    assert.equal(t.view.description, `"alpha" · ${ENTRIES} session(s)`);
+    assert.equal(t.view.description, `"alpha" · ${ENTRIES} sessions`);
     assert.equal(t.view.message, undefined);
     assert.equal(t.provider.changes, 1);
+  } finally {
+    t.done();
+  }
+});
+
+test('a search with no match says so in the view, until a search that has one or an empty query', async () => {
+  let messages = [];
+  const t = setup(async (files) => files.map(() => messages));
+  try {
+    await t.searching.run('  zzzz\nnothing ');
+    assert.deepEqual(t.provider.results, []);
+    assert.equal(t.view.message, 'No session matches "zzzz nothing".');
+    messages = [message('alpha beta')];
+    await t.searching.run('alpha');
+    assert.equal(t.view.message, undefined);
+    messages = [];
+    await t.searching.run('zzzz');
+    assert.equal(t.view.message, 'No session matches "zzzz".');
+    await t.searching.run('');
+    assert.equal(t.view.message, undefined);
+  } finally {
+    t.done();
+  }
+});
+
+test('one match is one session', async () => {
+  const t = setup(async (files) => files.map((f, i) => (i ? [] : [message('alpha beta')])));
+  try {
+    await t.searching.run('alpha');
+    assert.equal(t.view.description, '"alpha" · 1 session');
   } finally {
     t.done();
   }

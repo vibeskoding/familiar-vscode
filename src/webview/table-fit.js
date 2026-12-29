@@ -1,11 +1,10 @@
 'use strict';
 // A table wider than its box gives up room in steps (the stylesheet): `snug` tightens its cells and lets names and paths break at a
-// slash or hyphen, `narrow` drops the width floor of long code, `squeeze` lets every word break; only a table that still does not
-// fit scrolls. Measured, not guessed from a
-// width: it depends on the number of columns, their words and the font.
+// slash or hyphen, `narrow` lowers the width floor of long code, paths and links. A word is never broken to fit (owner, 2026-12-29): a table that
+// still does not fit scrolls sideways in its box. Measured, not guessed from a width: it depends on the number of columns, their words and the font.
 
 /** The steps, mildest first; each is added to the ones before it. */
-const STEPS = ['snug', 'narrow', 'squeeze'];
+const STEPS = ['snug', 'narrow'];
 /** A Markdown table and a CSV or TSV table that wraps: the box that carries the steps, and the box inside it that would scroll. */
 const WRAPPERS = 'div.table, div.data-view';
 const SCROLLERS = '.table-scroll, .data-scroll.wraps';

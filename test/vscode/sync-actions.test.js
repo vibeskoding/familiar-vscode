@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { setTimeout: delay } = require('node:timers/promises');
 const { setup, sid: panelSid, DOCS } = require('./panel-fixture');
 const { window, job, sid, FOLDER, DEAD_PID } = require('./folders-fixture');
 const { FakeTabInputWebview } = require('./fake-vscode');
@@ -37,7 +38,8 @@ test('a failing subscriber does not keep the others from hearing; a disposed one
 
 test('the queued line: absent for none, names the count otherwise', () => {
   assert.equal(queuedLine(0), undefined);
-  assert.equal(queuedLine(2), '2 queued message(s) of its chat tab are discarded.');
+  assert.equal(queuedLine(1), '1 queued message of its chat tab is discarded.');
+  assert.equal(queuedLine(2), '2 queued messages of its chat tab are discarded.');
 });
 
 // ---------- the panel's answers ----------
@@ -151,6 +153,48 @@ test('a restored tab whose session is gone closes; one whose session is there st
   }
 });
 
+test('after a reload a tab whose job another window removed closes but keeps its queued messages and plan comments; a deleted one loses them', async () => {
+  for (const [name, onDisk, kept] of [['handed off or dismissed', true, true], ['deleted', false, false]]) {
+    const w = watching([]);
+    const t = setup({ rows: { sessions: [] } });
+    try {
+      if (onDisk) fs.writeFileSync(path.join(w.configDir, 'projects', 'p', `${panelSid(1)}.jsonl`), '{}\n');
+      t.panels.goneReason = (state) => w.watch.goneReason(state);
+      const dropped = [];
+      t.panels.planReview.store.drop = (id) => dropped.push(id);
+      await t.context.globalState.update(QUEUE_KEY, { [panelSid(1)]: [held('later')] });
+      await t.panels.open({ sessionId: panelSid(1), name: 'Session 1', cwd: DOCS });
+      const state = { ...t.panels.entries.get(panelSid(1)).state, jobId: 'abcd0001' };
+      t.all.at(-1).dispose();
+      const restored = t.fake.vscode.window.createWebviewPanel('familiar.panel', state.title, {}, {});
+      await t.fake.state.serializers.get('familiar.panel').deserializeWebviewPanel(restored, state);
+      await waitFor(() => restored.disposed, `${name}: the tab to close`);
+      await flush();
+      assert.deepEqual(dropped, kept ? [] : [panelSid(1)], name);
+      const queued = () => Boolean(t.context.globalState.get(QUEUE_KEY)[panelSid(1)]);
+      if (kept) assert.ok(queued(), name);
+      else await waitFor(() => !queued(), `${name}: the queue to be discarded`);
+    } finally {
+      t.cleanup();
+      w.cleanup();
+    }
+  }
+});
+
+test('a config folder that cannot be read is no delete', async () => {
+  const w = watching([]);
+  const { readdir } = fs.promises;
+  try {
+    fs.promises.readdir = async () => { throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); };
+    assert.equal(await w.watch.goneReason({ sessionId: panelSid(1) }), undefined);
+    await w.watch.transcriptGone(path.join(w.configDir, 'projects', 'p', `${panelSid(1)}.jsonl`));
+    assert.deepEqual(w.gone(), []);
+  } finally {
+    fs.promises.readdir = readdir;
+    w.cleanup();
+  }
+});
+
 test('a restored preview of a deleted session closes; of a session that is there it is drawn again', async () => {
   for (const [reason, open] of [[REASONS.deleted, false], [undefined, true]]) {
     const t = setup();
@@ -173,11 +217,13 @@ function watching(rows = []) {
   const { SessionWatch } = require('../../src/vscode/session-watch');
   const events = new SessionEvents();
   const seen = [];
-  events.subscribe((e) => seen.push(e));
+  /** The order of what the watcher says: `noted` before each `changed`. */
+  const said = [];
+  events.subscribe((e) => { seen.push(e); said.push(e.type); });
   const configDir = path.join(tempDir('test-watch-'), 'claude');
   fs.mkdirSync(path.join(configDir, 'projects', 'p'), { recursive: true });
   const watch = new SessionWatch({
-    events, life: t.life, configDir, list: async () => rows, settleMs: 5, coalesceMs: 5,
+    events, life: t.life, configDir, list: async () => rows, noted: () => said.push('noted'), settleMs: 5, coalesceMs: 5,
     sessionOfJob: (id) => (id === 'abcd0001' ? panelSid(1) : undefined),
   });
   // The watchers hand their work to these three; keeping its promises lets a test wait for the work itself, however slow the file system is.
@@ -199,7 +245,7 @@ function watching(rows = []) {
   const [projects, jobs] = t.fake.state.watchers.slice(-2);
   const uri = (...parts) => t.fake.vscode.Uri.file(path.join(configDir, ...parts));
   return {
-    watch, events, seen, configDir, projects, jobs, uri, settled,
+    watch, events, seen, said, configDir, projects, jobs, uri, settled,
     gone: () => seen.filter((e) => e.type === 'gone').map((e) => [e.sessionId, e.reason]),
     cleanup() {
       for (const d of disposables) d.dispose();
@@ -245,6 +291,27 @@ test('a job removed outside is a dismiss; not when Familiar removed it, when it 
   }
 });
 
+test('a job another window removed after a hand-off is no dismiss while a process has the session; without one its held messages are kept', async () => {
+  const chat = { sessionId: panelSid(1), kind: 'interactive', pid: DEAD_PID };
+  const cases = [
+    ['handed to a chat panel', [chat], true, []],
+    ['a process of another session', [{ ...chat, sessionId: panelSid(2) }], true, [[REASONS.dismissed, false]]],
+    ['dismissed, the conversation is on disk', [], true, [[REASONS.dismissed, false]]],
+    ['dismissed, no conversation', [], false, [[REASONS.dismissed, true]]],
+  ];
+  for (const [name, rows, onDisk, expected] of cases) {
+    const w = watching(rows);
+    try {
+      if (onDisk) fs.writeFileSync(path.join(w.configDir, 'projects', 'p', `${panelSid(1)}.jsonl`), '{}\n');
+      w.jobs.deleted.fire(w.uri('jobs', 'abcd0001'));
+      await w.settled();
+      assert.deepEqual(w.seen.filter((e) => e.type === 'gone').map((e) => [e.reason, e.purge]), expected, name);
+    } finally {
+      w.cleanup();
+    }
+  }
+});
+
 test('a job state write is a change only when its name, state, session or folder differ', async () => {
   const w = watching();
   try {
@@ -273,6 +340,8 @@ test('goneReason: deleted, dismissed, present, and unknown when the listing fail
     fs.writeFileSync(path.join(w.configDir, 'projects', 'p', `${panelSid(1)}.jsonl`), '{}\n');
     assert.equal(await gone({ sessionId: panelSid(1) }), undefined, 'a saved session');
     assert.equal(await gone({ sessionId: panelSid(1), jobId: 'abcd0001' }), REASONS.dismissed);
+    w.watch.list = async () => [{ sessionId: panelSid(1), kind: 'interactive', pid: DEAD_PID }];
+    assert.equal(await gone({ sessionId: panelSid(1), jobId: 'abcd0001' }), undefined, 'a chat panel has it now');
     w.watch.list = async () => { throw new Error('no CLI'); };
     assert.equal(await gone({ sessionId: panelSid(2) }), undefined);
   } finally {
@@ -318,7 +387,7 @@ test('sidebar Delete closes the open tab, and the question names the queued mess
     await t.command('familiar.deletePermanently', rowOf(2));
     await waitFor(() => panel.disposed, 'the tab to close');
     assert.equal(other.disposed, false);
-    assert.match(t.messages('warning')[0].detail, /2 queued message\(s\) of its chat tab are discarded\./);
+    assert.match(t.messages('warning')[0].detail, /2 queued messages of its chat tab are discarded\./);
     assert.equal(t.run.context.globalState.get(QUEUE_KEY)[sid(2)], undefined);
   } finally {
     t.cleanup();
@@ -455,5 +524,56 @@ test('custom grouping lists the sessions directly while there is no group; the f
     await until(['Chat 1', 'Chat 2'], 'the flat list again');
   } finally {
     t.cleanup();
+  }
+});
+
+test('a change is noted before it is published, also one that a burst folds away', async () => {
+  const w = watching();
+  try {
+    w.said.length = 0;
+    w.watch.poke();
+    w.watch.poke();
+    assert.deepEqual(w.said, ['noted', 'changed', 'noted']);
+    await w.settled();
+    assert.equal(w.said.filter((s) => s === 'changed').length, 2);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('a session file is a change when its session starts, does something else or ends; a wait that a hook answers at once is none', async () => {
+  const w = watching();
+  const dir = path.join(w.configDir, 'sessions');
+  const file = path.join(dir, '4242.json');
+  const write = (status, more = {}) => fs.writeFileSync(file, JSON.stringify({ pid: 4242, sessionId: panelSid(1), status, statusUpdatedAt: Date.now(), ...more }));
+  const changes = () => w.seen.filter((e) => e.type === 'changed').length;
+  const next = async (act, what) => {
+    const before = changes();
+    act();
+    await waitFor(() => changes() > before, what, 2000);
+    await w.settled();
+  };
+  const still = async (act, what) => {
+    const before = changes();
+    act();
+    await delay(400);
+    assert.equal(changes(), before, what);
+  };
+  try {
+    assert.equal(w.watch.isWatching(), false, 'no folder yet');
+    fs.mkdirSync(dir);
+    assert.equal(w.watch.isWatching(), true, 'watched once it is there');
+    await next(() => write('busy'), 'a start');
+    await still(() => write('busy', { tokens: 5 }), 'other fields do not count');
+    await still(() => { write('waiting', { waitingFor: 'permission prompt' }); setTimeout(() => write('busy'), 200); }, 'answered at once');
+    await delay(700);
+    await next(() => write('waiting', { waitingFor: 'permission prompt' }), 'a wait that stays');
+    await next(() => write('idle'), 'the end of a turn');
+    await next(() => fs.unlinkSync(file), 'the end of the session');
+    fs.rmdirSync(dir);
+    await waitFor(() => w.watch.sessions === undefined, 'the watcher of a deleted folder to close');
+    assert.equal(w.watch.isWatching(), false);
+  } finally {
+    w.cleanup();
   }
 });

@@ -9,9 +9,7 @@
 const SIZES = Object.freeze({
   // Frame (LC-320, LC-322, LC-333). The shell (radius, insets, title row, text, buttons) follows the UI standard (docs/ui-standard.md, 2026-12-25)
   // and is written as its `ui-*` tokens; the list geometry below stays as measured.
-  'agt-width': '560px',
   'agt-width-wide': '1000px',
-  'agt-margin': '32px',
   'agt-max-height': '70%',
   'agt-radius': 'var(--familiar-ui-radius)',
   'agt-layer': '10',

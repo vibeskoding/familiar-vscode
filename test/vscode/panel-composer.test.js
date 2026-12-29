@@ -3,6 +3,7 @@
 // does (send, stop, mode, model, attach, paste, mention, menu rows), the refusals, and teardown. No terminal, no CLI, no real ~/.claude.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { NOTES: BOX_NOTE } = require('../../src/core/prompt-box');
 const fs = require('fs');
 const path = require('path');
 
@@ -186,6 +187,23 @@ test('send: the text goes through the channel as one message with its client id;
     assert.deepEqual(panel.got('composer.attachments').at(-1).items, [], 'sent chips are gone');
   } finally {
     fs.rmSync(path.join(DOCS, 'notes.md'), { force: true });
+    t.cleanup();
+  }
+});
+
+test('send: over a draft in the CLI\'s box the text comes back with the reason; a box that could not be read is said once the message is out', async () => {
+  const { t, panel, input } = await open();
+  try {
+    input.state.sendResult = { status: 'refused', reason: 'draft' };
+    panel.send({ v: 1, type: 'composer.send', text: 'continue', clientId: 'c1', attachments: [] });
+    await waitFor(() => panel.got('input.refused').length > 0, 'the refusal');
+    assert.deepEqual(panel.got('input.refused').map((m) => [m.clientId, m.reason]), [['c1', 'draft']]);
+    assert.deepEqual(notices(panel).filter(Boolean), [BOX_NOTE.draft]);
+    input.state.sendResult = { status: 'sent', boxUnread: true };
+    panel.send({ v: 1, type: 'composer.send', text: 'hi', clientId: 'c2', attachments: [] });
+    await waitFor(() => notices(panel).includes(BOX_NOTE.unread), 'the note');
+    assert.equal(panel.got('input.refused').length, 1);
+  } finally {
     t.cleanup();
   }
 });
@@ -1203,6 +1221,33 @@ test('Clear session asks first, then types /clear; export copies the whole sessi
   }
 });
 
+test('export: a file that cannot be written is named in the note, and a target on another file system goes there', async () => {
+  const input = makeInput();
+  const t = setup({ input });
+  try {
+    const panel = await t.open(1);
+    const file = path.join(t.configDir, 'projects', '-docs', `${sid(1)}.jsonl`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ type: 'user', timestamp: '2026-12-22T10:00:00.000Z', message: { role: 'user', content: 'Hello \u{1F600}' } })}\n`);
+    const { Uri } = t.fake.vscode;
+    t.fake.state.quickPick = (items) => items[1];
+    const notes = () => panel.got('composer.notice').map((m) => [m.tone, m.text]);
+    const exportTo = async (uri) => {
+      const before = notes().length;
+      t.fake.state.saveDialog = async () => uri;
+      panel.send({ v: 1, type: 'composer.command', id: 'export' });
+      await waitFor(() => notes().length > before, 'the note');
+      return notes().at(-1);
+    };
+    assert.deepEqual(await exportTo(Uri.file(path.join(t.configDir, 'no-such-folder', 'out.md'))), ['error', 'out.md could not be written']);
+    const remote = Uri.from({ scheme: 'vscode-vfs', path: '/repo/chat.md' });
+    assert.deepEqual(await exportTo(remote), ['info', 'Saved chat.md']);
+    assert.match(t.fake.state.written.get(remote.toString()), /Hello \u{1F600}/u);
+  } finally {
+    t.cleanup();
+  }
+});
+
 // ---------- what the CLI says it supports (the capability snapshot) ----------
 
 const capsFixture = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'cli-capabilities', `${name}.json`), 'utf8'));
@@ -1688,6 +1733,52 @@ test('growth: reads never overlap and a burst of growth costs a bounded number o
     await waitFor(() => !t.panels.composer.state(entry).live, 'the reads end');
     assert.equal(overlapped, false);
     assert.ok(reads <= 3, `50 growth events made ${reads} listings`);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('growth in the middle of a turn: the CLI is asked at most once in 3 s, and the end of the turn at once', async () => {
+  const input = makeInput();
+  input.state.row.state = input.state.row.row.state = 'working';
+  const { t, panel, entry } = await open({ input });
+  try {
+    assert.equal(entry.composer.facts.working, true);
+    let fresh = 0;
+    const original = input.agentRow;
+    input.agentRow = async (id, options = {}) => {
+      if (!options.maxAgeMs) fresh += 1;
+      return original(id, options);
+    };
+    entry.tx = { inited: true, session: { turnOpen: true, turnState: () => ({ open: true, phase: 'run', since: 1, tokens: 0 }) } };
+    for (let i = 0; i < 40; i += 1) {
+      t.panels.composer.onGrow(entry);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.ok(fresh <= 1, `a second of growth made ${fresh} listings`);
+    entry.tx.session.turnOpen = false;
+    input.state.row.state = input.state.row.row.state = 'done';
+    const at = Date.now();
+    t.panels.composer.onGrow(entry);
+    await waitFor(() => panel.got('composer.session').at(-1).working === false, 'the footer says idle');
+    assert.ok(Date.now() - at < 1000, 'not at the next look');
+  } finally {
+    entry.tx = undefined;
+    t.cleanup();
+  }
+});
+
+test('a redraw of the views gives the open tabs the listing it was made from: none asks for another', async () => {
+  const { t, input, entry } = await open();
+  try {
+    const ages = [];
+    const original = input.agentRow;
+    input.agentRow = async (id, options = {}) => { ages.push(options.maxAgeMs || 0); return original(id, options); };
+    input.holder = async (id, options = {}) => { ages.push(options.maxAgeMs || 0); return null; };
+    t.data.sessions = [{ ...input.state.row.row, name: 'Session 1' }];
+    t.panels.sync();
+    await waitFor(() => ages.length >= 2 && !entry.composer.live, 'the footer read');
+    assert.ok(ages.every((age) => age > 0), `ages asked for: ${ages}`);
   } finally {
     t.cleanup();
   }

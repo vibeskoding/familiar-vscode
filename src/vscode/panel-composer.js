@@ -12,6 +12,7 @@ const attachments = require('../core/composer-attachments');
 const refs = require('../core/attachment-refs');
 const reuse = require('../core/reuse-message');
 const messageCopy = require('../core/message-copy');
+const { NOTES: BOX_NOTE } = require('../core/prompt-box');
 const { splitImageMentions } = require('../core/message-images');
 const claudeSettings = require('../core/claude-settings');
 const compactWindow = require('../core/compact-window');
@@ -53,6 +54,8 @@ const REFRESH_MS = 20000;
 const TRACK_MS = 1000;
 /** After a live read caused by transcript growth, the next one waits this long: a tool-heavy turn grows the file many times a second, one listing is a process spawn. */
 const LIVE_GAP_MS = 200;
+/** While the session is known to work and its turn goes on, growth says nothing new: the listing is asked again at most this often (a wait for the user shows in it). */
+const LIVE_KNOWN_MS = 3000;
 /** A holder listing (a full one, with the process snapshot) up to this old is good enough for a footer read caused by growth. */
 const HOLDER_LIVE_AGE_MS = 5000;
 /** The footer read that follows a live read reuses its listing: one made this moment ago is not made again. */
@@ -111,6 +114,8 @@ const SEND_ROW_AGE_MS = 2000;
 
 /** The delivery results after which the CLI never got the text. */
 const WRITTEN_NOTHING = new Set(['refused', 'noLive', 'failed', 'detach']);
+/** Those after which the CLI has a command. */
+const TYPED = new Set(['sent', 'queued']);
 /** The pending effort as the page is told it, or null. */
 const shownAsk = (ask) => (ask ? { level: ask.level, state: ask.state } : null);
 const isCompact = (text) => {
@@ -136,6 +141,8 @@ class ComposerState {
     this.stopping = undefined;
     this.auto = autoCompact.initial();
     this.autoTimer = undefined;
+    /** How many `/compact` are being typed now (typingCompact). */
+    this.typingCompact = 0;
     /** Follows a compaction while the tab is hidden, when the footer's clock stands still. */
     this.hiddenTimer = undefined;
     this.hiddenReading = false;
@@ -294,6 +301,14 @@ class PanelComposer {
     this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars).slice(0, protocol.MAX_NOTICE_CHARS), tone, ...(action ? { action } : {}) }));
   }
 
+  /** Say that the CLI's prompt box was left as it was: over the user's draft (nothing was sent), or because it could not be read. False when `result` is neither. */
+  boxNote(entry, result) {
+    const draft = result.status === 'refused' && result.reason === 'draft';
+    if (!draft && !result.boxUnread) return false;
+    this.panels.post(entry, panelProtocol.message('composer.notice', { text: draft ? BOX_NOTE.draft : BOX_NOTE.unread, tone: draft ? 'error' : 'info' }));
+    return true;
+  }
+
   // ---------- keeping the footer current ----------
 
   /** The page is ready: send the chips it may keep, the footer facts and the menu, and start the slow clock. */
@@ -330,7 +345,13 @@ class PanelComposer {
     if (this.disposed || entry.disposed) return;
     const every = composer.fast ? HOLDER_POLL_MS : REFRESH_MS;
     if (this.status) this.status.start(entry);
-    composer.timer = setInterval(() => this.refresh(entry, { maxAgeMs: composer.fast ? HOLDER_POLL_MS : REFRESH_MS * 3 }).catch(NOOP), every);
+    const maxAgeMs = composer.fast ? HOLDER_POLL_MS : REFRESH_MS * 3;
+    composer.timer = setInterval(() => this.refresh(entry, { maxAgeMs: this.timedAge(maxAgeMs) }).catch(NOOP), every);
+  }
+
+  /** The listing age a timer or a redraw may accept instead of `ms`: a settled listing is as good as a new one (sources.js `timedAge`). */
+  timedAge(ms) {
+    return typeof this.input.timedAge === 'function' ? this.input.timedAge(ms) : ms;
   }
 
   /** Read-only sessions are read at the holder poll rate, others at the slow one; the timer restarts only when that changes. */
@@ -400,7 +421,7 @@ class PanelComposer {
     if (row) return {};
     const holder = typeof this.input.holder === 'function' ? await this.input.holder(sessionId, { maxAgeMs: 0 }).catch(() => null) : null;
     const composer = this.state(entry);
-    if (holder) return composer.held && composer.held.tab ? { continues: true } : { held: true };
+    if (holder) return composer.held && composer.held.tab ? { continues: true } : { held: true, holder };
     const plan = await resume.resumePlan({ sessionId, cwd, configDir: this.configDir, listed });
     composer.blocked = plan.blocked;
     composer.resumeCwd = plan.cwd;
@@ -410,10 +431,18 @@ class PanelComposer {
   /** Continue the session first when it is not running; false when it could not be (said in the panel). For Retry and Send now. */
   async continueIfStopped(entry) {
     const found = await this.continuationFor(entry);
+    if (found.blocked || found.held) this.noteUnreachable(entry, found);
     if (!found.continues) return !found.blocked && !found.held;
     const outcome = await this.continueHere(entry);
     if (!outcome.ok) this.noteHeld(entry, outcome.reason);
     return outcome.ok;
+  }
+
+  /** Why nothing can be typed into the session now: `blocked`, the reason it cannot be continued, else `holder`, who has it open. */
+  noteUnreachable(entry, { blocked, holder }) {
+    if (blocked) this.note(entry, `st.blocked.${blocked}`);
+    else if (holder === HOLDERS.editor) this.noteHeld(entry, 'noTab');
+    else this.note(entry, 'st.readonly.exit', 'error', { client: holder || copy('st.readonly.unknown') });
   }
 
   noteHeld(entry, reason) {
@@ -472,7 +501,7 @@ class PanelComposer {
     const records = await this.input.records(sessionId, { cwd, maxAgeMs: 0 });
     if (composer.hiddenTimer === undefined) return;
     composer.records = records;
-    await this.autoCompactStep(entry, records, { live: Boolean(row) && this.active, working: Boolean(row) && row.state === 'working', waiting: Boolean(row) && isWaiting(row) });
+    await this.autoCompactStep(entry, records, { live: Boolean(row) && this.active, working: Boolean(row) && row.state === 'working', waiting: Boolean(row) && isWaiting(row) }, { gone: !row });
   }
 
   /** The tab became visible or hidden: the clock only runs while it is seen. */
@@ -496,6 +525,7 @@ class PanelComposer {
     const composer = this.state(entry);
     this.stopTimer(entry);
     clearTimeout(composer.growTimer);
+    clearTimeout(composer.liveTimer);
     if (this.status) this.status.drop(entry);
     composer.attachments.clear();
     composer.pending.clear();
@@ -609,7 +639,7 @@ class PanelComposer {
     payload.draft = this.draft(entry);
     payload.working = payload.working && payload.live;
     composer.records = records;
-    payload.compacting = await this.autoCompactStep(entry, records, payload);
+    payload.compacting = await this.autoCompactStep(entry, records, payload, { gone: listed && !row });
     payload.compactQueued = composer.auto.phase === 'compacting' && Boolean(composer.auto.queued);
     if (this.disposed || entry.disposed || !entry.ready) return;
     this.settleEffort(composer, sessionId, records, payload);
@@ -667,15 +697,17 @@ class PanelComposer {
   /**
    * One step of the auto-compact machine (src/core/auto-compact.js) on the records just read: sends `/compact` once for a "Prompt is too long" error the CLI
    * did not handle itself, queues the failed message again, reports a failed compaction with a Compact now retry, and looks again after a wait. Returns
-   * whether a compaction is in flight (the footer ring and the transcript show it). O(records).
+   * whether a compaction is in flight (the footer ring and the transcript show it). `gone`: the listing was read and has no job for the session. O(records).
    */
-  async autoCompactStep(entry, records, payload) {
+  async autoCompactStep(entry, records, payload, { gone = false } = {}) {
     const composer = this.state(entry);
     const sessionId = entry.state.sessionId;
-    if (!sessionId || !payload.live) return false;
-    // A queued /compact stays queued while the turn waits for an answer.
-    const working = payload.working || (composer.auto.queued && payload.waiting === true);
-    const result = autoCompact.step(composer.auto, { records, working, enabled: this.autoCompactOn() !== false, now: this.clock(), delayMs: this.autoCompactDelayMs });
+    // The job ended while it compacted: nothing will write the boundary any more, so the compaction is over now, not after the usual wait.
+    const ended = gone && composer.auto.phase === 'compacting';
+    if (!sessionId || (!payload.live && !ended)) return false;
+    // A queued /compact stays queued while the turn waits for an answer, and one still being typed is no compaction that ended without a trace.
+    const working = payload.working || (composer.auto.queued && payload.waiting === true) || (composer.typingCompact > 0 && !ended);
+    const result = autoCompact.step(composer.auto, { records, working, enabled: this.autoCompactOn() !== false, now: this.clock(), delayMs: ended ? 0 : this.autoCompactDelayMs });
     composer.auto = result.state;
     for (const effect of result.effects) {
       if (effect.type === 'wait') {
@@ -712,13 +744,24 @@ class PanelComposer {
     return () => { composer.auto = before; };
   }
 
+  /** Resolves `sending`, a `/compact` on its way into the CLI (an attach, a look at the box): until then an idle session does not count as one that did not compact. */
+  async typingCompact(entry, sending) {
+    const composer = this.state(entry);
+    composer.typingCompact += 1;
+    try {
+      return await sending;
+    } finally {
+      composer.typingCompact -= 1;
+    }
+  }
+
   /**
    * The automatic compaction: `/compact` through the input channel once, and the failed message as a held item (send now, edit, remove) that goes out
    * when the compaction ends. It is held before `/compact` is typed, so a compaction that ends during that send releases it too.
    */
   async sendAutoCompact(entry, sessionId, prompt) {
     const held = typeof prompt === 'string' ? this.queue.holdForCompaction(entry, prompt) : undefined;
-    const result = await this.input.send(sessionId, '/compact');
+    const result = await this.typingCompact(entry, this.input.send(sessionId, '/compact'));
     if (result.status === 'refused' || result.status === 'failed' || result.status === 'noLive') {
       const composer = this.state(entry);
       composer.auto = { ...composer.auto, phase: 'idle' };
@@ -759,10 +802,14 @@ class PanelComposer {
     composer.pending.set(clientId, { text, state: 'queued' });
     this.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId, state: 'queued', text: text.slice(0, protocol.MAX_SEND_CHARS) }] }));
     const undo = isCompact(text) ? this.expectCompaction(entry) : undefined;
-    const sending = this.input.send(sessionId, text, { clientId });
+    const send = this.input.send(sessionId, text, { clientId });
+    const sending = undo ? this.typingCompact(entry, send) : send;
     this.track();
     const result = await sending;
-    if (result.status === 'refused' || result.status === 'noLive') composer.pending.delete(clientId);
+    if (result.status === 'refused' || result.status === 'noLive') {
+      composer.pending.delete(clientId);
+      this.queue.refused(entry, { clientId, text });
+    }
     if (undo && WRITTEN_NOTHING.has(result.status)) undo();
     this.report(entry, clientId, result);
     this.track();
@@ -790,6 +837,33 @@ class PanelComposer {
       composer.liveAgain = true;
       return;
     }
+    const wait = this.midTurn(entry) ? (composer.liveAt || 0) + LIVE_KNOWN_MS - this.clock() : 0;
+    if (wait > 0) {
+      this.readLater(entry, composer, wait);
+      return;
+    }
+    this.readLive(entry, composer);
+  }
+
+  /** The session is known to work and its transcript shows the turn going on: what the listing would say is known. O(1). */
+  midTurn(entry) {
+    const { facts } = this.state(entry);
+    return Boolean(facts && facts.working && entry.tx && entry.tx.inited && entry.tx.session.turnOpen);
+  }
+
+  /** One more look after `wait` ms, so that the last growth of a burst is never the one that was skipped. */
+  readLater(entry, composer, wait) {
+    if (composer.liveTimer !== undefined) return;
+    composer.liveTimer = setTimeout(() => {
+      composer.liveTimer = undefined;
+      if (!this.disposed && !entry.disposed && entry.ready && !composer.live) this.readLive(entry, composer);
+    }, wait);
+    if (typeof composer.liveTimer.unref === 'function') composer.liveTimer.unref();
+  }
+
+  readLive(entry, composer) {
+    clearTimeout(composer.liveTimer);
+    composer.liveTimer = undefined;
     composer.live = true;
     this.liveReads(entry, composer).catch(NOOP).finally(() => { composer.live = false; });
   }
@@ -799,7 +873,7 @@ class PanelComposer {
     if (composer.growTimer !== undefined) return;
     composer.growTimer = setTimeout(() => {
       composer.growTimer = undefined;
-      this.refresh(entry, { maxAgeMs: LIVE_SHARE_MS, holderAgeMs: HOLDER_LIVE_AGE_MS }).catch(NOOP);
+      this.refresh(entry, { maxAgeMs: this.midTurn(entry) ? LIVE_KNOWN_MS : LIVE_SHARE_MS, holderAgeMs: HOLDER_LIVE_AGE_MS }).catch(NOOP);
     }, GROW_REFRESH_MS);
     if (typeof composer.growTimer.unref === 'function') composer.growTimer.unref();
   }
@@ -807,11 +881,16 @@ class PanelComposer {
   async liveReads(entry, composer) {
     do {
       composer.liveAgain = false;
+      composer.liveAt = this.clock();
       const row = await this.input.agentRow(entry.state.sessionId, { maxAgeMs: 0 }).catch(() => undefined);
       if (this.disposed || entry.disposed || !entry.ready) return;
       const working = Boolean(row) && row.state === 'working';
       this.setWorking(entry, working);
       if (!composer.facts || composer.facts.working !== working) await this.refresh(entry, { maxAgeMs: LIVE_SHARE_MS, holderAgeMs: HOLDER_LIVE_AGE_MS });
+      if (composer.liveAgain && this.midTurn(entry)) {
+        this.readLater(entry, composer, LIVE_KNOWN_MS);
+        return;
+      }
       if (composer.liveAgain) await new Promise((resolve) => nodeTimers.setTimeout(resolve, LIVE_GAP_MS).unref());
     } while (composer.liveAgain && !this.disposed && !entry.disposed);
   }
@@ -950,26 +1029,42 @@ class PanelComposer {
    */
   report(entry, clientId, result) {
     const refusal = result.status === 'refused' || result.status === 'noLive';
-    if (result.status === 'refused') this.note(entry, REFUSED_NOTE[result.reason] || 'cmp.note.failed', result.reason === 'waiting' ? 'wait' : 'error');
-    else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
+    const told = this.boxNote(entry, result);
+    if (result.status === 'refused') {
+      if (!told) this.note(entry, REFUSED_NOTE[result.reason] || 'cmp.note.failed', result.reason === 'waiting' ? 'wait' : 'error');
+    } else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
     else if (result.status === 'failed') this.note(entry, 'cmp.note.failed');
     else return;
     if (refusal && result.reason === 'waiting') this.offerTerminal(entry);
     if (clientId && refusal) this.panels.post(entry, panelProtocol.message('input.refused', { clientId, reason: String(result.reason || result.status).slice(0, 20) }));
   }
 
-  /** Nothing of `msg` was typed: the page takes its bubble back and puts the text in the box again, or the queue keeps it when there is no page. */
+  /**
+   * Nothing of `msg` was typed: the page takes its bubble back and puts the text in the box again, or asks for it above the box (`queue.undo`)
+   * when the box holds something else by then. Without a page the queue keeps it.
+   */
   turnAway(entry, msg, reason) {
-    if (!this.keepUnsent(entry, msg)) this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: String(reason).slice(0, 20) }));
+    if (this.keepUnsent(entry, msg)) return;
+    this.queue.refused(entry, msg);
+    // The page let go of the chips with the send: they come back ahead of the text.
+    this.panels.post(entry, panelProtocol.message('composer.attachments', { items: this.state(entry).attachments.list() }));
+    this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: String(reason).slice(0, 20) }));
   }
 
-  /** When the tab is hidden there is no page to take `msg` back: it stays above the box as Not sent, with its files. True when it was kept so. */
+  /** When the tab is hidden there is no page to take `msg` back: it is kept. True when it was. */
   keepUnsent(entry, msg) {
     if (entry.ready) return false;
-    const files = this.state(entry).attachments.take(msg.attachments || []).map(({ kind, name, path, own }) => ({ kind, name, path, own: own === true }));
-    this.queue.wait(entry, { id: msg.clientId, text: msg.text, files, named: [], at: this.clock(), unsent: true });
-    this.queue.changed(entry);
+    this.keepAbove(entry, msg);
     return true;
+  }
+
+  /** `msg` stays above the box as Not sent, with its files, which leave the box. */
+  keepAbove(entry, msg) {
+    const { attachments: held } = this.state(entry);
+    const files = held.take(msg.attachments || []).map(({ kind, name, path, own }) => ({ kind, name, path, own: own === true }));
+    this.queue.wait(entry, { id: msg.clientId, text: msg.text, files, named: [], at: this.clock(), restored: this.clock(), unsent: true });
+    this.panels.post(entry, panelProtocol.message('composer.attachments', { items: held.list() }));
+    this.queue.changed(entry);
   }
 
   /**
@@ -1081,7 +1176,8 @@ class PanelComposer {
     const undo = isCompact(text) ? this.expectCompaction(entry) : undefined;
     // An earlier message that found no job is being continued and sent again: this one goes after it.
     if (composer.resending) await composer.resending;
-    const sending = this.sendOrContinue(entry, sessionId, full, msg.clientId);
+    const send = this.sendOrContinue(entry, sessionId, full, msg.clientId);
+    const sending = undo ? this.typingCompact(entry, send) : send;
     // The channel writes in the order it is called, so the next message may go now.
     turn.done();
     // The delivery clock runs from the call (Sending times out into Not sent even when the send never returns): poll from now, not from the end.
@@ -1385,8 +1481,12 @@ class PanelComposer {
 
   /** `/name args` through the channel, with `failKey` as the note when it cannot be sent. */
   async runCommand(entry, line, failKey = 'cmp.note.command.failed') {
+    const undo = isCompact(`/${line}`) ? this.expectCompaction(entry) : undefined;
+    const send = this.sendCommand(entry, line, failKey);
+    const status = await (undo ? this.typingCompact(entry, send) : send);
+    if (undo && !TYPED.has(status)) undo();
     // A command behind a running turn leaves nothing to see until the turn ends: say so.
-    if (await this.sendCommand(entry, line, failKey) === 'queued') this.note(entry, 'cmp.note.command.queued', 'info', { command: `/${line}` });
+    if (status === 'queued') this.note(entry, 'cmp.note.command.queued', 'info', { command: `/${line}` });
     this.refresh(entry).catch(NOOP);
   }
 
@@ -1403,7 +1503,8 @@ class PanelComposer {
     }
     const command = `/${line}`;
     const result = await this.input.send(sessionId, command);
-    if (result.status === 'refused' || result.status === 'failed') {
+    const told = this.boxNote(entry, result);
+    if ((result.status === 'refused' && !told) || result.status === 'failed') {
       const key = result.status === 'refused' ? REFUSED_NOTE[result.reason] || failKey : failKey;
       this.note(entry, key, key === 'cmp.note.waiting' ? 'wait' : 'error', { command });
     } else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
@@ -1640,8 +1741,14 @@ class PanelComposer {
     const name = `${(entry.state.title || 'session').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.md`;
     const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(cwd ? path.join(cwd, name) : name), filters: { Markdown: ['md'] } });
     if (!target || entry.disposed) return undefined;
-    await fs.promises.writeFile(target.fsPath, exported.markdown);
-    return this.note(entry, 'menu.export.saved', 'info', { file: path.basename(target.fsPath) });
+    const saved = path.posix.basename(target.path);
+    // The dialog can answer with a place that is no local file, so the editor writes it.
+    try {
+      await vscode.workspace.fs.writeFile(target, Buffer.from(exported.markdown));
+    } catch {
+      return this.note(entry, 'ce.write.write', 'error', { file: saved });
+    }
+    return this.note(entry, 'menu.export.saved', 'info', { file: saved });
   }
 
   /** Compact: the CLI's command, only when the footer's own rule allows it (not while working, not for an ended session). */
@@ -1661,7 +1768,6 @@ class PanelComposer {
       await this.queueVisible(entry, '/compact');
       return;
     }
-    composer.auto = autoCompact.compactionSent(composer.auto, composer.records, this.clock());
     await this.runCommand(entry, 'compact');
   }
 

@@ -18,7 +18,10 @@ const path = require('path');
 const crypto = require('crypto');
 
 const MAX_REQUEST = 64 * 1024 * 1024;
-const MAX_DECISION = 65536;
+/** The decision text: it can repeat the whole request, so it is above MAX_REQUEST (LIMITS.DECISION_BYTES in src/core/hook-protocol.js is the same number). */
+const MAX_DECISION = MAX_REQUEST + 1024 * 1024;
+/** The base64 signature and the line break in front of the decision text. */
+const SIGNATURE_LINE = 89;
 const POLL_MS = 50;
 const LEASE_CHECK_EVERY = 20;
 /** How long one request waits for an answer. The CLI shows its own dialog meanwhile, so waiting costs the terminal user nothing. */
@@ -229,7 +232,7 @@ function takeDecision(file) {
   try {
     const st = fs.lstatSync(file);
     const mine = typeof process.getuid !== 'function' || st.uid === process.getuid();
-    if (st.isFile() && mine && st.size <= MAX_DECISION) content = fs.readFileSync(file, 'utf8');
+    if (st.isFile() && mine && st.size <= SIGNATURE_LINE + MAX_DECISION) content = fs.readFileSync(file, 'utf8');
     fs.unlinkSync(file);
     if (!content) return undefined;
     const at = content.indexOf('\n');

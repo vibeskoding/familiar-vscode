@@ -902,6 +902,7 @@ test('LC-G02 opening an empty chat explains that nothing can be opened and remov
   const w = openWindow();
   try {
     const empty = bgRow({ pid: undefined, empty: true });
+    ensureJobStates([empty]);
     await w.command('familiar.open', { session: empty });
     assert.match(w.state.messages.find((m) => m.level === 'info').message, /is an empty chat/);
     assert.deepEqual(w.removals(), [], 'dismissed');

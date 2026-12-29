@@ -10,7 +10,7 @@ const PALETTE = {
   light: { idle: '#6A45D9', running: '#B85A00', input: '#8A6D00', done: '#1E7A32', killed: '#C62828', archived: '#6B6B6B' },
 };
 
-// Geometry in a 16 x 16 box: every shape and the arc have the same centre and outer diameter. The glyph sits right of the box's
+// Geometry in a 16 x 16 box: every shape has the same centre and outer diameter. The glyph sits right of the box's
 // middle (owner, 2026-12-23): VS Code draws a group's indent guide on the box's first pixel, and the glyph's left edge at 4
 // keeps 3 px clear of it.
 const BOX = 16;
@@ -26,13 +26,6 @@ const BREAK_WIDTH = 1.6;
 const DIAGONAL = [315, 135];
 const RING_BREAKS = [310, 130];
 const HALF_RING_BREAKS = [325, 118];
-// The running mark: a bright arc over three quarters of the circle and a dim track for the last quarter (owner, 2026-12-24: 75:25, it was about 50:50).
-// The composer's busy ring uses the same two numbers (media/panel/composer-logic.js BUSY_ARC_PERCENT, BUSY_TRACK_OPACITY; a test holds them equal).
-const ARC_SHARE = 0.75;
-const ARC_START = 290;
-const ARC = [ARC_START, (ARC_START + 360 * ARC_SHARE) % 360];
-// The running mark's full circle, faint behind the arc, so that the eye centres it like the other glyphs (owner, 2026-12-23).
-const TRACK_OPACITY = 0.3;
 
 /** The point at `degrees` and `radius`, as `[x, y]` with two decimals. */
 function at(degrees, radius) {
@@ -65,23 +58,13 @@ const SHAPES = {
 
 const svg = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">${body}</svg>\n`;
 
-/**
- * The spinning arc over its faint full circle: the circle of the outline glyphs, same centre, diameter and stroke, turned about
- * that centre. It stands still for a user who prefers reduced motion.
- */
-function running(colour) {
-  const r = RADIUS - RING_WIDTH / 2;
-  const style = `<style>@keyframes t{to{transform:rotate(360deg)}}.a{transform-origin:${CENTRE_X}px ${CENTRE_Y}px;animation:t 1.5s steps(30) infinite}@media(prefers-reduced-motion:reduce){.a{animation:none}}</style>`;
-  const large = ARC_SHARE > 0.5 ? 1 : 0;
-  const arc = `<path class="a" d="M${at(ARC[0], r).join(' ')}A${r} ${r} 0 ${large} 1 ${at(ARC[1], r).join(' ')}" fill="none" stroke="${colour}" stroke-width="${RING_WIDTH}"/>`;
-  return `${style}${ring(colour, ` opacity="${TRACK_OPACITY}"`)}${arc}`;
-}
-
 /** `{ "<name>-<theme>.svg": text }` for every image. */
 function images() {
   const out = {};
   for (const [theme, colours] of Object.entries(PALETTE)) {
-    out[`running-${theme}.svg`] = svg(running(colours.running));
+    // Running: the full disc, still, for every location (owner, 2026-12-29: no ring, no arc): a moving image redraws the window as
+    // long as its row is on screen.
+    out[`running-${theme}.svg`] = svg(disc(colours.running));
     for (const [status, colour] of Object.entries(colours)) {
       if (status === 'running') continue;
       for (const [shape, draw] of Object.entries(SHAPES)) out[`${shape}-${status}-${theme}.svg`] = svg(draw(colour));
@@ -96,4 +79,4 @@ if (require.main === module) {
   for (const [name, text] of Object.entries(images())) fs.writeFileSync(path.join(dir, name), text);
 }
 
-module.exports = { PALETTE, SHAPES, ARC_SHARE, TRACK_OPACITY, images };
+module.exports = { PALETTE, SHAPES, images };

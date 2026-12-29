@@ -27,8 +27,6 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
-  width: min(var(--familiar-agt-width), calc(100% - var(--familiar-agt-margin)));
   max-height: var(--familiar-agt-max-height);
   overflow: hidden;
   border-radius: var(--familiar-agt-radius);
@@ -39,7 +37,7 @@
 }
 
 .agt-dialog[data-view="trace"] {
-  width: min(var(--familiar-agt-width-wide), calc(100% - var(--familiar-agt-margin)));
+  width: min(var(--familiar-agt-width-wide), calc(100% - 2 * var(--familiar-ui-dialog-margin)));
 }
 
 .agt-dialog::after {
@@ -1206,12 +1204,21 @@ body.vscode-high-contrast .agt-prompt {
   line-height: var(--familiar-tx-code-line);
 }
 
+.dgs-summary-row {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-dgs-button-gap);
+}
+
+.dgs-summary-row > .dgs-age {
+  margin-inline-start: auto;
+}
+
 .dgs-summary {
   display: flex;
   align-items: center;
   gap: var(--familiar-dgs-button-gap);
   box-sizing: border-box;
-  width: 100%;
   min-height: var(--familiar-target-min);
   padding: 0;
   border: 0;
@@ -1223,7 +1230,7 @@ body.vscode-high-contrast .agt-prompt {
 }
 
 .dgs-summary-text {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -1958,14 +1965,8 @@ body.vscode-high-contrast .dgs-card {
   cursor: default;
 }
 
-.rw-choice input {
-  width: var(--familiar-ui-check);
-  height: var(--familiar-ui-check);
-  margin: 0;
-  accent-color: var(--familiar-cv-info);
+/* The whole row is dim already. */
+.rw-body .rw-choice.off > input {
+  opacity: 1;
 }
 
-.rw-choice input:focus-visible {
-  outline: var(--familiar-focus-width) solid var(--familiar-focus);
-  outline-offset: var(--familiar-focus-width);
-}

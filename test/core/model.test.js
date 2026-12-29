@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const m = require('../../src/core/model');
+const { relativeTime } = require('../../src/core/panel-history');
 const path = require('path');
 
 // Fixture folders in this platform's own form, as VS Code reports them: `/w/repo` is `/w/repo` on Linux and macOS and
@@ -81,7 +82,13 @@ test('age and localStamp at their boundaries', () => {
   assert.equal(m.age(NOW - 60 * MIN, NOW), '1h');
   assert.equal(m.age(NOW - 48 * 60 * MIN, NOW), '2d');
   assert.equal(m.age(0, NOW), '');
-  assert.equal(m.age(NOW + MIN, NOW), '0m');
+  assert.equal(m.age(NOW + MIN, NOW), 'now');
+  // The sidebar and the session picker give one age for one time.
+  for (const seconds of [0, 29, 31, 59, 60, 119, 120, 3599, 3600]) assert.equal(m.age(NOW - seconds * 1000, NOW), relativeTime(NOW - seconds * 1000, NOW), `${seconds} s`);
+  assert.deepEqual([59, 60].map((seconds) => m.age(NOW - seconds * 1000, NOW)), ['now', '1m']);
+  const lastActive = (ms) => m.tooltipRows({ lastActivity: ms }, NOW).rows.find(([key]) => key === 'Last active')[1];
+  assert.match(lastActive(NOW), /\(now\)$/);
+  assert.match(lastActive(NOW - 5 * MIN), /\(5m ago\)$/);
   assert.match(m.localStamp(NOW), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2}$/);
 });
 
@@ -158,7 +165,7 @@ test('sorting: natural name order by default, last active on request', () => {
 test('describe and tooltip', () => {
   assert.equal(m.describe(bg({ summary: 'Cleanup selesai', updatedAt: NOW - 2 * MIN }), NOW), '· 2m');
   assert.equal(m.describe({ firstPrompt: 'hai', lastActivity: NOW - 3 * 60 * MIN }, NOW), '· 3h');
-  assert.equal(m.describe({ status: 'busy', lastActivity: 1 }, NOW), '· 0m');
+  assert.equal(m.describe({ status: 'busy', lastActivity: 1 }, NOW), '· now');
   assert.equal(m.describe({}, NOW), '');
 });
 
@@ -174,7 +181,7 @@ test('tooltipRows: a title and aligned fields in a fixed order; empty fields are
   assert.equal(by['Claude Code panel'], 'open');
   assert.equal(by.Folder, P('/w/repo'));
   assert.equal(by.Process, 'pid 7 (another VS Code window)');
-  assert.match(by['Last active'], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2} \(0m ago\)$/, 'working = now');
+  assert.match(by['Last active'], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2} \(now\)$/, 'working = now');
   assert.match(by.Started, /^\d{4}-\d{2}-\d{2} /);
   assert.equal(by.Prompt, 'Fix the login');
   const bare = m.tooltipRows({ sessionId: SID, name: 'x' }, NOW);
@@ -502,6 +509,9 @@ test('stateWord: needs input and failed in words; other states none', () => {
 });
 
 test('agoWords: minutes, hours and days in words, singular at one', () => {
+  assert.equal(m.agoWords(NOW - 59000, NOW), 'now');
+  assert.match(m.accessibleLabel(bg({ lastActivity: NOW }), { now: NOW }), /, last active now$/);
+  assert.match(m.accessibleLabel(bg({ lastActivity: NOW - MIN }), { now: NOW }), /, last active 1 minute ago$/);
   assert.equal(m.agoWords(NOW - 1 * MIN, NOW), '1 minute');
   assert.equal(m.agoWords(NOW - 5 * MIN, NOW), '5 minutes');
   assert.equal(m.agoWords(NOW - 59 * MIN, NOW), '59 minutes');

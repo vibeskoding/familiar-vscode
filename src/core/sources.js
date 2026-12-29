@@ -11,29 +11,16 @@ const { CopyFinder, firstMessageOf } = require('./forks');
 const { SingleFlight } = require('./util');
 const { countPending } = require('./work-scan');
 const { SessionFiles } = require('./terminal-waiting');
+const { transcriptOf, findTranscript, isMissing } = require('./transcript-file');
 
-const TAIL_BYTES = 262144;
+/** How long a session without a transcript is taken for empty while its row does not change, before every project folder is looked in again. */
+const MISS_MAX_AGE_MS = 60000;
+/** While nothing works and nothing was written, a timer lists again only this often: the safety net for a change that no file told of. */
+const REST_MS = 60000;
 
 /** `rows` itself when `out` holds the same rows: a reused listing stays the same array. */
 const unlessSame = (rows, out) => (out.some((s, i) => s !== rows[i]) ? out : rows);
 const MAX_STATE_BYTES = 1024 * 1024;
-
-/** Transcript file of a session started in `cwd`; undefined for an invalid session id or folder. `p` is the path flavour (path.win32 for a Windows layout). */
-function transcriptOf(sessionId, cwd, configDir = host.configDir(), p = path) {
-  if (!ids.isSessionId(sessionId) || !ids.isAbsolutePath(cwd, p)) return undefined;
-  return p.join(configDir, 'projects', model.encodeProjectDir(cwd), `${sessionId}.jsonl`);
-}
-
-/** True when the session has at least one turn on disk; a chat closed before its first message has none. */
-async function hasConversation(sessionId, cwd, configDir = host.configDir()) {
-  const file = transcriptOf(sessionId, cwd, configDir);
-  if (!file) return false;
-  try {
-    return Boolean(model.lastTurn(await host.readTail(file, TAIL_BYTES)));
-  } catch {
-    return false;
-  }
-}
 
 /** The only fields of a job's state file Familiar keeps (the file may also hold credentials, which are never read on). */
 function pickJob(job) {
@@ -67,14 +54,18 @@ class AgentsSource {
   /**
    * `claudePath` is a function returning the program; `table` a host.ProcessTable (one per extension); `windows` a
    * function (sync or async) returning the other windows' `{ pid, startKey }` heartbeats (windows.WindowRegistry.others); `sleep(ms)` is `life.sleep`.
+   * `watched()` says whether the CLI's files are watched now, with `changed()` called for each write (session-watch.js); without it no listing rests.
    */
-  constructor(claudePath, { table = new host.ProcessTable(), configDir = host.configDir(), runner = host.run, windows, clock = Date.now, sleep } = {}) {
+  constructor(claudePath, { table = new host.ProcessTable(), configDir = host.configDir(), runner = host.run, windows, clock = Date.now, sleep, watched = () => false, isAlive = host.alive } = {}) {
     this.claudePath = claudePath;
     this.table = table;
     this.configDir = configDir;
     this.runner = runner;
     this.windows = windows;
     this.clock = clock;
+    this.watched = watched;
+    this.isAlive = isAlive;
+    this.changedAt = -Infinity;
     this.last = undefined;
     this.lastLight = undefined;
     this.jobs = new Map();
@@ -82,6 +73,8 @@ class AgentsSource {
     this.pending = new Map();
     this.forks = new Map();
     this.copies = new CopyFinder();
+    /** Session id -> the row (what of it changes with a first message) and the time at which no project folder held its transcript. */
+    this.misses = new Map();
     this.flight = new SingleFlight();
     this.sessionFiles = new SessionFiles(configDir, { sleep });
   }
@@ -102,15 +95,16 @@ class AgentsSource {
 
   /**
    * The sessions as the CLI lists them, with no process snapshot, no other-window read and no state-file or transcript reads (audit B6): what the
-   * input channel needs to type into a session (`id`, `sessionId`, `kind`, `pid`, `cwd`, `state`, `status`, `waitingFor`). A full listing younger
-   * than `maxAgeMs` is used as it is; concurrent calls share one run. `fresh` is the read before a write: a run already in flight began before this
+   * input channel needs to type into a session (`id`, `sessionId`, `kind`, `pid`, `cwd`, `state`, `status`, `waitingFor`). The newer of the
+   * full and the light listing is used while it is younger than `maxAgeMs`: a full one answers before its later reads, so a light one can overtake it. Concurrent calls share one run. `fresh` is the read before a write: a run already in flight began before this
    * call and cannot show a prompt that opened since, so it is waited out. O(sessions) and one external command; on Windows it avoids a PowerShell query.
    * A `fresh` read waits for no transcript (it would open a gap between the listing and the keystroke, in which a prompt can appear):
    * it reuses the last count of running background tasks. Every other read counts again (`withPendingTasks`, the rare row that needs it).
    */
   listLight({ maxAgeMs = 0, fresh = false } = {}) {
     const young = (at) => maxAgeMs > 0 && this.clock() - at < maxAgeMs;
-    if (this.last && young(this.last.at)) return Promise.resolve(this.last.rows);
+    const lightIsNewer = Boolean(this.lastLight && this.last && this.lastLight.at > this.last.at);
+    if (this.last && !lightIsNewer && young(this.last.at)) return Promise.resolve(this.last.rows);
     const counted = async (rows) => unlessSame(rows, fresh ? rows.map((s) => this.withKnownPending(s)) : await Promise.all(rows.map((s) => this.withPendingTasks(s))));
     if (this.lastLight && young(this.lastLight.at)) return counted(this.lastLight.rows);
     const earlier = fresh ? this.flight.running.get('light') : undefined;
@@ -127,11 +121,41 @@ class AgentsSource {
     });
   }
 
+  /** One of the CLI's files was written: the next listing may differ from the last one. O(1). */
+  changed() {
+    this.changedAt = this.clock();
+  }
+
+  /**
+   * True while a new full listing would say what the last one said: nothing works in it, every process it named still runs (a killed one writes
+   * nothing), and no file was written and no light listing made since it began. False while the files are not watched. One signal 0 per process, no file is read.
+   */
+  isSettled() {
+    const { last, lastLight } = this;
+    if (!last || last.works || !this.watched() || this.changedAt >= last.startedAt || (lastLight && lastLight.at > last.at)) return false;
+    return last.pids.every((pid) => this.isAlive(pid));
+  }
+
+  /** True while a timer that shows `rows` needs no new listing: they are the settled one, younger than REST_MS. */
+  atRest(rows) {
+    if (!this.last || this.last.rows !== rows) return false;
+    const age = this.clock() - this.last.at;
+    return age >= 0 && age < REST_MS && this.isSettled();
+  }
+
+  /** The age a timer may accept: `ms`, or while the listing is settled long enough to leave the safety listing to the views' poll. Never for a user's action. */
+  timedAge(ms) {
+    return this.isSettled() ? Math.max(ms, 2 * REST_MS) : ms;
+  }
+
   /** The run in flight, or a new one (`runStartedAt` is its start time while it runs). */
   run() {
     return this.flight.run('list', () => {
       this.runStartedAt = this.clock();
-      return this.listNow(this.runStartedAt).finally(() => { this.runStartedAt = undefined; });
+      return this.listNow(this.runStartedAt).catch((e) => {
+        this.changed();
+        throw e;
+      }).finally(() => { this.runStartedAt = undefined; });
     });
   }
 
@@ -153,7 +177,8 @@ class AgentsSource {
     this.forgetJobsNotIn(rows);
     const result = await Promise.all(rows.map(async (s) => this.withForks(await this.withLastActivity(await this.enrich(await this.withPendingTasks(s))))));
     this.forgetForksNotIn(result);
-    this.last = { at: answeredAt, startedAt, rows: result };
+    const pids = result.map((s) => s.pid).filter(this.isAlive);
+    this.last = { at: answeredAt, startedAt, rows: result, pids, works: result.some((s) => s.status === 'busy' || model.statusOf(s) === 'running') };
     return result;
   }
 
@@ -216,8 +241,8 @@ class AgentsSource {
    */
   async withPendingTasks(s) {
     if (!model.isIdleWorking(s)) return s;
-    const file = transcriptOf(s.sessionId, s.cwd, this.configDir);
-    const count = file ? await countPending(file, s.startedAt).catch(() => undefined) : undefined;
+    const at = await this.transcriptAt(s).catch(() => undefined);
+    const count = at ? await countPending(at.file, s.startedAt).catch(() => undefined) : undefined;
     if (count > 0) this.pending.set(s.id, count);
     else this.pending.delete(s.id);
     return this.withKnownPending(s);
@@ -230,17 +255,42 @@ class AgentsSource {
   }
 
   /**
-   * Add `lastActivity` (the transcript's last write); `empty` only when the transcript does not exist (no message sent).
-   * Any other failure (no permission, a busy file) leaves the row as it is: an open chat must not vanish over a read error.
+   * Add `lastActivity` (the transcript's last write), and `file` when the transcript is not under the row's own folder; `empty` only when no project
+   * folder holds one (no message sent). Any other failure (no permission, a busy file) leaves the row as it is: an open chat must not vanish over a read error.
    */
   async withLastActivity(s) {
-    const file = transcriptOf(s.sessionId, s.cwd, this.configDir);
-    if (!file) return s;
+    const own = transcriptOf(s.sessionId, s.cwd, this.configDir);
+    if (!own) return s;
     try {
-      return { ...s, lastActivity: (await fs.promises.stat(file)).mtimeMs };
-    } catch (e) {
-      return e && (e.code === 'ENOENT' || e.code === 'ENOTDIR') ? { ...s, empty: true } : s;
+      const at = await this.transcriptAt(s);
+      return at ? { ...s, ...(at.file === own ? {} : { file: at.file }), lastActivity: at.mtimeMs } : { ...s, empty: true };
+    } catch {
+      return s;
     }
+  }
+
+  /**
+   * `{ file, mtimeMs }` of the transcript of row `s`, undefined when no project folder holds one; rejects when that cannot be told. One stat where the
+   * listing says, else `findTranscript`. A miss is kept while the row stays the same (a first message changes its status), for at most MISS_MAX_AGE_MS:
+   * the poll does not look in every project folder each time for a chat without a message.
+   */
+  async transcriptAt(s) {
+    const own = transcriptOf(s.sessionId, s.cwd, this.configDir);
+    if (!own) return undefined;
+    const at = async (file) => ({ file, mtimeMs: (await fs.promises.stat(file)).mtimeMs });
+    try {
+      return await at(own);
+    } catch (e) {
+      if (!isMissing(e)) throw e;
+    }
+    const key = JSON.stringify([s.cwd, s.pid, s.state, s.status]);
+    const miss = this.misses.get(s.sessionId);
+    const now = this.clock();
+    if (miss && miss.key === key && now >= miss.at && now - miss.at < MISS_MAX_AGE_MS) return undefined;
+    const file = await findTranscript(s.sessionId, { configDir: this.configDir });
+    if (file) this.misses.delete(s.sessionId);
+    else this.misses.set(s.sessionId, { key, at: now });
+    return file && at(file);
   }
 
   /**
@@ -262,7 +312,7 @@ class AgentsSource {
 
   /** `{ marks, settled, at }` of a row's transcript, or undefined when it cannot be read. */
   async forkMarksOf(s) {
-    const file = transcriptOf(s.sessionId, s.cwd, this.configDir);
+    const file = s.file || transcriptOf(s.sessionId, s.cwd, this.configDir);
     const head = file && await host.readHead(file, host.HEAD_BYTES).catch(() => '');
     if (!head) return undefined;
     const parents = forkParentsIn(head, s.sessionId);
@@ -272,10 +322,10 @@ class AgentsSource {
     return { marks: copiedFrom ? { copiedFrom } : {}, settled: true };
   }
 
-  /** Drop the fork marks of sessions that are no longer listed. */
+  /** Drop the fork marks and misses of sessions that are no longer listed. */
   forgetForksNotIn(rows) {
     const listed = new Set(rows.map((r) => r.sessionId));
-    for (const id of this.forks.keys()) if (!listed.has(id)) this.forks.delete(id);
+    for (const known of [this.forks, this.misses]) for (const id of known.keys()) if (!listed.has(id)) known.delete(id);
   }
 
   /** Add `summary` and `updatedAt` from the job's state file, re-parsed only when it changed. */
@@ -316,4 +366,4 @@ async function jobSharesFolder(configDir, id) {
   return Boolean(read && read.job) && read.job.bgIsolation === 'none';
 }
 
-module.exports = { AgentsSource, hasConversation, transcriptOf, readJobState, jobSharesFolder, MAX_STATE_BYTES };
+module.exports = { AgentsSource, transcriptOf, readJobState, jobSharesFolder, MAX_STATE_BYTES, REST_MS };

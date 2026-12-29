@@ -49,7 +49,14 @@ function sessionsData(sessions) {
   return `${sessions.length}:${sum}`;
 }
 
-/** What a row's command reads besides what it shows: its session, or the folder and the sessions a batch action applies to. */
+/** The ids of the sessions below a folder as `count:sum`, in any order: which of them it holds decides where the active one is marked. O(ids). */
+function idsData(ids) {
+  let sum = 0;
+  for (const id of ids) sum = (sum + fnv1a(id)) >>> 0;
+  return `${ids.length}:${sum}`;
+}
+
+/** What a row's command reads besides what it shows: its session, or the folder and the sessions a batch action applies to; and the sessions below it. */
 function dataOf(item) {
   const parts = [];
   if (item.session) parts.push(sessionOf(item.session));
@@ -57,6 +64,7 @@ function dataOf(item) {
     const { section, path, key, label, unknown, sessions = [] } = item.folder;
     parts.push([section, path, key, label, unknown].map(String).join(','), sessionsData(sessions));
   }
+  if (item.sessionIds) parts.push(idsData(item.sessionIds));
   return parts.join(';');
 }
 

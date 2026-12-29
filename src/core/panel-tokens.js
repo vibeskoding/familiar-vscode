@@ -61,6 +61,9 @@ const SIZES = Object.freeze({
   'ui-row-pad-y': '4px',
   'ui-row-two': 'calc(var(--familiar-tx-body-line) + var(--familiar-ui-small-line) + 2 * var(--familiar-ui-row-pad-y))',
   'ui-rail-gap': '8px',
+  // Every dialog (section 3): this wide at most, and this far from the panel's sides (the trace view alone is wider, `agt-width-wide`).
+  'ui-dialog-width': '560px',
+  'ui-dialog-margin': '16px',
   // Dimmed by 40 % (LC-023, ours): opacity 0.6.
   'disabled-opacity': '0.6',
   // The one reading column of header, transcript and composer (owner, 2026-12-23, UI overhaul): capped at 720, about 100 characters of the 14 px body; below
@@ -96,9 +99,10 @@ const SIZES = Object.freeze({
   'header-tight-margin': '8px',
   'header-tight-button': '26px',
   'header-dir-min': '48px',
+  // The least of the folder in the narrowest header: its glyph, the gap and two letters.
+  'header-dir-least': '36px',
   'header-button-size': '28px',
   // The widest the Report Issue dialog gets (ours).
-  'rpt-width': '560px',
   'header-button-pitch': '30px',
   'header-button-radius': '5px',
   'header-icon-size': 'var(--familiar-ui-icon)',
@@ -209,7 +213,7 @@ const SIZES = Object.freeze({
   'tx-code-radius': 'var(--familiar-ui-radius)',
   // Copy button of a table: its gap to the box's top and right edge, so one action pitch (25) sits centred on the 28 high header row.
   'tx-cell-pad-y': '3px',
-  'tx-cell-min-width': '3ch',
+  'tx-cell-min-width': '10ch',
   'tx-cell-path-width': '20ch',
   // Inline code chip, N-84 (spec-diff3): 3.9 CSS px from the fill edge to the glyph ink on both sides; with the 1 px border and the glyph's side bearing that is 2 of padding,
   // in a paragraph, a list and a table cell alike.
@@ -460,6 +464,11 @@ const COLOURS = Object.freeze({
   // The edge of a secondary button: the widget edge, as the Report Issue and Bookmarks buttons drew it.
   'ui-btn-border': 'var(--vscode-editorWidget-border)',
   'ui-btn-primary-bg': 'var(--vscode-button-background)',
+  // The one check box and radio (section 4), the theme's own; a checked one takes the stronger edge.
+  'ui-check-bg': 'var(--vscode-checkbox-background)',
+  'ui-check-fg': 'var(--vscode-checkbox-foreground, var(--vscode-foreground))',
+  'ui-check-border': 'var(--vscode-checkbox-border, var(--vscode-widget-border))',
+  'ui-check-on-border': 'var(--vscode-checkbox-selectBorder, var(--vscode-checkbox-border))',
   'ui-btn-primary-fg': 'var(--vscode-button-foreground)',
   'ui-btn-primary-hover': 'var(--vscode-button-hoverBackground)',
   'rpt-contrast': 'var(--vscode-contrastBorder, var(--vscode-button-background))',

@@ -24,7 +24,7 @@ const { GroupActions } = require('./batch');
 const { SessionDrops } = require('./dragdrop');
 const { createStopJob } = require('./stopjob');
 const { ClaudeHold } = require('./claude-hold');
-const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
+const { Handoff, tabsTitled, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
 const { Heartbeat, NO_START_KEY } = require('./heartbeat');
 const { createStatusIcons } = require('./status-icons');
 const { stableRows } = require('./stable-rows');
@@ -37,6 +37,7 @@ const { Reporter, SETTING: REPORT_SETTING } = require('./report');
 const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
 const { ActiveSession } = require('./active-session');
+const { ActiveSessionMark, ActiveSessionColor } = require('./active-session-mark');
 const { SessionEditor } = require('./session-editor');
 const { SessionPicker } = require('./session-picker');
 const terminalCards = require('./terminal-cards');
@@ -121,7 +122,7 @@ function activate(context) {
   });
   const table = new host.ProcessTable();
   const registry = new windows.WindowRegistry(path.join(context.globalStorageUri.fsPath, 'windows.json'));
-  const agents = new AgentsSource(claudePath, { table, configDir: host.configDir(), windows: () => registry.others(process.pid), sleep: (ms) => life.sleep(ms) });
+  const agents = new AgentsSource(claudePath, { table, configDir: host.configDir(), windows: () => registry.others(process.pid), sleep: (ms) => life.sleep(ms), watched: () => sessionWatch.isWatching() });
   const projectsSource = new projects.ProjectsSource({ configDir: host.configDir() });
   // The one session-change event (core/session-events.js): every action and every outside change is heard by every surface.
   const sessionEvents = new SessionEvents();
@@ -262,6 +263,7 @@ function activate(context) {
   };
   const sessionWatch = new SessionWatch({
     events: sessionEvents, life, configDir: host.configDir(), list: () => agents.list({ maxAgeMs: 0 }),
+    noted: () => agents.changed(),
     sessionOfJob: (jobId) => (data.sessions.find((s) => s.id === jobId) || {}).sessionId,
   });
   const panels = new ChatPanels({
@@ -316,12 +318,16 @@ function activate(context) {
     const now = data.background().filter((s) => model.needsUser(s) && !data.archived(s, snapshot));
     const fresh = now.filter((s) => !waiting.has(model.keyOf(s)));
     waiting = new Set(now.map(model.keyOf));
-    views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${waiting.size} session(s) need input` } : undefined;
+    views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${text.plural(waiting.size, 'session')} ${waiting.size === 1 ? 'needs' : 'need'} input` } : undefined;
     // One window tells, and leads to the tab where the session already is, in this window or another (needs-notice.js).
     needsNotice.announce(first ? [] : fresh, waiting).catch(() => undefined);
   };
 
   let forceFresh = false;
+  /** Set by everything but the poll's own timer: an event or a user's action always lists. */
+  let asked = false;
+  /** The listing the views show. */
+  let shown;
   let backgroundBefore = new Set();
   // What each running background session still had in flight when last read: the notice below needs it after the move.
   const pendingTracker = new tasks.PendingTracker({ configDir: host.configDir() });
@@ -351,8 +357,21 @@ function activate(context) {
     pendingTracker.retain(backgroundBefore);
   };
 
+  /** The timer's turn while nothing can have changed (sources.js `atRest`): no listing. The views and the panels still go over the rows they
+   * have: ages, what other windows wrote, a working line that a read just before the end of the turn left on, the second look at a prompt that cannot be read. */
+  async function restingPoll() {
+    removals.load();
+    redraw();
+    await beat();
+  }
+
   /** The cheap poll: the agents list, which feeds the "needs input" badge and the Background view. */
   async function pollAgents() {
+    if (!asked && !forceFresh && agents.atRest(shown) && !renames.isConfirming()) {
+      await restingPoll();
+      return;
+    }
+    asked = false;
     const startedAt = Date.now();
     try {
       // A refresh within a second of the last listing reuses it: tab events and actions come in bursts, and a listing is a process snapshot.
@@ -362,6 +381,7 @@ function activate(context) {
       removals.load();
       const rows = await agents.list({ maxAgeMs });
       data.setSessions(rows);
+      shown = rows;
       // Not awaited: applying a pending rename types into a session, and the poll does not wait for that.
       renames.observe(rows).catch(() => undefined);
       // Only a listing that began after a removal finished can tell whether its job is gone: a reused one is up to maxAgeMs old.
@@ -416,7 +436,10 @@ function activate(context) {
   const nextPollMs = () => secondsToMs(pollSeconds(anyVisible() || chatTabs().length > 0 ? 'pollSeconds' : 'hiddenPollSeconds'));
   const agentsLoop = new Loop(life, pollAgents, nextPollMs);
   const projectsLoop = new Loop(life, scanProjects, () => (projectsWanted() ? secondsToMs(PROJECTS_POLL_SECONDS) : undefined));
-  const tick = () => agentsLoop.trigger();
+  const tick = () => {
+    asked = true;
+    return agentsLoop.trigger();
+  };
   /** Refresh the agents list, and the project scan when a view that shows it is visible. */
   const refreshAll = () => {
     tick();
@@ -854,10 +877,11 @@ function activate(context) {
     if (!s) return;
     await claim(s);
     if (s.inPanel) {
-      // Open in this window's chat panel: the Claude Code extension renames its own tab.
-      const tab = chatTabs().find((t) => t.label === s.name);
-      if (tab) {
-        await focusTab(tab);
+      // Open in this window's chat panel: the Claude Code extension renames its own tab. That names no session, so with two chats of one title the name is
+      // asked here instead and goes to this session by its id.
+      const { tabs, sure } = tabsTitled(s, data.sessions);
+      if (sure) {
+        await focusTab(tabs[0]);
         await vscode.commands.executeCommand('claude-vscode.renameSessionTab');
         tick();
         return;
@@ -976,7 +1000,12 @@ function activate(context) {
         status('Background now uses custom groups.');
       }
       const name = model.cleanName(await vscode.window.showInputBox({ title: 'New group', placeHolder: 'e.g. backend' }));
-      if (name) await store.update((st) => { if (!st.groups.includes(name)) st.groups.push(name); }).then(redraw);
+      if (!name) return;
+      if (store.get().groups.includes(name)) {
+        notify.info(`There is already a group named "${name}".`);
+        return;
+      }
+      await store.update((st) => { if (!st.groups.includes(name)) st.groups.push(name); }).then(redraw);
     },
     'familiar.renameGroup': async (arg) => {
       const old = arg && arg.label;
@@ -1147,6 +1176,8 @@ function activate(context) {
   context.subscriptions.push(
     ...panels.register(),
     ...activeSession.register(),
+    ...new ActiveSessionColor(activeSession).register(),
+    ...Object.entries(views).flatMap(([k, view]) => new ActiveSessionMark({ view, rows: providers[k].drawn, active: activeSession }).register()),
     new SessionEditor({ data, saved: () => panels.sessions.historyList(), open: (session) => vscode.commands.executeCommand('familiar.open', { session }) }).register(),
     ...Object.values(views),
     ...Object.values(views).map((v) => v.onDidChangeVisibility(onVisibility)),

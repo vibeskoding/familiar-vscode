@@ -13,6 +13,7 @@ const { composerSession } = require('../support/composer-session');
 
 const MEDIA = path.resolve(__dirname, '..', '..', 'media', 'panel');
 const LOGIC = fs.readFileSync(path.join(MEDIA, 'composer-logic.js'), 'utf8');
+const RECALL = fs.readFileSync(path.join(MEDIA, 'composer-recall.js'), 'utf8');
 const SOURCE = fs.readFileSync(path.join(MEDIA, 'composer.js'), 'utf8');
 const V = 1;
 
@@ -30,6 +31,7 @@ class Node {
     this.selectionEnd = 0;
     this.scrollHeight = 21;
     this.offsetWidth = 0;
+    this.offsetTop = 0;
     this.clientWidth = 0;
     this.title = attrs.title || '';
     this.placeholder = attrs.placeholder || '';
@@ -55,7 +57,7 @@ class Node {
   setAttribute(name, value) { this.attrs[name] = String(value); }
   getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; }
   removeAttribute(name) { delete this.attrs[name]; }
-  append(...nodes) { for (const n of nodes) n.parent = this; this.children.push(...nodes); }
+  append(...nodes) { for (const n of nodes) if (typeof n === 'object') n.parent = this; this.children.push(...nodes); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = undefined; }
   getBoundingClientRect() { return { left: 0, top: 0, right: 100, bottom: 40, width: 40, height: 24 }; }
   replaceChildren(...nodes) { this.children = nodes; this.own = ''; }
@@ -83,7 +85,7 @@ class Event {
 }
 
 /** The page: elements by id from the real markup, the host's copy as a data block, and the script and its logic loaded. */
-function load({ stored, transcript = true } = {}) {
+function load({ stored, transcript = true, recall = false } = {}) {
   const page = { posted: [], saved: [], active: undefined, copied: 0, inserted: [], deleted: 0 };
   const html = composerHtml((key) => copy(key));
   const elements = new Map();
@@ -108,8 +110,10 @@ function load({ stored, transcript = true } = {}) {
     getSelection: () => page.selection || { isCollapsed: true, toString: () => '' },
   };
   window.familiarPanel = Object.freeze({
-    // The registry of panel.js (one popover at a time, dismissal) is covered in the browser: test/page/dismiss.test.js.
+    // The registry of panel.js (one popover at a time, dismissal) and what waits for the pointer are covered in the browser: test/page/dismiss.test.js and
+    // test/page/steady-popovers.test.js.
     opened: () => {},
+    steady: () => ({ holds: () => false, drawn: () => undefined, closed: () => undefined }),
     api: { getState: () => (state === undefined ? undefined : JSON.parse(JSON.stringify(state))), setState: () => {} }, protocol: V,
     post: (type, payload) => page.posted.push(JSON.parse(JSON.stringify({ ...payload, type }))), remember,
   });
@@ -150,6 +154,12 @@ function load({ stored, transcript = true } = {}) {
   Object.assign(window, { window, document, Event, setTimeout: (fn) => timers.push(fn) && timers.length, clearTimeout: () => {} });
   const context = vm.createContext(window);
   vm.runInContext(LOGIC, context);
+  // The recall lays the text out to find the caret's line: every text here is one line of 20 px.
+  if (recall) {
+    document.defaultView = { getComputedStyle: () => ({ lineHeight: '20px' }) };
+    elements.get('cmp-text').ownerDocument = document;
+    vm.runInContext(RECALL, context);
+  }
   vm.runInContext(SOURCE, context);
   const host = (message) => windowListeners.filter(([type]) => type === 'message').forEach(([, fn]) => fn({ data: message }));
   const el = (id) => elements.get(`cmp-${id}`);
@@ -583,6 +593,7 @@ test('menu rows run on click and on Enter: a command row posts its id, a local r
   t.el('cmds').emit('click');
   const popKey = (k) => t.el('pop').emit('keydown', { key: k, preventDefault() {}, stopPropagation() {} });
   popKey('ArrowDown');
+  popKey('ArrowDown');
   popKey('Enter');
   assert.equal(t.posted('composer.attach').length, 1, 'Down moved from Attach to Mention');
   assert.equal(t.el('text').value, '@', 'Mention puts an @ in the box');
@@ -936,16 +947,16 @@ test('a draft typed while the session waits survives a rebuilt page (a hidden ta
   assert.equal(second.state().composer.text, 'Half a thought');
 });
 
-test('a send that went out just before the page learned the session waits comes back in front of what was typed since, and is saved', () => {
+test('a send that went out just before the page learned the session waits comes back into an empty box, and is saved', () => {
   const t = load();
   live(t);
   t.type('first');
   t.key('Enter');
   const { clientId } = t.posted('composer.send')[0];
-  t.type('second');
   t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
-  assert.equal(t.el('text').value, 'first\nsecond');
-  assert.equal(t.state().composer.text, 'first\nsecond');
+  assert.equal(t.el('text').value, 'first');
+  assert.equal(t.state().composer.text, 'first');
+  assert.deepEqual(t.posted('queue.undo'), []);
 });
 
 test('delivery: the transcript is told each state for a bubble this box made; Sent forgets it; a stranger\'s id is ignored; Retry posts the id', () => {
@@ -1051,8 +1062,8 @@ test('a file the page cannot hold gets a notice and nothing is sent', async () =
 // ---------- picture tokens: `[Image #N]` in the text, linked to a chip ----------
 
 /** A page with a FileReader and a `createImageBitmap` that decodes at once (the bitmap is 96 x 48), a canvas that records its draws; the thumbnail data URL is `data:image/png;base64,T<n>`. */
-function pictureLoad() {
-  const t = load();
+function pictureLoad(options) {
+  const t = load(options);
   fakeReader(t.window, 'QUJD');
   let n = 0;
   const canvas = () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => `data:image/png;base64,T${n += 1}` });
@@ -1524,7 +1535,7 @@ test('pasting a multi-line block that starts with ! warns in one line that it wi
 
 // ---------- refused, pending and unsent messages ----------
 
-test('a refused message: the bubble is removed and the text comes back to the box in front of what is there; no Not sent and no Retry', () => {
+test('a refused message and what was typed since stay apart: the bubble goes, the box keeps its text, and the host is asked to keep the message above it', () => {
   const t = load();
   const removed = [];
   t.window.familiarTranscript.removeDelivery = (id) => removed.push(id);
@@ -1535,10 +1546,27 @@ test('a refused message: the bubble is removed and the text comes back to the bo
   t.type('already typing');
   t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
   assert.deepEqual(removed, [clientId]);
-  assert.equal(t.el('text').value, 'looks fine\nalready typing');
+  assert.equal(t.el('text').value, 'already typing');
+  assert.equal(t.state().composer.text, 'already typing');
   t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
-  assert.equal(t.el('text').value, 'looks fine\nalready typing', 'a second message for the same id does nothing');
+  assert.deepEqual(t.posted('queue.undo').map((m) => m.id), [clientId], 'a second message for the same id does nothing');
   assert.ok(!t.transcriptCalls.some((c) => c[1] === 'failed'));
+});
+
+test('a refused message with a file goes back into a box that holds only that file; a file of another draft keeps them apart', () => {
+  for (const [others, text] of [[[], 'mine'], [[{ id: 'f2', kind: 'file', name: 'b.md' }], '']]) {
+    const t = load();
+    live(t);
+    t.host({ v: V, type: 'composer.attached', id: 'f1', kind: 'file', name: 'a.md' });
+    t.type('mine');
+    t.key('Enter');
+    const { clientId, attachments } = t.posted('composer.send')[0];
+    assert.deepEqual(attachments, ['f1']);
+    t.host({ v: V, type: 'composer.attachments', items: [{ id: 'f1', kind: 'file', name: 'a.md' }, ...others] });
+    t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
+    assert.equal(t.el('text').value, text);
+    assert.equal(t.posted('queue.undo').length, others.length);
+  }
 });
 
 test('the host replays the messages that are not Sent after a rebuild; unsent text of the saved draft that the host no longer knows goes back into the box', () => {
@@ -1868,4 +1896,73 @@ test('Ctrl+Enter with an empty box sends the first held item only; with nothing 
   t.type('plain');
   t.key('Enter');
   assert.equal('now' in t.posted('composer.send')[0], false);
+});
+
+// ---------- walking the sent messages with a draft set aside ----------
+
+/** A live page with the recall and `messages` to walk, newest first. */
+function walking(messages) {
+  const t = pictureLoad({ recall: true });
+  live(t);
+  t.host({ v: V, type: 'recall.page', below: null, items: messages.map((m, k) => ({ i: messages.length - k, ...m })), end: true });
+  return t;
+}
+
+/** Paste one picture; resolves the page's own name for it once the host was asked. */
+async function pastePicture(t) {
+  t.el('text').emit('paste', pasteOf([png()]));
+  await settle();
+  return t.posted('composer.pasteImage').at(-1).ref;
+}
+
+test('Up before a pasted picture is named: the picture keeps its place in the draft, which Down brings back ready to send', async () => {
+  const t = walking([{ text: 'an old message' }]);
+  t.type('look at ');
+  const ref = await pastePicture(t);
+  const draft = t.el('text').value;
+  assert.match(draft, /\[Image #1\]/);
+  t.key('ArrowUp');
+  assert.equal(t.el('text').value, 'an old message');
+  t.host({ v: V, type: 'composer.attached', id: 'a1', kind: 'image', name: 'Image 1', ref });
+  assert.deepEqual(t.posted('composer.unattach'), [], 'the host keeps the file');
+  t.key('ArrowDown');
+  assert.equal(t.el('text').value, draft);
+  t.key('Enter');
+  assert.deepEqual(t.posted('composer.send').map((m) => [m.text, m.attachments]), [[draft, ['a1']]]);
+});
+
+test('Up before a pasted picture is refused: its chip and its token leave the draft', async () => {
+  const t = walking([{ text: 'an old message' }]);
+  t.type('look at ');
+  await pastePicture(t);
+  t.key('ArrowUp');
+  t.host({ v: V, type: 'composer.notice', text: 'The file is too large', tone: 'error' });
+  t.key('ArrowDown');
+  assert.equal(t.el('text').value.trim(), 'look at');
+  t.key('Enter');
+  assert.deepEqual(t.posted('composer.send').map((m) => [m.text.trim(), m.attachments]), [['look at', []]]);
+});
+
+test('Enter that waits for a picture, then Up: naming the picture does not send the recalled message', async () => {
+  const t = walking([{ text: 'an old message' }]);
+  t.type('look at ');
+  const ref = await pastePicture(t);
+  t.key('Enter');
+  t.key('ArrowUp');
+  t.host({ v: V, type: 'composer.attached', id: 'a1', kind: 'image', name: 'Image 1', ref });
+  assert.deepEqual(t.posted('composer.send'), []);
+  assert.equal(t.el('text').value, 'an old message');
+});
+
+test('a recalled message that is refused does not run into the draft it had set aside', () => {
+  const t = walking([{ text: 'an old message' }]);
+  t.type('a half-written draft');
+  t.key('ArrowUp');
+  t.key('Enter');
+  const { clientId, text } = t.posted('composer.send')[0];
+  assert.equal(text, 'an old message');
+  assert.equal(t.el('text').value, 'a half-written draft');
+  t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
+  assert.equal(t.el('text').value, 'a half-written draft');
+  assert.deepEqual(t.posted('queue.undo').map((m) => m.id), [clientId]);
 });

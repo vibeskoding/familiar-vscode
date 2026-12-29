@@ -60,18 +60,18 @@ const { renderCsp } = require('../core/render-csp');
 const { ImageViewer } = require('./panel-image');
 const { PanelMenu } = require('./panel-menu');
 const { findTab } = require('./panel-changes');
-const { SessionEvents, TYPES } = require('../core/session-events');
+const { SessionEvents, REASONS, TYPES } = require('../core/session-events');
 const { PANEL_MESSAGES: REPORT_MESSAGES } = require('./report');
 
 const VIEW_TYPE = 'familiar.panel';
-/** At most this many panel tabs at once. */
-const MAX_PANELS = 30;
 const NONCE_BYTES = 18;
 const MEDIA_DIR = ['media', 'panel'];
 /** The page's bundled scripts and the diagram library (built by esbuild.js; not in the repository). */
 const WEBVIEW_DIR = ['dist', 'webview'];
 /** The composer's read of the live state (at each transcript growth) is newer than the views' snapshot for this long: a little over the default poll of 5 s. */
 const WORKING_FRESH_MS = 6000;
+/** The age of the listing a redraw of the views may bring to the open tabs. */
+const SYNC_LISTING_MS = 2500;
 /** How long an open waits for a restored tab it revealed to be revived by the editor (its page and entry come only then). */
 const REVIVE_WAIT_MS = 1500;
 
@@ -140,7 +140,7 @@ class ChatPanels {
     /** The opens that wait for the editor to revive a restored tab (`nextRevive`). */
     this.reviveWaiters = new Set();
     this.counter = 0;
-    this.sessions = new PanelSessions({ panels: this, life, data, folders, starter, allSessions, index, configDir, cardSettings: (key) => this.cards.sessionSettings(key) });
+    this.sessions = new PanelSessions({ panels: this, life, data, folders, starter, memento: context.workspaceState, refreshList: () => { if (jobs && jobs.refresh) jobs.refresh(); }, allSessions, index, configDir, cardSettings: (key) => this.cards.sessionSettings(key) });
     this.badge = new PanelBadge({ icons: this.tabIcons() });
     this.needWatch = new NeedWatch({
       configDir,
@@ -351,6 +351,9 @@ class ChatPanels {
       this.planReview.serialize(),
       vscode.window.tabGroups.onDidChangeTabs((e) => this.composer.onTabs(e).catch(NOOP)),
       vscode.workspace.onDidChangeConfiguration((e) => this.onSettings(e)),
+      vscode.window.onDidChangeWindowState(({ focused }) => {
+        for (const entry of this.entries.values()) this.post(entry, panelProtocol.message('window.focus', { focused }));
+      }),
       this.events,
       this.activeChanged,
       this.stream,
@@ -529,7 +532,7 @@ class ChatPanels {
     return this.sessions.newSession(undefined, folder);
   }
 
-  /** The tab of a new session (a draft): always a new tab, whatever else is open (up to MAX_PANELS). `PanelSessions` starts the session behind it. */
+  /** The tab of a new session (a draft): always a new tab, whatever else is open. `PanelSessions` starts the session behind it. */
   openDraft(cwd) {
     this.counter += 1;
     const draftId = `n${Date.now().toString(36)}${this.counter}`;
@@ -626,12 +629,15 @@ class ChatPanels {
     else if (event.type === TYPES.jobRemoved) this.forgetJob(event.jobId);
   }
 
-  /** A restored tab whose session was deleted or dismissed while no window was looking closes as soon as that is known. */
+  /**
+   * A restored tab whose session was deleted or dismissed while no window was looking closes as soon as that is known. Only a delete discards what was
+   * held for it: a dismissed session's conversation is still there, and another window may just have tidied its job up after a hand-off.
+   */
   async closeIfGone(entry) {
     if (!this.goneReason) return;
     const { sessionId } = entry.state;
     const reason = await this.goneReason(entry.state);
-    if (reason && !entry.disposed && entry.state.sessionId === sessionId) this.sessionEvents.gone(sessionId, reason, { purge: true });
+    if (reason && !entry.disposed && entry.state.sessionId === sessionId) this.sessionEvents.gone(sessionId, reason, { purge: reason === REASONS.deleted });
   }
 
   /** The session was deleted or dismissed: its tab, the viewers opened from it and its changes tab close; `purge` also discards what was held. */
@@ -712,12 +718,8 @@ class ChatPanels {
     if (!entry.disposed && !entry.panel.visible && entry.names !== this.namesIn(entry)) this.reloadPage(entry);
   }
 
-  /** A new tab for `state`, or undefined (and one notice) when the limit is reached or the page cannot be built. */
+  /** A new tab for `state`, or undefined (and one notice) when the page cannot be built. */
   create(state) {
-    if (this.entries.size >= MAX_PANELS) {
-      notify.warn(panelCopy.copy('plc.limit'));
-      return undefined;
-    }
     let panel;
     try {
       panel = vscode.window.createWebviewPanel(VIEW_TYPE, state.title, { viewColumn: vscode.ViewColumn.Active }, { ...this.webviewOptions(), retainContextWhenHidden: false });
@@ -879,6 +881,8 @@ class ChatPanels {
     entry.ready = true;
     entry.wire = new ChatWire(held);
     this.sendInit(entry);
+    // A page starts as one that is looked at; `state` is not there in every test editor.
+    if (vscode.window.state && !vscode.window.state.focused) this.post(entry, panelProtocol.message('window.focus', { focused: false }));
     if (this.reporter) this.reporter.tellPanel(entry);
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
     // ---- E3 ----
@@ -913,6 +917,7 @@ class ChatPanels {
   }
 
   drop(entry) {
+    this.sessions.forgetStarted(entry);
     this.composer.drop(entry);
     this.digest.drop(entry);
     this.chat.drop(entry);
@@ -930,7 +935,7 @@ class ChatPanels {
     return this.entries.has(sessionId);
   }
 
-  /** The ids of the sessions with a tab here, sorted (a stable string for the views' change check). O(n log n), n <= MAX_PANELS. */
+  /** The ids of the sessions with a tab here, sorted (a stable string for the views' change check). O(n log n), n = open tabs. */
   openIds() {
     return [...this.entries.values()].map((e) => e.state.sessionId).filter(Boolean).sort();
   }
@@ -1074,7 +1079,8 @@ class ChatPanels {
         if (cwd) entry.poller.trigger().catch(NOOP);
       }
       this.updateLive(entry, rows);
-      this.composer.refresh(entry).catch(NOOP);
+      // The rows come from a listing made a moment ago: the footer reads that one, not two more.
+      this.composer.refresh(entry, { maxAgeMs: this.composer.timedAge(SYNC_LISTING_MS) }).catch(NOOP);
       this.cards.refresh(entry, rows);
     }
   }
@@ -1178,4 +1184,4 @@ class ChatPanels {
   }
 }
 
-module.exports = { ChatPanels, VIEW_TYPE, MAX_PANELS, unavailableInput, unavailableStarter, plainLabel };
+module.exports = { ChatPanels, VIEW_TYPE, unavailableInput, unavailableStarter, plainLabel };

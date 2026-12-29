@@ -83,7 +83,7 @@ const MEASURE = `(() => {
     if (drawn.some((r) => r.top < c.top - 0.5 || r.bottom > c.bottom + 0.5 || r.left < c.left - 0.5 || r.right > c.right + 0.5)) escaped.push(cell.textContent.slice(0, 30));
   }
   const copy = wrapper.querySelector('.table-copy').getBoundingClientRect();
-  return { scrollBy: box.scrollWidth - box.clientWidth, pageScrollBy: scroller.scrollWidth - scroller.clientWidth, squeeze: wrapper.classList.contains('squeeze'),
+  return { scrollBy: box.scrollWidth - box.clientWidth, pageScrollBy: scroller.scrollWidth - scroller.clientWidth, narrowed: wrapper.classList.contains('narrow'), split: (() => { const out = []; const walk = document.createTreeWalker(table, NodeFilter.SHOW_TEXT); while (walk.nextNode()) for (const w of walk.currentNode.data.matchAll(/[\\p{L}\\p{N}.,]+/gu)) { if (w[0].length > 12) continue; const r = document.createRange(); r.setStart(walk.currentNode, w.index); r.setEnd(walk.currentNode, w.index + w[0].length); if (new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1) out.push(w[0]); } return out; })(),
     left: t.left - md.left, right: md.right - t.right, escaped, copyBeside: copy.left - t.right, moreRight: wrapper.querySelector('.copy-more').getBoundingClientRect().right - t.right, copyTop: copy.top - t.top, above: t.top - wrapper.getBoundingClientRect().top,
     heads: [...table.tHead.rows[0].cells].map((c) => getComputedStyle(c).textAlign), aligns: [...table.tBodies[0].rows[0].cells].map((c) => getComputedStyle(c).textAlign),
     narrowest: Math.min(...[...table.rows[0].cells].map((c) => c.getBoundingClientRect().width)), numeric: getComputedStyle(table).fontVariantNumeric,
@@ -99,18 +99,19 @@ async function shot(page, name) {
 }
 
 for (const width of [320, 600, 900]) {
-  test(`the owner's session table fits the message at ${width} px, at the left, with its columns aligned and the copy button off the cells`, { skip }, async () => {
+  test(`the owner's session table ${width === 320 ? 'scrolls in its box' : 'fits the message'} at ${width} px, at the left, with its columns aligned and the copy button off the cells`, { skip }, async () => {
     const page = await open(width, OWNER);
     try {
       const m = await page.evaluate(MEASURE);
       await shot(page, `owner-${width}`);
-      assert.ok(m.scrollBy <= 0, `no sideways scroll in the table box (${m.scrollBy})`);
+      assert.equal(m.scrollBy > 0, width === 320, `sideways scroll in the table box (${m.scrollBy})`);
+      assert.deepEqual(m.split, [], 'no word is broken in the middle');
       assert.ok(m.pageScrollBy <= 0, 'no sideways scroll in the transcript');
       assert.deepEqual(m.escaped, [], 'text and chips stay inside their cells');
       assert.ok(Math.abs(m.left) <= 1, `at the left edge of the message (${m.left})`);
-      assert.ok(m.right >= -0.5, 'and inside the message');
+      if (width > 320) assert.ok(m.right >= -0.5, 'and inside the message');
       // Where a narrow message has no room beside it, the copy buttons stand above the table's right end; else beside its top corner.
-      if (width === 320) assert.ok(m.copyTop <= -24 && Math.abs(m.moreRight) <= 1, `above the right end (${m.copyTop}, ${m.moreRight})`);
+      if (width === 320) assert.ok(m.copyTop <= -24 && m.moreRight <= 1, `above the right end of the box (${m.copyTop}, ${m.moreRight})`);
       else {
         assert.ok(m.copyBeside >= -0.5, `the copy button is beside the table, off its cells (${m.copyBeside})`);
         assert.ok(Math.abs(m.copyTop) <= 1.5, `at its top corner (${m.copyTop})`);
@@ -119,7 +120,6 @@ for (const width of [320, 600, 900]) {
       assert.deepEqual(m.heads, Array(6).fill('center'));
       assert.deepEqual(m.aligns, ['end', 'center', 'start', 'start', 'center', 'center']);
       assert.equal(m.numeric, 'tabular-nums');
-      assert.equal(m.squeeze, width === 320, 'words break inside only when nothing milder fits');
       if (width >= 600) assert.equal(m.idLines, 1, 'a short id stays whole when there is room');
     } finally {
       await page.close();
@@ -127,14 +127,14 @@ for (const width of [320, 600, 900]) {
   });
 }
 
-for (const [width, scrolls] of [[320, true], [1190, false]]) {
-  test(`${MANY} columns at ${width} px ${scrolls ? 'scroll inside their box, no column thinner than its floor' : 'fit by wrapping'}`, { skip }, async () => {
+for (const width of [320, 1190]) {
+  test(`${MANY} columns at ${width} px scroll inside their box with every word whole`, { skip }, async () => {
     const page = await open(width, WIDE);
     try {
       const m = await page.evaluate(MEASURE);
       await shot(page, `wide-${width}`);
-      assert.equal(m.squeeze, true, 'words may break before anything scrolls');
-      assert.equal(m.scrollBy > 0, scrolls, `box scroll ${m.scrollBy}`);
+      assert.deepEqual(m.split, [], 'no word is broken in the middle');
+      assert.ok(m.scrollBy > 0, `box scroll ${m.scrollBy}`);
       assert.ok(m.pageScrollBy <= 0, 'no sideways scroll in the transcript');
       assert.ok(m.narrowest >= 20, `narrowest column ${m.narrowest}`);
     } finally {
@@ -159,7 +159,7 @@ test('a small table is as wide as its content, at the left with the button next 
   try {
     const m = await page.evaluate(MEASURE);
     await shot(page, 'small-900');
-    assert.equal(m.squeeze, false);
+    assert.equal(m.narrowed, false);
     assert.ok(Math.abs(m.left) <= 1 && m.right > 100, `at the left with room after it (${m.left}, ${m.right})`);
     assert.ok(m.copyBeside >= -0.5 && m.copyBeside <= 8, `the button is next to the table, not at the far edge (${m.copyBeside})`);
     assert.deepEqual(m.aligns, ['start', 'end']);
@@ -168,12 +168,12 @@ test('a small table is as wide as its content, at the left with the button next 
   }
 });
 
-test('a squeezed table is measured again when the panel widens', { skip }, async () => {
+test('a narrowed table is measured again when the panel widens', { skip }, async () => {
   const page = await open(320, OWNER);
   try {
-    assert.equal((await page.evaluate(MEASURE)).squeeze, true, 'six columns at 320 need the last step');
+    assert.equal((await page.evaluate(MEASURE)).narrowed, true, 'six columns at 320 need the last step');
     await page.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 1600, deviceScaleFactor: 1, mobile: false });
-    await page.waitFor("!document.querySelector('.md .table').classList.contains('squeeze')", { what: 'the table to relax' });
+    await page.waitFor("!document.querySelector('.md .table').classList.contains('narrow')", { what: 'the table to relax' });
   } finally {
     await page.close();
   }

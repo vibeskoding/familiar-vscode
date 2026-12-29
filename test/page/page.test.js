@@ -269,7 +269,7 @@ test('compaction, unsupported and large items are rows; the rest of the transcri
   t.text('after the large item');
   const { page, stand, done } = await open(t);
   try {
-    assert.match((await text(page, '.divider .label'))[0], /^Auto-compacted \u00b7 84% of 200k context \u00b7 \d{2}:\d{2}$/);
+    assert.match((await text(page, '.divider .label'))[0], /^Auto-compacted \u00b7 84% of 200k context \u00b7 \d{1,2}:\d{2}(\s[AP]M)?$/);
     assert.equal(await count(page, '.compact .summary'), 0, 'the summary starts closed');
     await click(page, '[data-act="compact"]');
     await page.frames();
@@ -1538,16 +1538,16 @@ test('the compaction divider: a wavy rule on both sides, the label with the shar
   const { page, stand, done } = await open(t);
   try {
     const first = await page.evaluate("(() => { const d = [...document.querySelectorAll('.divider.wavy')][0]; const l = d.querySelector('.label'); return { label: l.textContent, title: l.title, waves: d.querySelectorAll('.rule svg.wave').length, pattern: d.querySelectorAll('.rule pattern').length, stroke: getComputedStyle(d.querySelector('.rule svg path')).stroke, opacity: getComputedStyle(d.querySelector('.rule')).opacity, h: Math.round(d.querySelector('.rule').getBoundingClientRect().height), wide: Math.round(d.getBoundingClientRect().width) }; })()");
-    assert.match(first.label, /^Compacted · 98% of 1M context · \d{2}:\d{2}$/, '977k of the large window, rounded to a whole percent');
+    assert.match(first.label, /^Compacted · 98% of 1M context · \d{1,2}:\d{2}(\s[AP]M)?$/, '977k of the large window, rounded to a whole percent');
     assert.match(first.title, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2} \(\d{4}-\d{2}-\d{2} \d{2}:\d{2}Z\) · 977k tokens before, 15k after$/);
     assert.deepEqual([first.waves, first.pattern, first.h], [2, 2, 6]);
     assert.equal(first.opacity, '0.5');
     assert.notEqual(first.stroke, 'none');
     const second = await text(page, '.divider.wavy .label');
-    assert.match(second[1], /^Auto-compacted · 45% of 200k context · \d{2}:\d{2}$/);
+    assert.match(second[1], /^Auto-compacted · 45% of 200k context · \d{1,2}:\d{2}(\s[AP]M)?$/);
     assert.equal(await count(page, '.compact .summary'), 0, 'the summary is folded, never a bubble');
     assert.equal(await count(page, '.tx-item.user'), 1, 'the summary record is not a user bubble');
-    assert.equal(await count(page, '.divider.wavy [data-act="compact"]'), 1, 'only the compaction with a summary has the chevron');
+    assert.equal(await count(page, '.divider.wavy button[data-act="compact"]'), 1, 'only the compaction with a summary has the chevron');
   } finally {
     await done();
     assert.ok(stand);
@@ -1564,12 +1564,14 @@ test('the compacting row: a wavy line and the words replace the working line; it
       await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] });
       await page.evaluate('window.familiarTranscript.setCompacting(true), true');
       await page.frames();
-      const row = await page.evaluate("(() => { const r = document.querySelector('.compacting-row'); const f = r && r.querySelector('.wave-fill'); return r ? { text: r.textContent, role: r.getAttribute('role'), anim: getComputedStyle(f).animationName, dur: getComputedStyle(f).animationDuration, working: document.querySelectorAll('.working').length } : null; })()");
+      const row = await page.evaluate("(() => { const r = document.querySelector('.compacting-row'); const f = r && r.querySelector('.wave-fill'); return r ? { text: r.textContent, role: r.getAttribute('role'), anim: getComputedStyle(f).animationName, working: document.querySelectorAll('.working').length } : null; })()");
       assert.equal(row.text, 'Compacting conversation…');
       assert.equal(row.role, 'status');
       assert.equal(row.working, 0, 'the working line gives way to the compacting row');
-      assert.equal(row.anim, reduced ? 'none' : 'mo-wave-slide');
-      if (!reduced) assert.equal(row.dur, '1.6s');
+      assert.equal(row.anim, 'none');
+      const slid = "getComputedStyle(document.querySelector('.compacting-row .wave-fill')).translate !== 'none'";
+      if (reduced) assert.equal(await page.evaluate(slid), false);
+      else await page.waitFor(slid, { what: 'the first step of the wave' });
       await page.evaluate('window.familiarTranscript.setCompacting(false), true');
       await page.frames();
       assert.equal(await count(page, '.compacting-row'), 0);
@@ -1590,7 +1592,7 @@ test('a boundary the host names as its own draws "Auto-compacted" though the rec
     await page.evaluate(`window.familiarTranscript.setOwnCompactions([${JSON.stringify(ours)}]), true`);
     await page.frames();
     const labels = await text(page, '.divider.wavy .label');
-    assert.match(labels[0], /^Auto-compacted · 95% of 200k context · \d{2}:\d{2}$/);
+    assert.match(labels[0], /^Auto-compacted · 95% of 200k context · \d{1,2}:\d{2}(\s[AP]M)?$/);
     assert.match(labels[1], /^Compacted · 45% /);
   } finally {
     await done();

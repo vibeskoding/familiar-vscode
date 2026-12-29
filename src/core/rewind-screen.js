@@ -66,14 +66,21 @@ function confirmOf(rows) {
   return { quote, options };
 }
 
-/** The text in the CLI's prompt box ('' when empty or a placeholder), or undefined when no prompt box is on the screen. O(rows). */
-function draftOf(rows) {
+/** The rows of the CLI's prompt box without its prompt sign, or undefined when no prompt box is on the screen. O(rows). */
+function boxRows(rows) {
   const lines = texts(rows);
   const rules = lines.map((l, k) => (RULE_ROW.test(l) ? k : -1)).filter((k) => k >= 0);
   if (rules.length < 2) return undefined;
   const box = lines.slice(rules[rules.length - 2] + 1, rules[rules.length - 1]);
   if (!box.length || !box[0].startsWith('❯')) return undefined;
-  const text = flat([box[0].slice(1), ...box.slice(1)].join(' '));
+  return [box[0].slice(1), ...box.slice(1)];
+}
+
+/** The text in the CLI's prompt box ('' when empty or a placeholder), or undefined when no prompt box is on the screen. O(rows). */
+function draftOf(rows) {
+  const box = boxRows(rows);
+  if (!box) return undefined;
+  const text = flat(box.join(' '));
   return PLACEHOLDER.test(text) ? '' : text;
 }
 
@@ -183,4 +190,4 @@ function rewindScreen({ cliVersion, versions = SIGNED_VERSIONS, ...options }) {
   };
 }
 
-module.exports = { listOf, confirmOf, draftOf, firstLine, sameLine, driveRewind, rewindScreen };
+module.exports = { listOf, confirmOf, boxRows, draftOf, firstLine, sameLine, driveRewind, rewindScreen };

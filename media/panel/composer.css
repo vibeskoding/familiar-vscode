@@ -69,6 +69,11 @@
   flex: 0 1 auto;
   flex-direction: column;
   min-height: 0;
+  /* The room of the popovers over the box (.cmp-pop, .crd-log): from the header to the box, as the header's own popovers stay in the panel. 100% is the box's
+     height where they use it. When the box leaves less than the least room, they come down over its text instead of running under the header. */
+  --cmp-pop-area: calc(100vh - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-cmp-outer-pad) - var(--familiar-cmp-pop-gap));
+  --cmp-pop-bottom: min(calc(100% + var(--familiar-cmp-pop-gap)), calc(var(--cmp-pop-area) - var(--familiar-cmp-pop-min)));
+  --cmp-pop-room: calc(var(--cmp-pop-area) - var(--cmp-pop-bottom));
   /* The edge colour follows the mode, the focus and a drop (panel.css). */
   border: var(--familiar-divider-width) solid var(--cmp-edge, var(--familiar-cmp-border));
   border-radius: var(--familiar-cmp-radius);
@@ -194,6 +199,12 @@ body.vscode-high-contrast .cmp-box {
 
 .cmp-box > :not(.cmp-text) {
   flex: none;
+}
+
+/* In a short panel the attachments give way with the text, down to one row that scrolls, so the footer never leaves the box. */
+.cmp-box > .cmp-chips {
+  flex: 0 1 auto;
+  min-height: var(--familiar-cmp-chip-height);
 }
 
 .cmp-text {
@@ -521,17 +532,24 @@ body.vscode-high-contrast .cmp-box {
 .cmp-pop {
   position: absolute;
   inset-inline: 0;
-  bottom: calc(100% + var(--familiar-cmp-pop-gap));
+  bottom: var(--cmp-pop-bottom);
   z-index: 10;
   box-sizing: border-box;
   max-width: var(--familiar-cmp-pop-width);
-  max-height: var(--familiar-cmp-pop-height);
+  max-height: min(var(--familiar-cmp-pop-height), var(--cmp-pop-room));
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border);
   border-radius: var(--familiar-cmp-pop-radius);
   background: var(--familiar-cmp-pop-bg);
   box-shadow: 0 0 var(--familiar-cmp-footer-gap) var(--familiar-cmp-pop-shadow);
+}
+
+/* The popup of the approvals button (cards.css) stands at the same place: half the panel at most. */
+.crd-log {
+  bottom: var(--cmp-pop-bottom);
+  max-height: min(50vh, var(--cmp-pop-room));
 }
 
 /* Below 360 px of popover the hints go, so the labels keep their full text; the hint stays in the row's tooltip. */
@@ -549,8 +567,36 @@ body.vscode-high-contrast .cmp-box {
 .cmp-pop[data-kind="small"] {
   inset-inline: auto;
   inset-inline-end: 0;
-  width: var(--familiar-cmp-pop-small);
-  padding: var(--familiar-cmp-pad-x);
+  width: min(var(--familiar-cmp-pop-small), 100%);
+  padding: var(--familiar-cmp-pop-gap) 0;
+}
+
+/* The More options menu holds what a narrow footer has no room for, so nothing in it is cut: a long label wraps and the value is a small line under it. */
+.cmp-pop[data-kind="small"] .cmp-row {
+  height: auto;
+  min-height: var(--familiar-cmp-row-height);
+  align-content: center;
+  padding-block: var(--familiar-ui-row-pad-y);
+}
+
+.cmp-pop[data-kind="small"] .cmp-row > :first-child {
+  grid-area: 1 / 2 / 3 / 3;
+}
+
+.cmp-pop[data-kind="small"] .cmp-row > .cmp-row-label {
+  grid-area: 1 / 3 / 2 / 6;
+  white-space: normal;
+}
+
+.cmp-pop[data-kind="small"] .cmp-row > .cmp-row-value {
+  grid-area: 2 / 3 / 3 / 6;
+  justify-content: flex-start;
+  line-height: var(--familiar-ui-small-line);
+}
+
+.cmp-pop[data-kind="small"] .cmp-row::before,
+.cmp-pop[data-kind="small"] .cmp-row::after {
+  content: none;
 }
 
 .cmp-pop[data-kind="ctx"] {
@@ -558,7 +604,6 @@ body.vscode-high-contrast .cmp-box {
   inset-inline-end: 0;
   width: min(var(--familiar-cmp-pop-ctx), 100%);
   padding: var(--familiar-cmp-pad-x);
-  overflow-y: auto;
 }
 
 /* The mode picker is a centred list, the model picker sits over its footer button; both keep their rows inside a 6 px inset. */
@@ -680,9 +725,9 @@ body.vscode-high-contrast .cmp-box {
   outline-offset: calc(var(--familiar-focus-width) * -1);
 }
 
-/* In the pickers the check alone marks the current row: the highlighted row shows only while the keys drive the popover, never after a mouse
-   open or pick; hover stays (owner, 2026-12-24). */
-.cmp-pop:is([data-kind="mode"], [data-kind="model"]):not([data-keys="true"]) .cmp-row[aria-selected="true"]:not(:hover) {
+/* No row is highlighted just because a popover opened: the highlighted row shows only while the keys drive the popover or typed words chose it, never
+   after a mouse open or pick; hover stays (owner, 2026-12-24 and 2026-12-25). In the pickers the check alone marks the current row. */
+.cmp-pop:not([data-keys="true"], [data-typed="true"]) .cmp-row[aria-selected="true"]:not(:hover) {
   background: none;
 }
 
@@ -1593,6 +1638,7 @@ body.vscode-high-contrast .cmp-box {
 }
 
 .qi {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
@@ -1619,33 +1665,38 @@ body.vscode-high-contrast .cmp-box {
   padding-inline-end: var(--familiar-qi-text-gap);
 }
 
-/* The word and the three buttons share one fixed area, so the box keeps its width on hover and on focus. */
+/* The word decides the width, so every state stands the same gap after the text. */
 .qi-actions {
-  position: relative;
   display: flex;
   flex: none;
   align-items: center;
-  width: calc(3 * var(--familiar-qi-btn));
   height: 100%;
 }
 
-/* The word lies over the three buttons and fades on hover: it must never take the pointer (a positioned box paints above the buttons once they are opaque). */
-.qi-state {
+/* The three buttons come over the word and the end of the text, which fades under them: the box keeps its width on hover and on focus. */
+.qi-tools {
   position: absolute;
-  inset: 0;
-  pointer-events: none;
+  inset-block: 0;
+  inset-inline-end: var(--familiar-qi-pad-right);
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+}
+
+.qi:hover .qi-tools,
+.qi:focus-within .qi-tools {
+  padding-inline-start: var(--familiar-qi-text-gap);
+  background: linear-gradient(to right, transparent, var(--familiar-bg) var(--familiar-qi-text-gap));
+}
+
+.qi-state {
+  pointer-events: none;
   padding-inline-end: var(--familiar-qi-pad-right);
   color: var(--familiar-muted);
   font-size: var(--familiar-qi-state-size);
   white-space: nowrap;
 }
 
-/* "Not confirmed" may run to the left of the buttons' area, over the box's own padding. */
 .qi-warn {
-  left: auto;
   color: var(--familiar-cmp-warning);
 }
 
@@ -1726,16 +1777,17 @@ body.vscode-high-contrast .cmp-box {
 }
 
 /* The edit popup: the panel's own dialog shell, a multi-line field, the attached names, Cancel and Save. */
-.qi-dialog {
-  width: min(560px, calc(100% - 2 * var(--familiar-column-margin)));
-}
-
 .qi-body {
   display: flex;
   flex-direction: column;
   gap: var(--familiar-ui-space-m);
   /* The body is the dialog's scroller (agt-scroll keeps the gutter on both edges): the padding is the inset less that gutter. */
-  padding: var(--familiar-ui-space-s) calc(var(--familiar-ui-space-l) - var(--familiar-scrollbar-width)) var(--familiar-ui-space-l);
+  padding: var(--familiar-ui-space-s) calc(var(--familiar-ui-space-l) - var(--familiar-scrollbar-width));
+}
+
+.qi-label,
+.qi-files {
+  flex: none;
 }
 
 .qi-label {
@@ -1744,10 +1796,12 @@ body.vscode-high-contrast .cmp-box {
   line-height: var(--familiar-ui-small-line);
 }
 
+/* Six lines, fewer in a short panel (the text scrolls inside), so Cancel and Save never leave the dialog. */
 .qi-field {
+  flex: 0 1 auto;
   box-sizing: border-box;
   width: 100%;
-  min-height: calc(6 * var(--familiar-cmp-line));
+  min-height: calc(2 * var(--familiar-cmp-line));
   max-height: 50vh;
   padding: var(--familiar-ui-input-pad-y) var(--familiar-ui-input-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-cmp-border);
@@ -1776,12 +1830,6 @@ body.vscode-high-contrast .cmp-box {
   background: color-mix(in srgb, var(--familiar-fg) var(--familiar-ui-chip-tint), transparent);
   font-size: var(--familiar-cmp-small-size);
   line-height: var(--familiar-ui-small-line);
-}
-
-.qi-buttons {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--familiar-cmp-footer-gap);
 }
 
 .qi-save[disabled] {

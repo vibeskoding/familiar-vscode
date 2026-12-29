@@ -28,7 +28,7 @@ jobs:
     name: Test and package (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     # A hang guard, not a target: the page tests drive Chrome one file at a time, and the Windows runners are the slowest.
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

@@ -43,7 +43,7 @@ Use exactly the `keywords` of `package.json`. The keywords include `claude`, `cl
 | 1 | 0-3 | Sidebar open, Projects shows two conversations | "Every session in one place" |
 | 2 | 3-8 | New Session in the Familiar panel, type a task that takes a while | "Start a task" |
 | 3 | 8-12 | Close the Familiar tab | "Close the tab" |
-| 4 | 12-17 | Background shows the session with a turning orange arc; a yellow one needs input | "It keeps working" |
+| 4 | 12-17 | Background shows the session with a full orange dot; a yellow one needs input | "It keeps working" |
 | 5 | 17-21 | Search: two words, results with sentences | "Find anything" |
 | 6 | 21-25 | Click the session, it opens in the Familiar panel | "Pick it up again" |
 

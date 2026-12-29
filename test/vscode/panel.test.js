@@ -240,18 +240,13 @@ test('stubs: while the backends of Add folder and New chat are stubs both stay d
   }
 });
 
-test('limits: at most 30 panel tabs, then one notice and no tab; a draft tab from code counts too', async () => {
+test('no limit on the number of tabs: 60 sessions and a draft each get one, with no notice', async () => {
   const t = setup();
   try {
-    for (let i = 1; i <= 30; i += 1) await t.panels.open({ sessionId: sid(i), name: `s${i}`, cwd: DOCS });
-    assert.equal(t.panels.size, 30);
-    assert.equal(await t.panels.open({ sessionId: sid(31), name: 's31', cwd: DOCS }), undefined);
-    assert.equal(t.panels.openDraft(DOCS), undefined);
-    assert.equal(t.all.length, 30);
-    assert.deepEqual(t.fake.state.messages.filter((m) => m.level === 'warning').map((m) => m.message), ['Too many sessions are open here. Close one to open another', 'Too many sessions are open here. Close one to open another']);
-    assert.deepEqual(t.calls.start, [], 'no session started for a tab that was not opened');
-    t.all[0].dispose();
-    assert.ok(await t.panels.open({ sessionId: sid(31), name: 's31', cwd: DOCS }), 'room again');
+    for (let i = 1; i <= 60; i += 1) await t.panels.open({ sessionId: sid(i), name: `s${i}`, cwd: DOCS });
+    assert.ok(t.panels.openDraft(DOCS));
+    assert.deepEqual([t.panels.size, t.all.length, t.panels.openIds().length], [61, 61, 60]);
+    assert.deepEqual(t.fake.state.messages, []);
   } finally {
     t.cleanup();
   }
@@ -521,6 +516,25 @@ test('focusActive: the active Familiar tab gets the focus message or the History
     second.active = false;
     assert.equal(t.panels.focusActive('composer'), false);
     assert.equal(second.got('composer.focus').length, 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the pages are told when the window loses and gets the focus; one that opens in a window without it is told at once, others hear nothing', async () => {
+  const t = setup();
+  try {
+    const panel = await t.open(1);
+    assert.deepEqual(panel.got('window.focus'), []);
+    t.fake.state.windowState.fire({ focused: false });
+    t.fake.state.windowState.fire({ focused: true });
+    assert.deepEqual(panel.got('window.focus').map((m) => m.focused), [false, true]);
+    t.fake.vscode.window.state = { focused: false };
+    const second = await t.open(2);
+    assert.deepEqual(second.got('window.focus').map((m) => m.focused), [false]);
+    panel.hide();
+    t.fake.state.windowState.fire({ focused: true });
+    assert.equal(panel.got('window.focus').length, 2, 'a hidden page is gone');
   } finally {
     t.cleanup();
   }

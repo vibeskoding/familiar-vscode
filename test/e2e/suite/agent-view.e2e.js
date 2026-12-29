@@ -175,6 +175,9 @@ describe('Agent view off: onboarding and graceful behaviour', () => {
       if (id === 'familiar.agentViewTurnOn') continue;
       await assert.doesNotReject(Promise.resolve(vscode.commands.executeCommand(id, arg)), id);
     }
+    // New Session runs the plain CLI in a terminal while agent view is off. The same wait as above: on Windows it started 43 ms after this suite had ended
+    // and counted against the next one (CI of PR #30).
+    await waitFor('the CLI of the new session', () => session.callsSinceReset().some((c) => c.args.length === 0) || undefined);
     assert.deepEqual(backgroundCalls(), [], 'no --bg, attach, stop, rm, respawn, logs or agent view call');
     assert.equal(fs.readFileSync(USER_FILE, 'utf8'), USER_TEXT, 'still nothing written without the Turn On click');
     const errors = (await session.ownNotices()).filter((n) => /error|failed/i.test(n.text));

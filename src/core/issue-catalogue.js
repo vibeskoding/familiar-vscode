@@ -29,7 +29,6 @@ const ENTRIES = Object.freeze({
   'cli.missing': ['settings', 'error', 'Familiar started a Claude Code CLI call', 'The CLI was not found', 'Claude Code CLI not found. {}'],
   'window.record': ['settings', 'warning', 'Familiar recorded this window', 'The record failed', 'Familiar cannot record that this window is running ({}), {}'],
   'panel.load': ['open', 'error', 'Load a chat tab', 'The tab did not load', panelCopy.copy('err.load')],
-  'panel.limit': ['open', 'warning', 'Open another chat tab', 'The tab limit was reached', panelCopy.copy('plc.limit')],
   'panel.action': ['transcript', 'error', 'An action in the chat panel', 'The action failed', panelCopy.copy('err.action')],
   'diff.open': ['diffs', 'error', 'Open the changes of a session', 'The diff did not open', panelCopy.copy('diff.error', { reason: '{}' }), panelCopy.copy('chg.error')],
   'link.refused': ['transcript', 'warning', 'Click a link in the chat', 'The link was not opened', panelCopy.copy('link.refused')],

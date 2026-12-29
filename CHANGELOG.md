@@ -6,6 +6,81 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-29
+
+Much less battery and CPU use, the session you are in marked with the list's own selection and an orange text, and about fifty fixes in the chat panel, sending, sessions and approvals. 73 commands and 27 settings in total.
+
+### Changed
+
+- The session you are in is now marked with the list's own selection, as the Explorer marks the file you edit, instead of the theme's highlight colour and an arrow. Every section on screen that shows the session selects its row, scrolls to it when it is out of sight and takes no focus; no closed folder or section is opened for it: a closed folder that holds the session is selected instead, and the selection moves to the row when you open it. Its text also takes the orange of the Familiar icons (theme colour `familiar.activeSession`), because the selection of a list without focus is faint in most themes; `explorer.decorations.colors` set to `false` turns the orange off. What you select yourself stays until you go to another session. Visual Studio Code cannot clear a selection for an extension, so the last selected row stays while a file is the active editor.
+
+### Removed
+
+- Chat panel: the limit of 30 open chat tabs in one window. As many sessions as you like can be open.
+- A message, command or name that ends in a backslash (`C:\Users\`) is sent. It stayed in the session's input box, where the next message was joined to it.
+- Two messages sent quickly while the session is slow to answer: the second is no longer shown as Not sent while it waits for the first, and a message shown as Not sent is never typed afterwards, so sending it again cannot enter it twice.
+- After Stop before the first word of a reply, the next message goes out alone. The CLI puts the stopped message back into its input box, and only its last line was cleared, or nothing when you typed on within 2 seconds.
+- A message sent from the chat no longer clears a draft you typed in a terminal. After a Stop, an unanswered prompt or a message that was not confirmed, the session's input box is read first and emptied only when it shows exactly what Familiar typed there. Over a draft of yours the message is not sent, a waiting one stays until you click Send now, and the chat says why; where the box cannot be read (Windows) nothing is cleared and the chat says so. After an answered prompt the box is not read: a draft left there still goes out joined to your message.
+- Compact that could not be sent no longer leaves the chat "compacting" with every new message held.
+- A compaction is no longer reported as failed while its `/compact` is still on its way to a slow session. The held message was then kept as not confirmed, though the compaction ran.
+- A session that stops or ends while it compacts no longer holds your messages for good: the chat says that the compaction did not finish, and the next message goes out.
+- One failed read of the terminal size no longer closes the hidden connection to a session, which could happen in the middle of a send, and no longer restarts the reader of the reply being written.
+- Send now and Retry say why nothing is sent when the session cannot be continued or is open somewhere else. They did nothing, without a word.
+- A message still on its way when `/clear` starts a new session no longer leaves its bubble in the chat for ever: it goes when the message was delivered, and the message is marked Not confirmed when it was not.
+- Export session: a file that cannot be written is named in the message, and a target that is not a local file is written where you chose it.
+- Chat panel: a picture pasted into a draft is no longer lost when you press Up before it has finished attaching. The draft that Down brings back could never be sent.
+- Chat panel: a message the session refused no longer runs into the draft in the box (what you typed since, or the draft that Up had set aside). It stays above the box as Not sent, with its files; an empty box still takes the text back.
+- A message whose stopped session could not be continued comes back into the box with its files. Only the text came back, and the next send went out without them.
+
+### Fixed
+
+- Chat panel: a click in the `/` menu, the `@` list, a picker, History or the approvals popup is no longer lost, and no longer lands on another row, when the popup gets new rows at that moment. The rows stay still under the pointer and the new ones show once it leaves.
+- Approval cards: a plan longer than 64 KiB, or a question that long, can be approved or answered from its card. Before, the card said Not sent, and Retry said the same.
+- Approval cards on a Mac whose `date` command knows no nanoseconds: a card closes when you answered the request in the terminal; before it stayed open.
+- Approval cards: after `/clear` in an open chat tab, a card that was open can still be answered, and the approvals button no longer says that the session is not watched.
+- Plan review: after `/clear` in an open chat tab, the comments and the note on an open plan stay with it, so **Send feedback** still sends them.
+- New session: a session that takes more than 5 seconds to be listed, or whose window is reloaded while it starts, gets its tab as soon as it is listed, and Retry looks for it first. Before, Retry started a second session.
+- A background session whose conversation is kept under another folder than the one it is listed with (its job worked in a worktree) stays in Background and in search, opens, and keeps running when its tab closes. It was taken for an empty chat and offered for removal. Remove on an empty chat no longer removes a job that may have a worktree of its own.
+- Renaming a session that waits for an answer, then stopping it, no longer starts it again to apply the name.
+- Renaming a stopped session that cannot be started (its folder is gone) shows one error and the old name, not the same error again at every change.
+- Delete and the hand-offs are no longer refused for up to 20 seconds after a rename.
+- With two Claude Code chats of the same title, Rename Session, Send to Background and showing the open chat no longer act on the wrong one.
+- A session handed over in another window no longer closes its Familiar tab here, and its queued messages are kept, after a window reload as well.
+- A side question or command that finished is no longer reported as timed out when a server it started keeps its output open.
+- Search Sessions says when no session matches; the sidebar was left empty.
+- The sidebar shows a session active less than a minute ago as "now", as the session picker does, and the search count reads "1 session" instead of "1 session(s)".
+- New Group says when a group of that name already exists.
+- The diff of an edit opens for a session whose conversation is kept under another folder.
+- Questions and notices say "1 session" or "2 files" instead of "session(s)" and "file(s)".
+- A file that a `workbench.editorAssociations` entry sends to Familiar's editor for session rows opens as text. Its tab closed before, or a listed session opened instead.
+- Battery: a working session no longer redraws the window all the time. The dots and rings of the chat panel take one step a second instead of moving at the display's rate, and stand still while the window is in the background; the sidebar's running mark is a full orange dot that stands still, where it was a turning arc.
+- Battery: while a session works, the chat panel no longer reads the whole transcript again every two seconds, looks through a long turn again with every call, or runs `claude agents` more than about once in two seconds.
+- Battery: while no session works, Familiar runs `claude agents` once a minute instead of every five seconds, and otherwise only when a file of Claude Code changes or you act. A session that starts, ends or needs input shows within two seconds.
+- Chat panel: the model picker, the command menu and the other popovers over the message box shrink and scroll in a short panel; their first rows ran off its top.
+- Report Issue no longer lists "An unexpected error was thrown in the page" on a narrow chat panel where nothing was thrown.
+- Chat panel, 220 to 320 px wide: Stop stays inside the message box, the More options menu stays in the panel with its labels whole, nothing in the header lies over anything else, and a second click on Bookmarks closes the pane instead of opening History.
+- Chat panel: one running task or agent reads "1 background task running" and "1 agent running", not "1 background tasks running".
+- Chat panel: with many attached files or a notice in a short panel, Send and the footer stay inside the message box; the files shrink to one row that scrolls.
+- Chat panel: an approval card scrolls in one place. A long command or plan had a second scrollbar inside the card's own; in a short panel the whole card scrolls and its choices stay in view.
+- Chat panel, Report Issue and plan review: radios and check boxes take the theme's checkbox colours; they were white or grey in dark themes.
+- Chat panel, high contrast themes: your messages and an agent's prompt have the theme's edge; in High Contrast Light they could not be told from the page.
+- Chat panel: opening the command menu, the More options menu or History with the mouse no longer highlights the first row; the arrow keys and typed words still do. The first Down then marks the first row, and Enter runs only a marked row.
+- Chat panel: every dialog has the same width and side margins, and the main button is the last one in /permissions and /plugin as well.
+- Chat panel: every queued message has the same gap between its text and its state, and Cancel and Save of its editor stay in view in a short panel.
+- Chat panel: a failed Edit, Write or Read shows the reason and no longer looks like a change that was made; its group shows how many calls failed, and a call you declined says so.
+- Chat panel: the end of the chat stays in view when the panel gets shorter, for example when the terminal opens.
+- Chat panel: a word or an address longer than the line wraps everywhere in a reply instead of running out of the panel.
+- Chat panel: links flow with the sentence: no gap after a footnote number, and a long address wraps with its arrow at its end.
+- Chat panel: an output you opened in a running group stays open when the last call ends.
+- Chat panel: a table wider than the panel scrolls sideways and keeps its words whole.
+- Chat panel: character references such as `&amp;` and `&copy;` in a reply are drawn as the characters they name.
+- Chat panel: right-to-left text in replies and messages reads from the right.
+- Chat panel: the output of a search, a page fetch or another tool stands in the same box as the output of a command.
+- Chat panel: the numbers of a list from 100 on stay inside the reply.
+- Chat panel: when a session waiting for background work repeats the same closing line after every notification, only the latest one shows; "3 earlier like this" above it shows the others in their places.
+- Chat panel: a compaction shows its time in the same format as the messages, and a single search reads "searched once".
+- Chat panel: a row that opens and closes (thought, tool call, group of calls, finished agent, command output, compaction and the like) reacts to the pointer only from its text to its chevron; the empty rest of the line does nothing.
+
 ## [2.3.0] - 2026-12-29
 
 The sidebar shows which session you are in, and a session can be renamed in any state. 73 commands and 27 settings in total (no change).
@@ -561,7 +636,8 @@ First public release. Familiar evolved from a private prototype.
 - Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
-[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/vibeskoding/familiar-vscode/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/vibeskoding/familiar-vscode/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.2...v2.2.0
 [2.1.2]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.1...v2.1.2

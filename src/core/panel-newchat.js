@@ -25,23 +25,13 @@ function findStarted(rows, { jobId, cwd, since }) {
 }
 
 /**
- * Start a new background session in `cwd` and wait for its row. `deps`: `run(args, cwd)` (the CLI, resolves its output), `list()` (the
- * agent view's rows), `args` (more CLI arguments, e.g. `--settings <file>`), `isDirectory(path)`, `sleep(ms)`, `isCancelled()` and `now()`. Resolves `{ ok: true, jobId, sessionId, row }` or
- * `{ ok: false, reason }` (a key of FAILURES) and never rejects; a CLI error is returned as `error` so the caller can word it.
- * Time: one CLI call and at most LIST_ATTEMPTS listings; space O(rows).
+ * Wait until the agent view lists the job `jobId` (without one: see `findStarted`). `isCancelled(jobId)` is asked before each read, so a caller
+ * learns at once which job it waits for. Resolves as `startSession` does (`cancelled` or `unlisted` when there is no row) and never rejects.
+ * Time: at most `attempts` listings; space O(rows).
  */
-async function startSession({ cwd, run, list, isDirectory, sleep, args = [], isCancelled = () => false, now = Date.now, attempts = LIST_ATTEMPTS, intervalMs = LIST_INTERVAL_MS }) {
-  if (!ids.isAbsolutePath(cwd) || !await isDirectory(cwd)) return { ok: false, reason: FAILURES.folder };
-  const since = now();
-  let out;
-  try {
-    out = await run([...model.newSessionArgs(), ...args], cwd);
-  } catch (error) {
-    return { ok: false, reason: FAILURES.cli, error };
-  }
-  const jobId = model.attachIdFrom(out);
+async function waitForJob({ jobId, cwd, since, list, sleep, isCancelled = () => false, attempts = LIST_ATTEMPTS, intervalMs = LIST_INTERVAL_MS }) {
   for (let i = 0; i < attempts; i += 1) {
-    if (isCancelled()) return { ok: false, reason: FAILURES.cancelled, jobId };
+    if (isCancelled(jobId)) return { ok: false, reason: FAILURES.cancelled, jobId };
     let rows = [];
     try {
       rows = await list();
@@ -55,4 +45,22 @@ async function startSession({ cwd, run, list, isDirectory, sleep, args = [], isC
   return { ok: false, reason: FAILURES.unlisted, jobId };
 }
 
-module.exports = { startSession, findStarted, isJobRow, FAILURES, LIST_ATTEMPTS, LIST_INTERVAL_MS };
+/**
+ * Start a new background session in `cwd` and wait for its row. `deps`: `run(args, cwd)` (the CLI, resolves its output), `list()` (the
+ * agent view's rows), `args` (more CLI arguments, e.g. `--settings <file>`), `isDirectory(path)`, `sleep(ms)`, `isCancelled(jobId)` (see `waitForJob`) and `now()`. Resolves `{ ok: true, jobId, sessionId, row }` or
+ * `{ ok: false, reason }` (a key of FAILURES) and never rejects; a CLI error is returned as `error` so the caller can word it.
+ * Time: one CLI call and at most LIST_ATTEMPTS listings; space O(rows).
+ */
+async function startSession({ cwd, run, list, isDirectory, args = [], now = Date.now, ...waiting }) {
+  if (!ids.isAbsolutePath(cwd) || !await isDirectory(cwd)) return { ok: false, reason: FAILURES.folder };
+  const since = now();
+  let out;
+  try {
+    out = await run([...model.newSessionArgs(), ...args], cwd);
+  } catch (error) {
+    return { ok: false, reason: FAILURES.cli, error };
+  }
+  return waitForJob({ ...waiting, jobId: model.attachIdFrom(out), cwd, since, list });
+}
+
+module.exports = { startSession, waitForJob, findStarted, isJobRow, FAILURES, LIST_ATTEMPTS, LIST_INTERVAL_MS };

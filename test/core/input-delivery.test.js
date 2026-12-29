@@ -97,3 +97,42 @@ test('Unrecorded settles a Sending or Queued message like Sent: it stops waiting
   tracker.failed('a');
   assert.equal(changes.length, 4);
 });
+
+test('the clock of a message stands still until its own turn begins, then runs for the full time', () => {
+  const { tracker, clock, changes } = setup();
+  tracker.start('a', { text: 'hi', sessionId: 's' });
+  const ticket = tracker.attempt('a');
+  clock.t += 4 * SENDING_TIMEOUT_MS;
+  tracker.tick();
+  assert.deepEqual(changes, [['a', STATES.SENDING]]);
+  assert.equal(tracker.lapsed(ticket), false);
+  tracker.begin(ticket);
+  clock.t += SENDING_TIMEOUT_MS - 1;
+  tracker.tick();
+  assert.equal(tracker.lapsed(ticket), false);
+  clock.t += 1;
+  tracker.tick();
+  assert.deepEqual(changes.at(-1), ['a', STATES.FAILED]);
+  assert.deepEqual([tracker.lapsed(ticket), tracker.replaced(ticket)], [true, false]);
+});
+
+test('a second try takes the message over: the first may type nothing more and no longer moves its clock', () => {
+  const { tracker, clock } = setup();
+  tracker.start('a', { text: 'hi', sessionId: 's' });
+  const first = tracker.attempt('a');
+  tracker.begin(first);
+  tracker.failed('a');
+  tracker.start('a', { text: 'hi', sessionId: 's' });
+  const second = tracker.attempt('a');
+  assert.deepEqual([tracker.replaced(first), tracker.lapsed(first), tracker.lapsed(second)], [true, true, false]);
+  clock.t += SENDING_TIMEOUT_MS;
+  tracker.begin(first);
+  tracker.tick();
+  assert.equal(tracker.get('a').state, STATES.SENDING, 'the second has not begun');
+  tracker.failed('a');
+  tracker.retry('a');
+  assert.equal(tracker.lapsed(tracker.attempt('a')), false);
+  assert.equal(tracker.lapsed(second), true, 'the same message sent again with Retry');
+  tracker.seen('a');
+  assert.equal(tracker.lapsed(undefined), false, 'a send with no bubble never lapses');
+});

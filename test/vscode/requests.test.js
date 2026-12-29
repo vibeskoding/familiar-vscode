@@ -62,6 +62,14 @@ test('focus raises an existing chat tab and never creates one', async () => {
   assert.deepEqual(d.calls.open, []);
 });
 
+test('focus raises no tab when two chats have the title', async () => {
+  const d = deps({ tabs: [{ label: 'Chat' }, { label: 'Other' }, { label: 'Chat' }] });
+  await handleRequest({ action: 'focus', name: 'Chat', folder: FOLDER }, d);
+  assert.deepEqual(d.calls.focus, []);
+  await handleRequest({ action: 'focus', name: 'Other', folder: FOLDER }, d);
+  assert.deepEqual(d.calls.focus, ['Other']);
+});
+
 test('new starts a chat only in a trusted workspace', async () => {
   const trusted = deps({ trusted: true });
   await handleRequest({ action: 'new', folder: FOLDER }, trusted);

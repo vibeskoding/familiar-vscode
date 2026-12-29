@@ -4,11 +4,13 @@
 // the one `:root` block.
 //
 // UNMEASURED: no recording of the reference panel exists yet, so every value below is a conventional Visual Studio Code value (100 to 200 ms,
-// ease-out for things that appear, ease-in-out for loops). When panel-spec-diff2 measures one, change that one line; nothing else holds a number.
+// ease-out for things that appear). When panel-spec-diff2 measures one, change that one line; nothing else holds a number.
 //
 // Reduced motion: `reducedMotionCss()` sets every duration to zero under `prefers-reduced-motion: reduce`, so each transition and each
-// enter animation ends at once; the looping animations (the pulses and the flash) are also set to `animation: none` in motion.css, because an
-// infinite animation of zero length is not defined to hold still.
+// enter animation ends at once.
+//
+// Nothing loops: a loop redraws the window at the display's rate for as long as a session works. What says "working" takes one step a second
+// (src/webview/beat.js), and only while the window has the focus.
 
 /** Durations, easings, distances and opacities. */
 const SIZES = Object.freeze({
@@ -31,19 +33,9 @@ const SIZES = Object.freeze({
   'mo-reveal-per-100-chars': '10ms',
   // The highlight left on a message that was jumped to (UNMEASURED; the interim value of the transcript).
   'mo-dur-flash': '1500ms',
-  // One cycle of the working dots and of the agents chip pair (UNMEASURED; the interim value of polish-work and polish-cmp-left).
-  'mo-dur-pulse': '1.2s',
-  // Delay between neighbouring dots of the working indicator (UNMEASURED).
-  'mo-pulse-step': '0.2s',
-  // One slide of the wavy line of a compaction in progress, and one turn of the context ring while it compacts (UNMEASURED: no reference capture exists).
-  'mo-dur-wave': '1.6s',
-  'mo-dur-ring': '1.1s',
-  // One cycle of the slow pulse of the agents list mark (UNMEASURED; the interim value of ui-agents).
-  'mo-dur-pulse-slow': '1.6s',
-  // One pass of the loading bar's segment. NOT a `mo-dur-` token: a zeroed infinite loop is not defined to hold still, so motion.css switches it off.
+  // One pass of the loading bar's segment. NOT a `mo-dur-` token: motion.css switches it off under reduced motion. It makes a few passes and rests.
   'mo-load-turn': '1.2s',
   'mo-ease-out': 'ease-out',
-  'mo-ease-loop': 'ease-in-out',
   // How far a thing rises or sinks while it fades in.
   'mo-rise': '4px',
   // The size a small floating surface (the selection toolbar) starts at as it fades in, growing from its caret.
@@ -59,7 +51,7 @@ const SIZES = Object.freeze({
 });
 
 /** The names of the tokens that are durations: the ones that go to zero under reduced motion. */
-const DURATIONS = Object.freeze(Object.keys(SIZES).filter((name) => name.startsWith('mo-dur-') || name.startsWith('mo-reveal-') || name === 'mo-pulse-step'));
+const DURATIONS = Object.freeze(Object.keys(SIZES).filter((name) => name.startsWith('mo-dur-') || name.startsWith('mo-reveal-')));
 
 const PREFIX = '--familiar-';
 

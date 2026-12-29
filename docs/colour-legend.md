@@ -9,13 +9,12 @@ The bullet colour is the status; the shape shows where the folder lies and wheth
 | Colour | Dark hex | Where | Meaning | Source |
 |---|---|---|---|---|
 | Purple | `#8B6CF0` (light `#6A45D9`) | Session bullet | Idle | `tools/status-icons/generate.js` |
-| Orange, turning arc | `#F27B21` (light `#B85A00`) | Session bullet | Running | `tools/status-icons/generate.js` |
+| Orange, full dot | `#F27B21` (light `#B85A00`) | Session bullet | Running | `tools/status-icons/generate.js` |
 | Yellow | `#EBC000` (light `#8A6D00`) | Session bullet | Needs input | `tools/status-icons/generate.js` |
 | Green | `#40A34D` (light `#1E7A32`) | Session bullet | Done | `tools/status-icons/generate.js` |
 | Red | `#E24C4B` (light `#C62828`) | Session bullet | Killed | `tools/status-icons/generate.js` |
 | Grey | `#8E8E8E` (light `#6B6B6B`) | Session bullet | Archived | `tools/status-icons/generate.js` |
 | Blue | `#3794FF` (light `#005FB8`) | Dot on the icon of a Familiar chat panel tab | That session needs input | `media/chat-panel-needs-dark.svg` |
-| Blue | theme `list.highlightForeground` (default `#2AAAFF`, light `#0066BF`) | Text of a session row, with an arrow at its end | The session of the active editor tab, on every row it has | `src/vscode/active-session.js` |
 
 ## Chat panel tab
 

@@ -12,7 +12,7 @@ const diffrebuild = require('../core/diffrebuild');
 const panelCopy = require('../core/panel-copy');
 const panelTrust = require('../core/panel-trust');
 const { mayReach } = require('../core/safe-path');
-const sources = require('../core/sources');
+const { locateTranscript } = require('../core/transcript-file');
 const { forNotice, sanitizeError } = require('../core/text');
 const notify = require('./notify');
 
@@ -64,20 +64,22 @@ class DiffStore {
 
 class PanelDiffs {
   /**
-   * `trustOf(cwd)` (panel-trust verdict). Test seams: `transcriptFile(entry)` (default: the session's file under the Claude config folder),
+   * `trustOf(cwd)` (panel-trust verdict). Test seams: `transcriptFile(entry)` (default: the session's file under the Claude config folder, found by its id),
    * `addedDirs(entry)` (folders added to the session, default none), `readDisk` (`diffrebuild.readInside`), `store`. `signal` stops a rebuild in flight.
    */
   constructor({
     trustOf, configDir = () => host.configDir(), transcriptFile, addedDirs = () => [], readDisk = diffrebuild.readInside, store = new DiffStore(), signal,
   }) {
     this.trustOf = trustOf;
-    this.transcriptFile = transcriptFile || ((entry) => sources.transcriptOf(entry.state.sessionId, entry.state.cwd, configDir()));
+    this.transcriptFile = transcriptFile || ((entry) => locateTranscript(entry.state.sessionId, { configDir: configDir(), hint: entry.state.cwd }));
     this.addedDirs = addedDirs;
     this.readDisk = readDisk;
     this.store = store;
     this.signal = signal;
     // The plan of an entry's transcript with the file's size and time it was read at: read again only when the file changed.
     this.plans = new WeakMap();
+    // The reader of an entry's transcript: it keeps its place, so a file that grew costs what was added to it.
+    this.scans = new WeakMap();
     this.busy = new WeakSet();
   }
 
@@ -117,17 +119,26 @@ class PanelDiffs {
 
   /** The plan of the session's changes, read again when the transcript's size or time changed. Undefined when there is no transcript. */
   async planOf(entry) {
-    const file = this.transcriptFile(entry);
+    const file = await this.transcriptFile(entry);
     if (!file) return undefined;
     const st = await fs.promises.lstat(file).catch(() => undefined);
     if (!st || !st.isFile()) return undefined;
     const sig = `${st.size}:${st.mtimeMs}`;
     const known = this.plans.get(entry);
     if (known && known.sig === sig) return known.planned;
-    const scan = await diffrebuild.scanTranscript(file);
+    const scan = await this.scanOf(entry, file).read();
     const planned = diffrebuild.plan(scan, { cwd: entry.state.cwd, roots: this.rootsOf(entry) });
     this.plans.set(entry, { sig, planned });
     return planned;
+  }
+
+  scanOf(entry, file) {
+    let scan = this.scans.get(entry);
+    if (!scan || scan.file !== file) {
+      scan = new diffrebuild.EditScan(file);
+      this.scans.set(entry, scan);
+    }
+    return scan;
   }
 
   /** The disk reader for an entry: only inside its roots, and not in Restricted Mode or outside the open folders. */

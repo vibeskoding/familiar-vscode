@@ -273,6 +273,8 @@ const OUTBOUND = Object.freeze({
   // The state the page keeps for a reload changed on the host (a folder moved, a job id found): the page saves it, nothing else happens.
   state: { state: 'object' },
   controls: CONTROLS,
+  // Whether the editor's window has the focus: the marks of a working session move only then (src/webview/beat.js).
+  'window.focus': { focused: 'boolean' },
   'menu.copied': {},
   // Manage Directory: the sidebar asks the page to open it; `dirs` is its content.
   'dirs.show': {},

@@ -125,7 +125,7 @@ function load() {
   const context = vm.createContext({
     Element, Node: Element, document,
     window: {
-      familiarPanel: { post: (type, payload) => posted.push({ type, ...payload }), protocol: V, ensureIcon: () => undefined, placePopover: () => undefined, opened: () => undefined },
+      familiarPanel: { post: (type, payload) => posted.push({ type, ...payload }), protocol: V, ensureIcon: () => undefined, placePopover: () => undefined, opened: () => undefined, steady: () => ({ holds: () => false, drawn: () => undefined, closed: () => undefined }) },
       addEventListener: (type, fn) => windowListeners.push([type, fn]),
       setTimeout: (fn) => timers.push(fn) && timers.length,
       clearTimeout: (id) => { if (id) timers[id - 1] = undefined; },
@@ -158,7 +158,7 @@ test('the button opens the popover: the field gets focus, the host is asked for 
   assert.deepEqual(t.posted, [{ type: 'history.open' }]);
 });
 
-test('no words: rows are the first line and the right-aligned time, with the full time as tooltip and no role marker; the first row is highlighted', () => {
+test('no words: rows are the first line and the right-aligned time, with the full time as tooltip and no role marker; no row is highlighted before a key moves', () => {
   const t = load();
   t.el.history.emit('click');
   t.answer(rows3);
@@ -170,6 +170,11 @@ test('no words: rows are the first line and the right-aligned time, with the ful
   assert.equal(first.title, '2026-12-22 09:05 +07:00');
   assert.equal(first.getAttribute('role'), 'option');
   assert.equal(first.getAttribute('aria-label'), 'third prompt, 09:05');
+  assert.deepEqual(t.selected(), []);
+  t.posted.length = 0;
+  t.key('Enter');
+  assert.deepEqual(t.posted, [], 'and Enter opens none');
+  t.key('ArrowDown');
   assert.deepEqual(t.selected(), ['0']);
   assert.equal(t.el['history-search'].getAttribute('aria-activedescendant'), 'history-option-0');
   assert.equal(t.el['history-status'].textContent, '3 messages');
@@ -202,6 +207,8 @@ test('keyboard: Down and Up move the highlight and wrap, Enter chooses the messa
   t.el.history.emit('click');
   t.answer(rows3);
   assert.equal(t.key('ArrowDown').prevented, true);
+  assert.deepEqual(t.selected(), ['0']);
+  t.key('ArrowDown');
   assert.deepEqual(t.selected(), ['1']);
   t.key('ArrowDown');
   t.key('ArrowDown');
@@ -297,6 +304,7 @@ test('paging: the next page is asked for when the end of the list is scrolled ne
   t.el['history-list'].emit('scroll');
   t.el['history-list'].emit('scroll');
   assert.deepEqual(t.posted, [{ type: 'history.query', query: '', rows: 200 }], 'asked once');
+  t.key('ArrowDown');
   t.key('ArrowDown');
   t.key('ArrowDown');
   assert.deepEqual(t.selected(), ['2']);

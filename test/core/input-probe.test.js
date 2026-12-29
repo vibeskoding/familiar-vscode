@@ -90,3 +90,9 @@ test('sessionInfo: mode, model, effort and context tokens from the newest record
   assert.equal(probe.sessionInfo([{ type: 'permission-mode', permissionMode: 'plan' }, user('hi', 1, { permissionMode: 'bypassPermissions' })]).mode, 'bypassPermissions', 'the mode is on every prompt');
   assert.equal(probe.sessionInfo([reply(1, { isSidechain: true })]).model, undefined);
 });
+
+test('lastPrompt is the text of the newest typed prompt, not a command, a stop or a tool result', () => {
+  const user = (content) => ({ type: 'user', timestamp: '2026-12-29T00:00:00Z', message: { role: 'user', content } });
+  assert.equal(probe.lastPrompt([user('old'), user('a\nb'), user('<command-name>/compact</command-name>'), user([{ type: 'text', text: '[Request interrupted by user]' }]), user([{ type: 'tool_result', content: 'x' }])]), 'a\nb');
+  assert.equal(probe.lastPrompt([]), undefined);
+});

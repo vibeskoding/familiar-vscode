@@ -88,6 +88,21 @@ function heldBy(record, left) {
   return found;
 }
 
+/**
+ * True when `records` hold `text` itself, typed at or after `since`: a prompt or a command that says exactly that, or the CLI's queue entry for it. For a
+ * message that is about to be typed again, where "holds the words" would drop a message nobody typed. O(records).
+ */
+function showsCopy(records, text, since) {
+  const command = commandKey(text);
+  const key = command || probes.matchKey(text);
+  if (!key) return false;
+  return records.some((record) => {
+    if (!(Date.parse(record && record.timestamp) >= since)) return false;
+    const source = fromRecord(record);
+    return source ? source.command === Boolean(command) && source.says === key : probes.queuedText(record) === key;
+  });
+}
+
 class Claims {
   constructor() {
     this.used = new Set();
@@ -123,4 +138,4 @@ class Claims {
   }
 }
 
-module.exports = { Claims, fromRecord, fromItem, commandKey, commandFate, heldBy, EARLY_STAMP_MS };
+module.exports = { Claims, fromRecord, fromItem, commandKey, commandFate, heldBy, showsCopy, EARLY_STAMP_MS };

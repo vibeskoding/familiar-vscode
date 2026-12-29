@@ -53,7 +53,7 @@ async function open(width = 600, height = 600) {
   // Away from the end, so the button shows by the page's own rule.
   await page.evaluate('document.getElementById("tx-scroller").scrollTop = 0, true');
   await page.waitFor('!document.getElementById("tx-latest").hidden', { what: 'the jump button' });
-  await page.waitFor('document.getAnimations().length === 0', { what: 'the enter animation to end' });
+  await page.settled();
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
   await page.frames();
   return page;

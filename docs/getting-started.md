@@ -19,7 +19,7 @@ In **Projects**, click **New Session** (the toolbar button is called "New Sessio
 
 ## 3. Close the tab
 
-Close the tab while it works. The session keeps running and stays listed under **Background** with a turning orange arc.
+Close the tab while it works. The session keeps running and stays listed under **Background** with a full orange dot.
 
 ## 4. Come back
 

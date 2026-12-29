@@ -98,8 +98,8 @@ for (const width of [320, 600]) {
     const page = await open(width);
     try {
       await page.evaluate("(() => { for (const g of document.querySelectorAll('.group-head[aria-expanded=false]')) g.click(); return true; })()");
-      await page.waitFor("document.querySelector('.row-line[data-act] .chev')", { what: 'the tool row' });
-      await page.evaluate("(() => { for (const r of document.querySelectorAll('.row-line[data-act]')) { const c = r.querySelector('.chev'); if (c && c.getAttribute('aria-expanded') === 'false') c.click(); } return true; })()");
+      await page.waitFor("document.querySelector('.row-line .chev')", { what: 'the tool row' });
+      await page.evaluate("(() => { for (const r of document.querySelectorAll('.row-line')) { const c = r.querySelector('.chev'); if (c && c.getAttribute('aria-expanded') === 'false') c.click(); } return true; })()");
       await page.waitFor("document.querySelector('.cmd .out') && document.querySelector('.code-body') && document.querySelector('.data-table td')", { what: 'the code surfaces' });
       await page.post({ type: 'command.view', seq: 2, title: '/permissions', heading: 'Permissions', sections: [{ heading: 'Allow', rows: [{ label: 'Bash(npm test:*)', mono: true }] }] });
       await page.waitFor("document.querySelector('.cv-row[data-mono] .cv-label')", { what: 'a mono row' });
@@ -119,8 +119,8 @@ for (const width of [320, 600]) {
     const page = await open(width);
     try {
       await page.evaluate("(() => { for (const g of document.querySelectorAll('.group-head[aria-expanded=false]')) g.click(); return true; })()");
-      await page.waitFor("document.querySelector('.row-line[data-act] .chev')", { what: 'the tool row' });
-      await page.evaluate("(() => { for (const r of document.querySelectorAll('.row-line[data-act]')) { const c = r.querySelector('.chev'); if (c && c.getAttribute('aria-expanded') === 'false') c.click(); } return true; })()");
+      await page.waitFor("document.querySelector('.row-line .chev')", { what: 'the tool row' });
+      await page.evaluate("(() => { for (const r of document.querySelectorAll('.row-line')) { const c = r.querySelector('.chev'); if (c && c.getAttribute('aria-expanded') === 'false') c.click(); } return true; })()");
       await page.waitFor("document.querySelector('.row .block') && document.querySelector('figure.code .code-head') && document.querySelector('figure.rnd > .rnd-actions')", { what: 'the code surfaces' });
       const m = await page.evaluate(`(() => {
         const look = (q) => { const n = document.querySelector(q); const s = getComputedStyle(n); return [s.borderTopLeftRadius, s.borderTopColor, s.backgroundColor]; };

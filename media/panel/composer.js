@@ -72,9 +72,8 @@
   /** A level or switch chosen in the picker that the host has not taken over yet: `{ effort, ultracode }`. */
   let chosen = {};
   let pendingTimer;
-  /** The effort track under a pressed pointer, and whether a redraw waits for its release. */
+  /** The effort track under a pressed pointer. */
   let dragging = null;
-  let redrawHeld = false;
   let focusView = Boolean((api.getState() || {}).focusView);
   let focused = false;
   let popKind = '';
@@ -116,8 +115,11 @@
   const stored = Boolean(outbox && outbox.active);
   /** A message in which a credential is recognised is not written to this device (copy-privacy.js); neither is one that cannot be looked at. */
   const holdsSecret = (value) => !(window.familiarTranscript && window.familiarTranscript.isPrivate) || window.familiarTranscript.isPrivate(value);
+  /** The files of the messages that are on their way, by message: a refused one gives its files back to the box before its text. */
+  const sentFiles = new Map();
   /** What became of message `clientId` is known, or the host keeps it from now on. */
   const settled = (clientId) => {
+    sentFiles.delete(clientId);
     if (stored) outbox.settle(clientId);
   };
   /** The ids of the messages the host holds while the session works (`queue.items`): a message sent behind them is held too, so its bubble waits for the host. */
@@ -227,8 +229,16 @@
     return reusedChips(item.files, ref).map((c) => ({ ...c, recalled: true }));
   }
 
-  /** Recall replaces the box's chips: the files of a recalled message that leaves the box are released, so they do not come back after a send. */
+  /** The draft that walking the sent messages has set aside, or undefined; and the chips of the box and of that draft. */
+  const asideDraft = () => (recall ? recall.aside() : undefined);
+  const allChips = () => [...chips, ...((asideDraft() || {}).chips || [])];
+
+  /**
+   * Recall replaces the box's chips: the files of a recalled message that leaves the box are released, so they do not come back after a send. A
+   * send that waited for a picture's name was for the text that leaves the box, so it is off.
+   */
   function replaceChips(next) {
+    sendWhenNamed = false;
     for (const chip of chips.filter((c) => c.recalled && !next.includes(c))) {
       if (chip.id) post('composer.unattach', { id: chip.id });
       else if (chip.ref) cancelled.add(chip.ref);
@@ -364,7 +374,7 @@
 
   /** Keep `url` as the thumbnail of chip `key` and draw the chips again, when the chip is still there. */
   function setThumb(key, url) {
-    if (!url || !chips.some((c) => chipKey(c) === key)) return;
+    if (!url || !allChips().some((c) => chipKey(c) === key)) return;
     thumbs.set(key, url);
     renderChips();
   }
@@ -444,9 +454,9 @@
     el['agents-label'].textContent = agentsLabel();
     el.tasks.hidden = tasksCount() <= 0;
     el['tasks-label'].textContent = tasksLabel();
-    el.tasks.setAttribute('aria-label', t('cmp.tasks.aria', { n: tasksCount() }));
+    el.tasks.setAttribute('aria-label', tasksAria());
     el.tasks.title = el.tasks.getAttribute('aria-label');
-    el.agents.setAttribute('aria-label', t('cmp.agents.aria', { n: session.agents }));
+    el.agents.setAttribute('aria-label', session.agents === 1 ? t('cmp.agents.aria.one') : t('cmp.agents.aria', { n: session.agents }));
     el['model-name'].textContent = session.model || '';
     el['model-effort'].textContent = shownEffort() ? effortText(shownEffort()) : '';
     el.model.hidden = !session.model && !shownEffort();
@@ -491,6 +501,7 @@
   /** FC-CMP-11: measure each item at its natural width, then move the ones that do not fit, in the contract's order, into the More options menu. */
   const tasksCount = () => (Number.isInteger(session.tasks) ? session.tasks : 0);
   const tasksLabel = () => (tasksCount() === 1 ? t('cmp.tasks.one') : t('cmp.tasks', { n: tasksCount() }));
+  const tasksAria = () => (tasksCount() === 1 ? t('cmp.tasks.aria.one') : t('cmp.tasks.aria', { n: tasksCount() }));
 
   const agentsLabel = () => (session.agents === 1 ? t('cmp.agents.one') : t('cmp.agents', { n: session.agents }));
 
@@ -502,8 +513,7 @@
     el.mode.dataset.short = 'false';
     el.queue.dataset.short = 'false';
     el['tasks-label'].textContent = tasksLabel();
-    el.tasks.style.display = '';
-    el.log.style.display = '';
+    for (const node of [el.tasks, el.log, el.agents, el.clock, el.mode]) node.style.display = '';
     for (const [name, node] of [['add', el.add], ['tasks', el.tasks], ['agents', el.agents], ['mode', el.mode], ['log', el.log], ['send', el.send], ['stop', el.stop], ['queue', el.queue]]) widths[name] = node.hidden ? 0 : node.offsetWidth;
     widths.clockGlyph = el.clock.hidden ? 0 : GLYPH;
     widths.clock = el.clock.hidden ? 0 : el['clock-text'].offsetWidth;
@@ -522,24 +532,26 @@
     el.more.dataset.moved = moved.join(' ');
     el.more.dataset.dot = String(session.drift && moved.includes('commands'));
     // Last resorts at 320 px (reflow, WCAG 1.4.10): everything movable is gone and the row still runs over. Each step is taken only while it does, in this
-    // order: the mode shows its icon only, the agents chip its count only, the tasks chip its count only and then goes into the menu, Queue shows its icon only.
+    // order: the mode shows its icon only, the agents chip its count only, the tasks chip its count only and then goes into the menu, Queue shows its icon only;
+    // below that (about 265 px) the approvals button, the clock, the agents chip and the mode go into the menu too.
     // Send, Queue and Stop stay in the box at their 26 px target.
+    const fold = (name, node) => {
+      if (node.hidden) return;
+      node.style.display = 'none';
+      el.more.hidden = false;
+      const names = el.more.dataset.moved.split(' ').filter(Boolean);
+      if (!names.includes(name)) el.more.dataset.moved = [...names, name].join(' ');
+    };
     const steps = [
       () => { el.mode.dataset.short = 'icon'; },
       () => { el['agents-label'].textContent = String(session.agents); },
       () => { el['tasks-label'].textContent = String(tasksCount()); },
-      () => {
-        el.tasks.style.display = 'none';
-        el.more.hidden = false;
-        el.more.dataset.moved = [...moved, ...(el.tasks.hidden ? [] : ['tasks'])].join(' ');
-      },
+      () => fold('tasks', el.tasks),
       () => { el.queue.dataset.short = 'true'; },
-      () => {
-        if (el.log.hidden) return;
-        el.log.style.display = 'none';
-        el.more.hidden = false;
-        el.more.dataset.moved = [...el.more.dataset.moved.split(' ').filter(Boolean), 'log'].join(' ');
-      },
+      () => fold('log', el.log),
+      () => fold('clock', el.clock),
+      () => fold('agents', el.agents),
+      () => fold('mode', el.mode),
     ];
     for (const step of steps) {
       if (!(el.footer.scrollWidth > el.footer.clientWidth)) break;
@@ -628,13 +640,14 @@
    * The narrow header, by what fits and not by a fixed width. The folder's parent gives way by itself; while the folder's name or the branch would be cut,
    * the pull request goes first, then the worktree tag. If the row still runs over (every button shown on a phone-narrow panel), the header tightens its
    * margin, buttons and pill; the branch keeps its glyph only before the folder's name is cut (the name says where you are, the tooltip has the branch).
-   * The diff always stays. O(1) layout reads.
+   * Where that still runs over (below about 320 px with every button shown) the branch goes, then the folder's name (its glyph keeps the tooltip and the
+   * click), then the folder; the diff goes last of all, so nothing ever lies over a button. O(1) layout reads.
    */
   function layoutHeader() {
     const header = byId('header');
     const last = byId('session-menu-button');
     if (!header || !head.dir || !last) return;
-    for (const key of ['data-nopr', 'data-nowt', 'data-tight', 'data-glyph']) header.removeAttribute(key);
+    for (const key of ['data-nopr', 'data-nowt', 'data-tight', 'data-glyph', 'data-nobranch', 'data-noname', 'data-nodir', 'data-nodiff']) header.removeAttribute(key);
     const inner = header.querySelector('.header-inner');
     const tags = byId('gtags');
     // Over: the last button leaves the row, or the left group clips a tag or the diff pill.
@@ -642,7 +655,7 @@
     // A long branch name is cut at its cap (40 % of the row) at any width: that is not a squeeze, only a cut below the cap is.
     const branchSqueezed = () => isCut(head['gt-branch-text']) && head['gt-branch'].getBoundingClientRect().width < inner.clientWidth * BRANCH_SHARE - 1;
     const squeezed = () => isCut(head['dir-name']) || branchSqueezed() || over();
-    for (const [key, needed] of [['data-nopr', squeezed], ['data-nowt', squeezed], ['data-tight', over], ['data-glyph', squeezed]]) {
+    for (const [key, needed] of [['data-nopr', squeezed], ['data-nowt', squeezed], ['data-tight', over], ['data-glyph', squeezed], ['data-nobranch', over], ['data-noname', over], ['data-nodir', over], ['data-nodiff', over]]) {
       if (needed()) header.setAttribute(key, '');
     }
   }
@@ -701,6 +714,7 @@
     popOrigin = undefined;
     active = -1;
     mentionState = undefined;
+    still.closed();
     el.text.removeAttribute('aria-activedescendant');
     if (!refocus) return;
     (origin && origin.isConnected && !origin.hidden ? origin : el.text).focus();
@@ -708,11 +722,13 @@
 
   /** The popovers without a text field of their own. */
   const PICKER_TYPING_CLOSES = Object.freeze(['mode', 'model', 'ctx', 'ttl', 'more']);
+  /** The popovers that show the session's own facts, so each session update draws them again. */
+  const SESSION_POPS = Object.freeze(['mode', 'model', 'ctx', 'ttl']);
   /** The keys that move through a popover: only these show the highlighted row. */
   const MOVE_KEYS = Object.freeze(['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End', 'PageDown', 'PageUp']);
 
   /** The button that opens each popover; typing drives the mention list and the slash menu, so the box belongs to those. */
-  const popAnchors = (kind) => ({ mode: [el.mode], model: [el.model, el.more], ttl: [el.clock, el.more], ctx: [el.ring, el.more], more: [el.more], menu: [el.cmds, el.more], mention: [el.text] })[kind] || [];
+  const popAnchors = (kind) => ({ mode: [el.mode, el.more], model: [el.model, el.more], ttl: [el.clock, el.more], ctx: [el.ring, el.more], more: [el.more], menu: [el.cmds, el.more], mention: [el.text] })[kind] || [];
   const popup = {
     isOpen: () => Boolean(popKind),
     close: () => closePop(false),
@@ -721,9 +737,11 @@
 
   function openPop(kind, small) {
     shared.opened(popup);
+    still.drawn();
     if (!popKind) popOrigin = document.activeElement && document.activeElement !== el.text && !el.pop.contains(document.activeElement) && document.activeElement !== document.body ? document.activeElement : undefined;
     // Another popover in its place (a row of the commands menu opens the model picker) opens with no highlighted row on show.
     if (kind !== popKind) delete el.pop.dataset.keys;
+    delete el.pop.dataset.typed;
     popKind = kind;
     el.pop.removeAttribute('style');
     el.pop.dataset.kind = PICKER_KINDS.includes(kind) ? kind : small ? 'small' : 'wide';
@@ -743,15 +761,35 @@
     list.focus({ preventScroll: true });
   }
 
+  /** Highlights the row at `index`; an index outside the rows highlights none, and Enter then runs none. */
   function setActive(index) {
     const all = options();
-    if (!all.length) return;
-    active = (index + all.length) % all.length;
-    all.forEach((node, i) => node.setAttribute('aria-selected', String(i === active)));
-    all[active].scrollIntoView({ block: 'nearest' });
-    for (const owner of [el.text, ...el.pop.querySelectorAll('.cmp-filter, .cmp-list')]) if (owner !== popOwner()) owner.removeAttribute('aria-activedescendant');
-    popOwner().setAttribute('aria-activedescendant', all[active].id);
+    const node = all[index];
+    active = node ? index : -1;
+    all.forEach((other) => other.setAttribute('aria-selected', String(other === node)));
+    for (const owner of [el.text, ...el.pop.querySelectorAll('.cmp-filter, .cmp-list')]) if (!node || owner !== popOwner()) owner.removeAttribute('aria-activedescendant');
+    if (!node) return;
+    node.scrollIntoView({ block: 'nearest' });
+    popOwner().setAttribute('aria-activedescendant', node.id);
   }
+
+  /** The id of the highlighted row, or undefined: a redraw finds the row again by it, wherever it is then. */
+  const activeId = () => (options()[active] || {}).id;
+
+  /** Highlights the row `id` again after a redraw, or the row at `start` when it is gone. */
+  function keepActive(id, start) {
+    const at = id ? options().findIndex((node) => node.id === id) : -1;
+    setActive(at >= 0 ? at : start);
+  }
+
+  /** One row on (`by` 1) or back (-1), around the ends; with none highlighted, the first or the last. */
+  function stepActive(by) {
+    const count = options().length;
+    setActive(active < 0 && by < 0 ? count - 1 : (active + by + count) % count);
+  }
+
+  /** The row a popover starts on when it has no current choice: none until the keys show it. */
+  const firstShown = () => (el.pop.dataset.keys === 'true' ? 0 : -1);
 
   /** The effort levels of the current model, as the CLI reports them (an empty list: the model has no effort, no slider). */
   const levels = () => (Array.isArray(session.efforts) ? session.efforts : DEFAULT_EFFORT_LEVELS);
@@ -797,13 +835,11 @@
       const step = stepAt(event);
       dragging = null;
       onPick(step);
-      redrawAfterDrag();
     });
     // The system took the pointer: nothing is picked, the level shown before comes back.
     track.addEventListener('pointercancel', () => {
       dragging = null;
-      redrawHeld = true;
-      redrawAfterDrag();
+      refreshPop();
     });
     track.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -811,19 +847,46 @@
     });
   }
 
-  /** True while a drag is on: the popover is not redrawn under the pointer, it is once the drag ends. */
-  function heldByDrag() {
-    if (!dragging || !dragging.isConnected) return false;
-    redrawHeld = true;
-    return true;
+  /** The rows today's facts give the open popover, for the kinds that are a list the host's facts change. */
+  const ROWS_NOW = Object.freeze({
+    menu: () => menuRows(menuFilter().value),
+    mention: () => mentionRows(),
+    mode: () => modeRows(),
+    model: () => modelRows(),
+  });
+  const rowKey = (node) => node.dataset.path || node.id || node.className;
+  const keysOf = (nodes) => [...nodes].map(rowKey).join('\n');
+
+  /** True when a redraw would add, drop or reorder rows. A list without a row to press (still loading) has nothing to keep still. O(rows). */
+  function rowsMove() {
+    if (!ROWS_NOW[popKind] || !options().length) return false;
+    return keysOf(ROWS_NOW[popKind]()) !== keysOf(el.pop.querySelector('.cmp-list').children);
   }
 
-  function redrawAfterDrag() {
-    if (!redrawHeld) return;
-    redrawHeld = false;
-    if (popKind === 'model') openModelMenu(modelStep, true);
-    else redrawMenu();
+  /** The host changed what the open popover shows: drawn at once, or once the pointer that is on it lets go or leaves (panel.js `steady`). */
+  function refreshPop() {
+    if (!still.holds(rowsMove)) redrawPop();
   }
+
+  const REDRAW = Object.freeze({
+    menu: () => redrawMenu(),
+    mention: () => drawMentions(),
+    mode: () => openModeMenu(true),
+    model: () => openModelMenu(modelStep, true),
+    ctx: () => openCtxMenu(),
+    ttl: () => openTtlMenu(),
+  });
+
+  /** Draws the open popover again in place: the highlighted row stays, and the list stays where it was scrolled unless the keys drive it. */
+  function redrawPop() {
+    if (!REDRAW[popKind]) return;
+    const list = () => el.pop.querySelector('.cmp-list');
+    const top = list() ? list().scrollTop : 0;
+    REDRAW[popKind]();
+    if (list() && el.pop.dataset.keys !== 'true') list().scrollTop = top;
+  }
+
+  const still = shared.steady(el.pop, redrawPop);
 
   /** The level `index` of the slider, asked of the CLI as `/effort <level>`: the thumb moves at once, shown as pending until the host confirms. */
   function chooseEffort(index) {
@@ -836,7 +899,7 @@
     layoutFooter();
     if (popKind === 'model') {
       active = options().findIndex((n) => n.id === 'cmp-opt-effort');
-      openModelMenu(modelStep, true);
+      redrawPop();
     }
   }
 
@@ -845,7 +908,7 @@
     pendingTimer = setTimeout(() => {
       chosen = {};
       renderAll();
-      if (popKind === 'model') openModelMenu(modelStep, true);
+      if (popKind === 'model') refreshPop();
     }, PENDING_MS);
   }
 
@@ -903,24 +966,32 @@
     el.pop.replaceChildren(filter, list, h('div', { cls: 'cmp-version', text: menuVersion, attrs: menuVersionTitle ? { title: menuVersionTitle } : {} }));
     filter.value = initialFilter || '';
     const draw = () => {
-      list.replaceChildren(...menuRows(filter.value));
-      setActive(0);
+      // Typed words pick a row, which Enter runs: it shows. A menu opened by its button shows none until the keys move (owner, 2026-12-25).
+      el.pop.dataset.typed = String(initialFilter !== undefined || filter.value !== '');
+      fillMenu();
+      setActive(menuStart());
     };
     filter.addEventListener('input', draw);
     if (initialFilter === undefined) filter.focus();
     draw();
   }
 
-  /** The rows of the menu for `filterText`: a filter that starts with `/` lists the session's commands only; the box typed `/` lists them below the menu. */
-  /** The host's rows or command names changed while the menu is open (it may have opened before they arrived): draw them, keeping the highlighted row. */
-  function redrawMenu() {
-    const filter = popKind === 'menu' && el.pop.querySelector('.cmp-filter');
-    if (!filter || heldByDrag()) return;
-    const keep = active;
-    filter.dispatchEvent(new Event('input'));
-    setActive(keep);
+  const menuFilter = () => el.pop.querySelector('.cmp-filter');
+  const menuStart = () => (el.pop.dataset.typed === 'true' ? 0 : -1);
+
+  function fillMenu() {
+    still.drawn();
+    el.pop.querySelector('.cmp-list').replaceChildren(...menuRows(menuFilter().value));
   }
 
+  /** The host's rows or command names changed while the menu is open (it may have opened before they arrived): draw them, keeping the highlighted row. */
+  function redrawMenu() {
+    const id = activeId();
+    fillMenu();
+    keepActive(id, menuStart());
+  }
+
+  /** The rows of the menu for `filterText`: a filter that starts with `/` lists the session's commands only; the box typed `/` lists them below the menu. */
   function menuRows(filterText) {
     const out = [];
     const commandsOnly = filterText.startsWith('/');
@@ -1100,17 +1171,21 @@
     return node;
   }
 
-  /** The mode menu: every mode, above its footer button. Bypass is listed where the session has it, else it says why not. */
+  /** Every mode; Bypass is listed where the session has it, else it says why not. */
+  const allModes = () => (session.modes.includes(BYPASS) ? session.modes : [...session.modes, BYPASS]);
+  const modeRows = () => allModes().map(modeRow);
+
+  /** The mode menu, above its footer button. `keep` redraws in place and keeps the highlighted row. */
   function openModeMenu(keep) {
-    const before = active;
+    const before = keep ? activeId() : undefined;
     openPop('mode', true);
-    const all = session.modes.includes(BYPASS) ? session.modes : [...session.modes, BYPASS];
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.mode.menu.aria') } });
-    list.append(...all.map(modeRow));
+    list.append(...modeRows());
     el.pop.replaceChildren(list);
     placeAbove(el.mode);
     focusList(list);
-    setActive(keep && before >= 0 ? before : Math.max(0, all.indexOf(session.mode)));
+    const at = allModes().indexOf(session.mode);
+    keepActive(before, at >= 0 ? at : firstShown());
   }
 
   /** One step to the next mode. The extension asks the user to confirm every step; the page sends no confirmation. */
@@ -1175,7 +1250,7 @@
       holdPending();
       post('composer.ultracode', { on: on !== true });
       active = options().findIndex((n) => n.id === 'cmp-opt-ultracode');
-      openModelMenu(modelStep, true);
+      redrawPop();
     };
     const node = controlRow({ id: 'ultracode', label: t('cmp.ultracode'), control: h('span', { cls: 'cmp-switch', attrs: { 'data-on': on === null ? 'unknown' : String(on), 'aria-hidden': 'true' } }), run: toggle });
     node.setAttribute('role', 'option');
@@ -1188,6 +1263,18 @@
     post('composer.model', { model: key });
     closePop(true);
   };
+
+  /** The family whose versions step 2 shows, or undefined: step 1. */
+  const familyOf = (step) => (catalogue ? catalogue.families.find((f) => f.id === step) : undefined);
+
+  /** The rows of the picker's current step. */
+  function modelRows() {
+    const list = h('ul', {});
+    const family = familyOf(modelStep);
+    if (family) versionRows(list, family);
+    else familyRows(list);
+    return list.children;
+  }
 
   /** Step 1: the Default row and the families (the current one checked); a model the catalogue does not list is the first row, checked, under its own id. */
   function familyRows(list) {
@@ -1222,18 +1309,15 @@
    * changed, or a level was chosen) and keeps the highlighted row. The menu is built when it opens, not with the page.
    */
   function openModelMenu(step, keep) {
-    if (keep && heldByDrag()) return;
-    const family = catalogue ? catalogue.families.find((f) => f.id === step) : undefined;
-    modelStep = family ? family.id : '';
-    const before = active;
+    modelStep = familyOf(step) ? step : '';
+    const before = keep ? activeId() : undefined;
     openPop('model', true);
     const list = h('ul', { cls: 'cmp-list cmp-model-list', attrs: { role: 'listbox', 'aria-label': t('cmp.model.menu.aria') } });
-    if (family) versionRows(list, family);
-    else familyRows(list);
+    list.append(...modelRows());
     el.pop.replaceChildren(list);
     focusList(list);
     const checked = options().findIndex((n) => n.getAttribute('aria-checked') === 'true' && n.className.includes('cmp-model-row'));
-    setActive(keep && before >= 0 ? before : Math.max(0, checked));
+    keepActive(before, checked >= 0 ? checked : firstShown());
   }
 
   /**
@@ -1371,7 +1455,7 @@
     if (popKind !== 'ctx' || !autoSave || !autoSave.pending || msg.on !== autoSave.on) return;
     autoSave = msg.ok === true ? null : { on: msg.on, error: String(msg.text) };
     if (msg.ok !== true) notice('', 'info');
-    openCtxMenu();
+    refreshPop();
   }
 
   /** True when the limit of the figures is a window of a known size (the ring reads "how close to compacting"). */
@@ -1480,7 +1564,7 @@
     if (popKind !== 'ctx' || !winSave || !winSave.pending || msg.size !== winSave.size) return;
     winSave = { size: msg.size, ok: msg.ok === true, apply: winSave.apply, error: msg.ok === true ? '' : String(msg.text) };
     if (!winSave.ok) notice('', 'info');
-    openCtxMenu();
+    refreshPop();
   }
 
   /** The cache lifetime popover: the lifetime now, one control with the two the CLI accepts and what each costs, and the scope; read-only when the choice is not offered. */
@@ -1499,7 +1583,7 @@
     const chosenTtl = ttlSave && ttlSave.ok ? ttlSave.ttl : session.ttlSetting;
     const list = h('ul', { cls: 'cmp-list cmp-ttl-choices', attrs: { role: 'listbox', 'aria-label': t('cmp.ttl.title'), 'aria-orientation': 'horizontal', 'aria-busy': String(Boolean(ttlSave && ttlSave.pending)) } });
     for (const ttl of TTLS) list.append(ttlOption(ttl, ttl === chosenTtl));
-    const keep = redraw && active < TTLS.length ? active : Math.max(0, TTLS.indexOf(chosenTtl));
+    const keep = redraw && active < TTLS.length ? active : TTLS.indexOf(chosenTtl);
     const parts = [head, list];
     if (!chosenTtl) parts.push(ttlNote(t('cmp.ttl.default')));
     parts.push(ttlNote(t('cmp.ttl.scope')));
@@ -1534,14 +1618,16 @@
   function placeAbove(anchor) {
     const host = el.pop.offsetParent;
     if (!host) return;
-    const box = host.getBoundingClientRect();
+    // Inside the host's border, which `left` counts from.
+    const start = host.getBoundingClientRect().left + host.clientLeft;
+    const room = host.clientWidth;
     const at = anchor.getBoundingClientRect();
     const width = el.pop.offsetWidth;
-    let left = box.width - width;
-    if (at.width) left = at.left + at.width / 2 > box.left + box.width / 2 ? at.right - box.left - width : at.left - box.left;
+    let left = room - width;
+    if (at.width) left = at.left + at.width / 2 > start + room / 2 ? at.right - start - width : at.left - start;
     el.pop.style.insetInline = 'auto';
     el.pop.style.margin = '0';
-    el.pop.style.left = `${Math.max(0, Math.min(left, box.width - width))}px`;
+    el.pop.style.left = `${Math.max(0, Math.min(left, room - width))}px`;
   }
 
   /** The host writes the CLI setting and answers; the footer follows the transcript once the next request shows the new lifetime. */
@@ -1557,7 +1643,7 @@
     if (popKind !== 'ttl' || !ttlSave || !ttlSave.pending || msg.ttl !== ttlSave.ttl) return;
     ttlSave = { ttl: msg.ttl, ok: msg.ok === true, error: msg.ok === true ? '' : String(msg.text) };
     if (!ttlSave.ok) notice('', 'info');
-    openTtlMenu();
+    refreshPop();
   }
 
   function openMoreMenu() {
@@ -1569,14 +1655,16 @@
       model: () => row({ id: 'more-model', label: t('cmp.model'), value: [session.model, el['model-effort'].textContent].filter(Boolean).join(' '), run: () => openModelMenu('') }),
       ring: () => row({ id: 'more-ring', label: t('cmp.ctx.compact'), value: el.ring.title, run: openCtxMenu }),
       commands: () => row({ id: 'more-cmds', iconName: 'slash-box', label: t('cmp.cmds'), run: () => openMenu() }),
-      tasks: () => row({ id: 'more-tasks', label: t('cmp.tasks.aria', { n: tasksCount() }), run: () => { closePop(false); post('composer.command', { id: 'agents', text: 'tasks' }); } }),
+      tasks: () => row({ id: 'more-tasks', label: tasksAria(), run: () => { closePop(false); post('composer.command', { id: 'agents', text: 'tasks' }); } }),
+      agents: () => row({ id: 'more-agents', label: agentsLabel(), run: () => { closePop(false); post('composer.command', { id: 'agents' }); } }),
+      mode: () => row({ id: 'more-mode', iconName: 'shield', label: t('cmp.mode.menu.aria'), value: el['mode-name'].textContent, run: () => openModeMenu() }),
       // The popup belongs to the card script; its button is pressed for it.
       log: () => row({ id: 'more-log', iconName: 'pass', label: el.log.title, run: () => { closePop(false); el.log.click(); } }),
     };
     for (const name of moved) list.append(entries[name]());
     el.pop.replaceChildren(list);
     focusList(list);
-    setActive(0);
+    setActive(firstShown());
   }
 
   /** True for a text field of a popover's own (the window size), whose keys are typing. */
@@ -1597,7 +1685,7 @@
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       arrowed = true;
-      setActive(active + (event.key === 'ArrowDown' ? 1 : -1));
+      stepActive(event.key === 'ArrowDown' ? 1 : -1);
     } else if (event.key === 'Enter' || (event.key === ' ' && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement))) {
       const node = options()[active];
       if (node && node.run) {
@@ -1616,7 +1704,7 @@
     } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && popKind === 'ttl') {
       event.preventDefault();
       arrowed = true;
-      setActive(active + (event.key === 'ArrowRight' ? 1 : -1));
+      stepActive(event.key === 'ArrowRight' ? 1 : -1);
     } else if (event.key === 'Backspace' && popKind === 'model' && modelStep) {
       event.preventDefault();
       openModelMenu('');
@@ -1644,22 +1732,35 @@
   /** The host's entries, each with its glyph, its name and its folder; `pending` while the folder is still being read (more will come). */
   function showMentions(items, pending) {
     if (!mentionState) return;
+    const again = popKind === 'mention' && mentionState.answered;
+    Object.assign(mentionState, { items, pending });
+    // The answer to a new question is what was just typed: only the same question answered again waits for a pointer on its rows.
+    if (again) refreshPop();
+    else if (popKind !== 'mention' || !still.holds(() => false)) drawMentions();
+  }
+
+  function mentionRows() {
+    const files = mentionState.items.filter((item) => isObject(item) && typeof item.path === 'string' && typeof item.name === 'string' && item.name);
+    if (!files.length) return [h('li', { cls: 'cmp-note-row', text: t(mentionState.pending ? 'cmp.mention.reading' : 'cmp.mention.none'), attrs: { role: 'presentation' } })];
+    return files.map((item, n) => {
+      const node = row({ id: `m${n}`, iconName: mentionIcon(item), label: item.name, hint: typeof item.hint === 'string' ? item.hint : '', run: () => chooseMention(item) });
+      node.dataset.path = item.path;
+      return node;
+    });
+  }
+
+  function drawMentions() {
+    // A question not answered yet keeps the rows of the one before.
+    if (!mentionState || !mentionState.items) return;
     // The same question answered again keeps the row the arrows were on.
     const held = popKind === 'mention' && mentionState.answered ? options()[active] : undefined;
     openPop('mention');
+    el.pop.dataset.typed = 'true';
     mentionState.answered = true;
     const list = h('ul', { cls: 'cmp-list cmp-files', attrs: { role: 'listbox', 'aria-label': t('cmp.mention.aria') } });
-    let keep = 0;
-    for (const item of items) {
-      if (!isObject(item) || typeof item.path !== 'string' || typeof item.name !== 'string' || !item.name) continue;
-      const node = row({ id: `m${list.children.length}`, iconName: mentionIcon(item), label: item.name, hint: typeof item.hint === 'string' ? item.hint : '', run: () => chooseMention(item) });
-      node.dataset.path = item.path;
-      if (held && held.dataset.path === item.path) keep = list.children.length;
-      list.append(node);
-    }
-    if (!list.children.length) list.append(h('li', { cls: 'cmp-note-row', text: t(pending ? 'cmp.mention.reading' : 'cmp.mention.none'), attrs: { role: 'presentation' } }));
+    list.append(...mentionRows());
     el.pop.replaceChildren(list);
-    setActive(keep);
+    setActive(held ? Math.max(0, options().findIndex((node) => node.dataset.path === held.dataset.path)) : 0);
   }
 
   function chooseMention(item) {
@@ -1798,6 +1899,7 @@
     }
     const message = { text, clientId, attachments: sent.map((c) => c.id), ...contextKept(), ...(now ? { now: true } : {}), ...(queue ? { queue: true } : {}) };
     const files = sent.map((c) => ({ id: c.id, name: c.name }));
+    if (files.length) sentFiles.set(clientId, new Set(message.attachments));
     const go = () => post('composer.send', message);
     const unkept = stored && bubble && holdsSecret([text, files]);
     // Stored before the host hears of it. A side question has no bubble and is asked again by hand.
@@ -2027,10 +2129,17 @@
     }
   }
 
-  /** A picture the host did not take: its chip and token go. */
+  /** A picture the host did not take: its chip and token go, from the draft a walk has set aside too. */
   function dropUnnamed(ref) {
-    const chip = chips.find((c) => c.ref === ref && !c.id);
+    const chip = allChips().find((c) => c.ref === ref && !c.id);
     if (!chip) return;
+    if (!chips.includes(chip)) {
+      const aside = asideDraft();
+      aside.chips = aside.chips.filter((c) => c !== chip);
+      if (chip.token) aside.text = withoutToken(aside.text, chip.token);
+      thumbs.delete(ref);
+      return;
+    }
     chips = chips.filter((c) => c !== chip);
     thumbs.delete(ref);
     if (chip.token) el.text.value = withoutToken(el.text.value, chip.token);
@@ -2190,10 +2299,7 @@
       if (tx && tx.setCompacting) tx.setCompacting(session.compacting);
       if (tx && tx.setOwnCompactions) tx.setOwnCompactions(Array.isArray(session.ownCompactions) ? session.ownCompactions : []);
       // The check mark follows a switch made anywhere, the terminal included.
-      if (popKind === 'mode') openModeMenu(true);
-      if (popKind === 'model') openModelMenu(modelStep, true);
-      if (popKind === 'ctx') openCtxMenu();
-      if (popKind === 'ttl') openTtlMenu();
+      if (SESSION_POPS.includes(popKind)) refreshPop();
       if (waitChanged && msg.waiting !== true) waitText = '';
       if (waitChanged) notice('', 'info');
     },
@@ -2214,18 +2320,18 @@
       if (!isObject(msg.picker) || !Array.isArray(msg.picker.families) || !isObject(msg.picker.default)) return;
       catalogue = msg.picker;
       toggles = isObject(msg.toggles) ? msg.toggles : null;
-      if (popKind === 'model') openModelMenu(modelStep, true);
+      if (popKind === 'model') refreshPop();
     },
     'composer.menu': (msg) => {
       if (Array.isArray(msg.sections)) menuSections = msg.sections.filter((s) => isObject(s) && Array.isArray(s.rows));
       menuVersion = String(msg.version || '');
       menuVersionTitle = String(msg.versionTitle || '');
-      redrawMenu();
+      if (popKind === 'menu') refreshPop();
     },
     'composer.commands': (msg) => {
       if (Array.isArray(msg.names)) commands = msg.names.filter((n) => typeof n === 'string');
       if (Array.isArray(msg.info)) commandInfo = new Map(msg.info.filter((c) => isObject(c) && typeof c.name === 'string').map((c) => [c.name, c]));
-      redrawMenu();
+      if (popKind === 'menu') refreshPop();
     },
     'composer.attachments': (msg) => {
       const known = new Map(chips.filter((c) => c.id).map((c) => [c.id, c]));
@@ -2241,7 +2347,7 @@
         post('composer.unattach', { id: msg.id });
         return;
       }
-      const mine = typeof msg.ref === 'string' ? chips.find((c) => c.ref === msg.ref && !c.id) : undefined;
+      const mine = typeof msg.ref === 'string' ? allChips().find((c) => c.ref === msg.ref && !c.id) : undefined;
       if (typeof msg.ref === 'string' && !mine) {
         // The page dropped that picture meanwhile (an error took its chip): the host's copy goes too.
         post('composer.unattach', { id: msg.id });
@@ -2281,7 +2387,7 @@
       if (msg.tone === 'error') {
         sendWhenNamed = false;
         // A picture the host refused never gets a name: its chip and token go.
-        for (const chip of chips.filter((c) => c.ref && !c.id)) dropUnnamed(chip.ref);
+        for (const chip of allChips().filter((c) => c.ref && !c.id)) dropUnnamed(chip.ref);
       }
       notice(String(msg.text || ''), msg.tone, msg.action);
     },
@@ -2346,15 +2452,19 @@
       }
       saveDraft();
     },
-    // Nothing was written (a refusal): the bubble goes and the text returns to the box.
+    // Nothing was written (a refusal): the bubble goes and the text returns to the box. A box that holds something else by now (typed since, or
+    // the draft a recalled message had set aside) keeps it, and the host keeps the message above the box as Not sent.
     'input.refused': (msg) => {
       const text = pending.get(msg.clientId);
       if (text === undefined) return;
+      const files = sentFiles.get(msg.clientId) || new Set();
+      const taken = el.text.value.trim() !== '' || chips.some((c) => !files.has(c.id));
       settled(msg.clientId);
       pending.delete(msg.clientId);
       unsent = unsent.filter((u) => u.clientId !== msg.clientId);
       if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(msg.clientId);
-      el.text.value = el.text.value ? `${text}\n${el.text.value}` : text;
+      if (taken) post('queue.undo', { id: msg.clientId });
+      else el.text.value = text;
       endHope(true);
       renderAll();
       saveDraft();
@@ -2411,9 +2521,11 @@
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
   el.tasks.addEventListener('click', () => post('composer.command', { id: 'agents', text: 'tasks' }));
   if (head.dir && typeof ResizeObserver === 'function') {
-    // The other header items (the pill, the buttons that appear) change the room the left group has.
-    const relayout = new ResizeObserver(() => layoutHeader());
-    for (const node of ['header', 'pill', 'todo', 'decisions', 'approvals'].map(byId)) if (node) relayout.observe(node);
+    // The row's own size, and what changes the room of its left group: the figures of the pill, a button that appears. Those are watched by what the page
+    // writes, not by size: the narrow steps resize them too, and an observer that changes what it observes is a loop the browser reports as an error.
+    new ResizeObserver(() => layoutHeader()).observe(byId('header'));
+    const items = new MutationObserver(() => layoutHeader());
+    for (const node of ['pill', 'todo', 'decisions', 'approvals'].map(byId)) if (node) items.observe(node, { attributes: true, attributeFilter: ['hidden', 'data-state', 'data-reserve'], childList: true, characterData: true, subtree: true });
   }
   if (head.dir) {
     head.dir.addEventListener('click', () => post('header.act', { action: 'reveal' }));

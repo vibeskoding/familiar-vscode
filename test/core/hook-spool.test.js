@@ -370,3 +370,22 @@ test('a folder that is not safe is not started: no lease is written', { skip: pr
   await assert.rejects(spool.start());
   assert.deepEqual(fs.readdirSync(real), []);
 });
+
+test('an idle spool is looked at about once a second while its folders are watched, and at the full rate when they are not', async () => {
+  const looks = async (options) => {
+    const { spool } = await open({ scanMs: 50, ...options });
+    let count = 0;
+    const scan = spool.scan.bind(spool);
+    spool.scan = () => { count += 1; return scan(); };
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    await spool.stop();
+    const at = count;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    assert.equal(count, at, 'none after stop');
+    return count;
+  };
+  const watched = await looks({});
+  assert.ok(watched >= 1 && watched <= 3, `${watched} looks in 1.3 s`);
+  const blind = { ...fs, promises: fs.promises, watch: () => { throw new Error('no watcher here'); } };
+  assert.ok(await looks({ fs: blind }) >= 10);
+});

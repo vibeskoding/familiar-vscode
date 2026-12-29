@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const sources = require('../../src/core/sources');
 const model = require('../../src/core/model');
+const { conversationOf } = require('../../src/core/transcript-file');
 const h = require('./helpers');
 
 test.after(h.cleanup);
@@ -38,22 +39,22 @@ const tableOf = (rows) => ({
   },
 });
 
-test('transcriptOf and hasConversation: invalid ids and folders give undefined / false', async () => {
+test('transcriptOf and conversationOf: invalid ids and folders give undefined / false', async () => {
   const cfg = h.tempDir();
   const cwd = path.join(h.REPO, 'work', 'repo');
   const file = sources.transcriptOf(SID, cwd, cfg);
   assert.equal(file, path.join(cfg, 'projects', model.encodeProjectDir(cwd), `${SID}.jsonl`));
   for (const bad of ['../x', 'u', '', undefined, `${SID}/../x`, `${SID}.jsonl`]) assert.equal(sources.transcriptOf(bad, cwd, cfg), undefined, String(bad));
   for (const bad of ['relative/dir', '', undefined, null, 'a\0b']) assert.equal(sources.transcriptOf(SID, bad, cfg), undefined, String(bad));
-  assert.equal(await sources.hasConversation('../x', cwd, cfg), false);
-  assert.equal(await sources.hasConversation(SID, 'relative', cfg), false);
-  assert.equal(await sources.hasConversation(SID, cwd, cfg), false, 'no transcript');
+  assert.equal((await conversationOf('../x', cwd, cfg)).conversation, false);
+  assert.equal((await conversationOf(SID, 'relative', cfg)).conversation, false);
+  assert.equal((await conversationOf(SID, cwd, cfg)).conversation, false, 'no transcript');
   h.writeJsonl(file, []);
-  assert.equal(await sources.hasConversation(SID, cwd, cfg), false, '0-byte transcript');
+  assert.equal((await conversationOf(SID, cwd, cfg)).conversation, false, '0-byte transcript');
   h.writeJsonl(file, [{ type: 'last-prompt' }, h.user('<command-name>/clear</command-name>')]);
-  assert.equal(await sources.hasConversation(SID, cwd, cfg), false, 'only meta and command echoes');
+  assert.equal((await conversationOf(SID, cwd, cfg)).conversation, false, 'only meta and command echoes');
   h.writeJsonl(file, [h.user('hello'), h.assistant('hi')]);
-  assert.equal(await sources.hasConversation(SID, cwd, cfg), true);
+  assert.equal((await conversationOf(SID, cwd, cfg)).conversation, true);
 });
 
 test('AgentsSource.list: one snapshot, runs from the home folder, marks panel / other window, carries startKey', async () => {
@@ -513,6 +514,94 @@ test('AgentsSource.listLight (audit B6): the CLI listing alone, no process snaps
   await src.list();
   await src.listLight({ maxAgeMs: 2000 });
   assert.equal(calls.length, 3, 'a full listing that is young enough serves the light read');
+});
+
+test('AgentsSource.listLight: the newer answer is reused, also when an older full listing ends its reads after it', async () => {
+  let now = 1000;
+  let state = 'working';
+  let release;
+  const calls = [];
+  const runner = async () => { calls.push(state); return JSON.stringify([{ id: 'aa000001', sessionId: SID, kind: 'background', pid: 42, cwd: '/w', state, status: state === 'working' ? 'busy' : 'idle' }]); };
+  const table = { snapshot: () => new Promise((resolve) => { release = () => resolve(new Map()); }) };
+  const src = new sources.AgentsSource(() => 'claude', { table, configDir: h.tempDir(), runner, clock: () => now });
+  const reading = async () => { release = undefined; const full = src.list(); while (!release) await new Promise(setImmediate); return { full }; };
+  const reused = async () => (await src.listLight({ maxAgeMs: 2500 }))[0].state;
+
+  const older = await reading();
+  now += 100;
+  state = 'done';
+  await src.listLight();
+  release();
+  assert.equal((await older.full)[0].state, 'working', 'the full listing asked before the turn ended');
+  now += 100;
+  assert.equal(await reused(), 'done');
+
+  state = 'working';
+  const newer = await reading();
+  release();
+  await newer.full;
+  assert.equal(await reused(), 'working', 'the full listing is the newer one now');
+  assert.equal(calls.length, 3, 'no reuse asked the CLI');
+});
+
+/** An AgentsSource on a clock and one row, with its files watched: `row` is what the CLI lists, `dead` the processes that ended. */
+function settledSource(row = {}) {
+  const s = { now: 1000, watched: true, dead: new Set(), row: { id: 'aa000001', sessionId: SID, kind: 'background', pid: 42, cwd: '/w', state: 'done', status: 'idle', ...row }, calls: 0, fails: false };
+  const runner = async () => { s.calls += 1; if (s.fails) throw new Error('boom'); return JSON.stringify([s.row]); };
+  s.src = new sources.AgentsSource(() => 'claude', { table: tableOf({}), configDir: h.tempDir(), runner, clock: () => s.now, watched: () => s.watched, isAlive: (pid) => pid === 42 && !s.dead.has(pid) });
+  return s;
+}
+
+test('AgentsSource: a poll of five seconds lists at most once a minute while nothing works, and each time while something does', async () => {
+  for (const [row, atMost, atLeast] of [[{}, 10, 9], [{ state: 'blocked', status: 'waiting', waitingFor: 'permission prompt' }, 10, 9], [{ state: 'working', status: 'busy' }, 120, 120]]) {
+    const s = settledSource(row);
+    let shown;
+    for (let turn = 0; turn < 120; turn += 1) {
+      if (!s.src.atRest(shown)) shown = await s.src.list();
+      // The chat panel's own clocks beside it, one of a read-only chat (5 s) and one of a live chat (20 s).
+      await s.src.listLight({ maxAgeMs: s.src.timedAge(5000) });
+      if (turn % 4 === 0) await s.src.listLight({ maxAgeMs: s.src.timedAge(60000) });
+      s.now += 5000;
+    }
+    assert.ok(s.calls <= atMost && s.calls >= atLeast, `${row.status || 'idle'}: ${s.calls} listings in ten minutes`);
+  }
+});
+
+test('AgentsSource.atRest: any sign of a change ends the rest', async () => {
+  const signs = {
+    'a file was written': (s) => s.src.changed(),
+    'the process was killed': (s) => s.dead.add(42),
+    'the files are watched no more': (s) => { s.watched = false; },
+    'a newer light listing': async (s) => { await s.src.listLight(); },
+    'a minute passed': (s) => { s.now += 59999; },
+    'the clock was set back': (s) => { s.now -= 10; },
+    'a listing failed': async (s) => { s.fails = true; await assert.rejects(s.src.list()); },
+  };
+  for (const [what, act] of Object.entries(signs)) {
+    const s = settledSource();
+    const shown = await s.src.list();
+    s.now += 1;
+    assert.equal(s.src.atRest(shown), true, `before: ${what}`);
+    assert.equal(s.src.atRest([...shown]), false, 'the views show another listing');
+    await act(s);
+    assert.equal(s.src.atRest(shown), false, what);
+  }
+  const s = settledSource({ pid: 7 });
+  const shown = await s.src.list();
+  s.now += 1;
+  assert.equal(s.src.atRest(shown), true, 'a process that was gone when it was listed is no news');
+  assert.equal(s.src.timedAge(5000), 120000);
+  s.src.changed();
+  assert.equal(s.src.timedAge(5000), 5000);
+});
+
+test('AgentsSource.atRest: a write during a listing is not in it', async () => {
+  const s = settledSource();
+  const run = s.src.list();
+  s.src.changed();
+  const shown = await run;
+  s.now += 1;
+  assert.equal(s.src.atRest(shown), false);
 });
 
 test('AgentsSource.listLight: a failing CLI rejects (the caller bounds it) and leaves nothing cached', async () => {

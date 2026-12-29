@@ -226,6 +226,8 @@ test('a running Background row\'s menu holds Open, Rename, Stop, Kill and Delete
 // Sidebar backgrounds of the default themes in the VS Code builds Familiar runs on (1.94.0 Light Modern is #F8F8F8, 1.151.1 is #FFFFFF).
 const SIDEBAR = { dark: ['#181818'], light: ['#F8F8F8', '#FFFFFF'], highContrast: ['#000000'], highContrastLight: ['#FFFFFF'] };
 const MIN_NON_TEXT_CONTRAST = 3;
+/** `familiar.activeSession` colours the text of a row, so it keeps the text ratio (WCAG 1.4.3). */
+const MIN_TEXT_CONTRAST = 4.5;
 const channel = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const luminance = (hex) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map(channel);
@@ -238,11 +240,12 @@ const ratio = (a, b) => {
 
 test('every colour Familiar contributes has a value for each of the four theme kinds and keeps 3:1 on the sidebar of each (WCAG 1.4.11)', () => {
   const colours = MANIFEST.contributes.colors;
-  assert.deepEqual(colours.map((c) => c.id).sort(), ['familiar.failed', 'familiar.needsInput', 'familiar.otherFolder']);
+  assert.deepEqual(colours.map((c) => c.id).sort(), ['familiar.activeSession', 'familiar.failed', 'familiar.needsInput', 'familiar.otherFolder']);
   for (const { id, defaults } of colours) {
     assert.deepEqual(Object.keys(defaults).sort(), Object.keys(SIDEBAR).sort(), `${id} has all four theme kinds`);
     for (const [kind, value] of Object.entries(defaults)) {
-      for (const background of SIDEBAR[kind]) assert.ok(ratio(value, background) >= MIN_NON_TEXT_CONTRAST, `${id} ${kind} ${value} on ${background}: ${ratio(value, background).toFixed(2)}:1`);
+      const minimum = id === 'familiar.activeSession' ? MIN_TEXT_CONTRAST : MIN_NON_TEXT_CONTRAST;
+      for (const background of SIDEBAR[kind]) assert.ok(ratio(value, background) >= minimum, `${id} ${kind} ${value} on ${background}: ${ratio(value, background).toFixed(2)}:1`);
     }
   }
 });

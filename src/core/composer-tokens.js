@@ -67,6 +67,8 @@ const SIZES = Object.freeze({
   'cmp-pop-ctx': '340px',
   'cmp-pop-gap': '6px',
   'cmp-pop-height': '447px',
+  // The least room of a popover in a very short panel: the menu's filter, two rows and its version line.
+  'cmp-pop-min': '120px',
   'cmp-pop-radius': 'var(--familiar-ui-radius)',
   'cmp-row-height': '32px',
   'cmp-filter-height': '36px',

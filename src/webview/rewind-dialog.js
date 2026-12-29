@@ -22,7 +22,7 @@ function mountRewind({ root, post, t, announce }) {
     const tile = markup(h('span', { class: 'cv-tile', 'aria-hidden': 'true', 'data-hue': 'blue' }), svg('cv-rewind'));
     const body = h('div', { class: 'agt-scroll cv-body rw-body' });
     const foot = h('div', { class: 'ui-foot cv-foot', hidden: true });
-    const box = h('div', { class: 'agt-dialog qi-dialog cv-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'rw-title', tabindex: '-1' },
+    const box = h('div', { class: 'ui-dialog agt-dialog cv-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'rw-title', tabindex: '-1' },
       h('div', { class: 'cv-head' }, tile, h('div', { class: 'cv-titles' }, title), close), body, foot);
     const layer = h('div', { class: 'agt-layer rw-layer', hidden: true }, box);
     root.append(layer);

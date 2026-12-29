@@ -126,6 +126,17 @@ test('a signed decision is printed once, the request is removed, and both ends a
   assert.ok(log.every((e) => e.ev === 'PermissionRequest' && e.pid > 0));
 });
 
+test('a plan far over 64 KiB is approved: the hook prints the whole signed decision', async () => {
+  const plan = 'p\u00e9'.repeat(100000);
+  const { run, spool } = await answered({ stdin: fx.payload({ tool_name: 'ExitPlanMode', tool_input: { plan } }) }, async (id, dir) => {
+    const request = hook.parseRequest(fs.readFileSync(path.join(dir, 'req', `${id}.json`), 'utf8'));
+    assert.equal(await fx.answerOf(dir, id, hook.buildDecision('plan', request, { choice: 'approve' })), 'written');
+  });
+  assert.equal(run.code, 0);
+  assert.equal(JSON.parse(run.stdout).hookSpecificOutput.decision.updatedInput.plan, plan);
+  assert.equal(fx.events(spool).at(-1).reason, 'decided');
+});
+
 test('SECURITY: a decision the session itself wrote is never printed (unsigned, wrong key, another request, other request bytes, edited after signing, bad signature line)', async () => {
   const attacker = spoolAuth.signerOf(spoolAuth.generateKeys());
   const other = spoolAuth.digestOf(Buffer.from('{"some":"other request"}'));
@@ -360,9 +371,21 @@ test('sh hook: never waits and never prints: a PermissionRequest handed to it is
   assert.deepEqual(fx.events(spool), []);
 });
 
-test('sh hook: on a machine whose date has no %N it logs nothing and still exits 0', { skip: !fx.SH.enabled }, async () => {
+test('sh hook: on a machine whose date has no %N the event is logged with whole seconds', { skip: !fx.SH.enabled }, async () => {
+  for (const printed of ['1766000000N', '1766000000%N', '1766000000', '']) {
+    const bin = h.tempDir('test-hook-bin-');
+    fs.writeFileSync(path.join(bin, 'date'), `#!/bin/sh\ncase $1 in +%s%N) echo '${printed}' ;; +%s) echo 1766000000 ;; *) exec /bin/date "$@" ;; esac\n`, { mode: 0o755 });
+    const spool = fx.makeSpool();
+    quiet(await fx.runHook(fx.SH, 'PostToolUse', { spool, stdin: fx.payload(), env: { PATH: `${bin}${path.delimiter}${process.env.PATH}` } }));
+    const line = fs.readFileSync(path.join(spool, 'events.jsonl'), 'utf8').trim();
+    assert.match(line, /"t":1766000000000000000,/, `date printed "${printed}"`);
+    assert.equal(hook.parseEventLine(line).tool, 'Bash');
+  }
+});
+
+test('sh hook: with no usable date at all it logs nothing and still exits 0', { skip: !fx.SH.enabled }, async () => {
   const bin = h.tempDir('test-hook-bin-');
-  fs.writeFileSync(path.join(bin, 'date'), '#!/bin/sh\ncase $1 in +%s%N) echo 1766000000N ;; *) exec /bin/date "$@" ;; esac\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'date'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   const spool = fx.makeSpool();
   quiet(await fx.runHook(fx.SH, 'Stop', { spool, stdin: fx.payload(), env: { PATH: `${bin}${path.delimiter}${process.env.PATH}` } }));
   assert.deepEqual(fx.events(spool), []);

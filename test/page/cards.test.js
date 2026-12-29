@@ -497,7 +497,11 @@ test("a sub-agent's long command: the asker is named, the whole command scrolls,
     try {
       assert.equal(await page.evaluate("document.querySelector('.crd-asker').textContent"), readOnly.asker, 'the name is text, never markup');
       assert.equal(await page.evaluate("document.querySelector('.crd-input').textContent"), command, 'nothing is cut');
-      assert.equal(await page.evaluate("(() => { const i = document.querySelector('.crd-input'); return i.scrollHeight > i.clientHeight && i.tabIndex === 0 && i.scrollWidth <= i.clientWidth; })()"), true, 'scrolls by keyboard, wraps');
+      assert.equal(await page.evaluate("(() => { const i = document.querySelector('.crd-input'); i.focus({ preventScroll: true }); return document.activeElement === i && i.scrollHeight <= i.clientHeight && i.scrollWidth <= i.clientWidth; })()"), true, 'takes the focus, is whole and wraps');
+      const scrolled = "Math.max(document.querySelector('.crd-scroll').scrollTop, document.getElementById('crd-list').scrollTop)";
+      assert.equal(await page.evaluate(scrolled), 0);
+      await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'PageDown', code: 'PageDown', windowsVirtualKeyCode: 34 });
+      await page.waitFor(`${scrolled} > 0`, { what: 'the request to scroll by keyboard' });
       assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-actions .crd-btn')].map((b) => b.textContent)"), ['Open terminal']);
       await page.evaluate("document.querySelector('.crd-actions .crd-btn').click(), true");
       await page.frames();

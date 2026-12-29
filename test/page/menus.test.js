@@ -118,9 +118,11 @@ test('the command menu: the keyboard moves the outline through the rows, Enter r
   try {
     await page.evaluate("document.getElementById('cmp-cmds').click(), true");
     await page.waitFor("document.querySelector('.cmp-row')", { what: 'the menu' });
-    const selected = () => page.evaluate("document.querySelector('.cmp-row[aria-selected=\"true\"] .cmp-row-label').textContent");
-    assert.equal(await selected(), 'Attach file');
+    const selected = () => page.evaluate("document.querySelector('.cmp-row[aria-selected=\"true\"] .cmp-row-label')?.textContent ?? null");
+    assert.equal(await selected(), null, 'no row before a key moves');
     const key = (k) => page.evaluate(`document.getElementById('cmp-pop').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true })), true`);
+    await key('ArrowDown');
+    assert.equal(await selected(), 'Attach file');
     await key('ArrowDown');
     assert.equal(await selected(), 'Mention file from this project');
     await key('ArrowUp');

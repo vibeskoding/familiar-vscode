@@ -180,6 +180,54 @@ test('an item the channel refused goes back in its place and no bubble stays', a
   }
 });
 
+test('a held message refused over a draft in the CLI\'s box is Not sent: the poll never tries it again, Send now does', async () => {
+  const { t, panel, input, entry, queue, advance } = await open();
+  try {
+    sendMsg(panel, 'one', 'a');
+    await waitFor(() => ids(panel).length === 1, 'the item');
+    input.world.results.push({ status: 'refused', reason: 'draft' });
+    input.world.state = 'done';
+    advance(HOLD_MS + 1);
+    await queue.pump(entry);
+    assert.equal(input.world.sends.length, 1, 'the first try');
+    assert.deepEqual(lastItems(panel).map((i) => [i.id, i.unsent]), [['a', true]]);
+    for (let poll = 0; poll < 3; poll += 1) {
+      advance(HOLD_MS + 1);
+      await queue.pump(entry);
+    }
+    assert.equal(input.world.sends.length, 1, 'no try without a click');
+    panel.send({ v: 1, type: 'queue.sendNow', id: 'a' });
+    await waitFor(() => input.world.sends.length === 2, 'the click');
+    await waitFor(() => ids(panel).length === 0, 'the item is out');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('Send now of a not confirmed message that is refused leaves one item, still not confirmed', async () => {
+  const { t, panel, input } = await open();
+  try {
+    sendMsg(panel, 'one', 'a');
+    await waitFor(() => ids(panel).length === 1, 'the item');
+    const plain = input.send;
+    // The channel says Not sent before the refusal is returned: it typed this message before.
+    input.send = async (...args) => {
+      const result = await plain(...args);
+      t.panels.composer.onDelivery(sid(1), 'a', 'failed');
+      return result;
+    };
+    input.world.results.push({ status: 'failed', wrote: true }, { status: 'refused', reason: 'draft' });
+    for (const tries of [1, 2]) {
+      panel.send({ v: 1, type: 'queue.sendNow', id: 'a' });
+      await waitFor(() => input.world.sends.length === tries && lastItems(panel).some((i) => i.unconfirmed), 'the item back');
+      await flush();
+      assert.deepEqual(lastItems(panel).map((i) => [i.id, i.unconfirmed]), [['a', true]]);
+    }
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('edit changes the text in place and keeps the position; an empty text without files is ignored; the sent text is the edited one', async () => {
   const { t, panel, input, entry, queue } = await open();
   try {
@@ -636,4 +684,73 @@ test('a message held for a draft is kept when the draft becomes a session', asyn
   await queue.save(entry);
   assert.deepEqual(Object.keys(stored.get(QUEUE_KEY)), [sid(9)]);
   assert.deepEqual(queue.of(entry).queue.list().map((i) => i.id), ['d1']);
+});
+
+test('a queue that emptied and holds again still ends its poll with the panel', async () => {
+  const { t, panel, entry, queue } = await open();
+  try {
+    const running = new Set();
+    queue.timers = { set: (fn) => { const handle = { fn }; running.add(handle); return handle; }, clear: (handle) => running.delete(handle) };
+    sendMsg(panel, 'first', 'q1');
+    await waitFor(() => running.size === 1, 'the poll');
+    queue.remove(entry, 'q1');
+    for (const handle of [...running]) handle.fn();
+    assert.equal(running.size, 0, 'nothing is held: the poll ended');
+    sendMsg(panel, 'second', 'q2');
+    await waitFor(() => running.size === 1, 'the second poll');
+    queue.dispose();
+    assert.equal(running.size, 0, 'dispose ends it');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a message still waiting at /clear goes along with the tab: its delivery reaches the page under the new session', async () => {
+  const input = makeInput();
+  const moves = [];
+  input.moved = async (from, to) => { moves.push([from, to]); };
+  const { t, panel, entry } = await open({ input });
+  try {
+    const { composer } = t.panels;
+    composer.state(entry).pending.set('m1', { text: 'hello', state: 'queued', files: [] });
+    t.panels.sessions.moveTo(entry, { sessionId: sid(9), jobId: 'aa000001' });
+    assert.deepEqual(moves, [[sid(1), sid(9)]]);
+    composer.onDelivery(sid(9), 'm1', 'sent');
+    assert.ok(panel.got('input.delivery').some((m) => m.clientId === 'm1' && m.state === 'sent'));
+    assert.equal(composer.state(entry).pending.size, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a refused message whose box has a draft by then stays above it as Not sent, with its file, and is typed only on a click', async () => {
+  const { t, panel, input, entry, queue } = await open();
+  try {
+    input.world.state = 'done';
+    const { composer } = t.panels;
+    const file = path.join(tempDir('refused-'), 'notes.md');
+    fs.writeFileSync(file, 'x');
+    const { id } = composer.state(entry).attachments.add(file);
+    input.world.results.push({ status: 'refused', reason: 'waiting' });
+    panel.send({ v: 1, type: 'composer.send', text: 'an old message', clientId: 'r1', attachments: [id] });
+    await waitFor(() => panel.got('input.refused').length === 1, 'the refusal');
+    assert.deepEqual(ids(panel), [], 'the page decides: an empty box takes the text back');
+    panel.send({ v: 1, type: 'queue.undo', id: 'r1' });
+    await waitFor(() => ids(panel).length === 1, 'the item');
+    assert.deepEqual(lastItems(panel)[0], { id: 'r1', text: 'an old message', files: [{ kind: 'file', name: 'notes.md' }], unconfirmed: false, unsent: true });
+    assert.deepEqual(panel.got('composer.attachments').at(-1).items, [], 'the file left the box with it');
+    panel.send({ v: 1, type: 'queue.undo', id: 'r1' });
+    await flush();
+    assert.deepEqual(ids(panel), ['r1'], 'once');
+    await waitFor(() => ((queue.memento.get(QUEUE_KEY) || {})[sid(1)] || []).length === 1, 'kept over a reload');
+    await queue.save(entry);
+    assert.deepEqual(ids(panel), ['r1'], 'the save does not take it for a removed one');
+    await queue.pump(entry);
+    assert.equal(input.world.sends.length, 1, 'it never goes by itself');
+    panel.send({ v: 1, type: 'queue.sendNow', id: 'r1' });
+    await waitFor(() => input.world.sends.length === 2, 'the click');
+    assert.match(input.world.sends[1][0], /^an old message/);
+  } finally {
+    t.cleanup();
+  }
 });

@@ -1,6 +1,7 @@
 'use strict';
 // A small stand-in for the `vscode` module, enough to load and drive src/vscode/extension.js without an editor.
 // `installFake(options)` hooks Module._load for the request 'vscode' and returns the fake plus an `uninstall()`.
+const fs = require('fs');
 const Module = require('module');
 const path = require('path');
 
@@ -226,7 +227,18 @@ function makeWindow(state) {
   return {
     createTreeView: (id, options) => {
       const visibility = new FakeEmitter();
-      const view = { id, options, visible: false, onDidChangeVisibility: visibility.event, visibility, dispose() { this.disposed = true; } };
+      const [expand, collapse, selected] = [new FakeEmitter(), new FakeEmitter(), new FakeEmitter()];
+      const view = {
+        id, options, visible: false, onDidChangeVisibility: visibility.event, visibility, dispose() { this.disposed = true; },
+        onDidExpandElement: expand.event, onDidCollapseElement: collapse.event, onDidChangeSelection: selected.event, expand, collapse, selection: [], revealed: [],
+        /** The selection changes, by the user or the tree. */
+        select(...rows) { this.selection = rows; selected.fire({ selection: rows }); },
+        async reveal(row, options_) {
+          if (typeof options.treeDataProvider.getParent !== 'function') throw new Error('reveal needs getParent');
+          this.revealed.push({ row, options: options_ });
+          this.select(row);
+        },
+      };
       state.views[id] = view;
       return view;
     },
@@ -272,6 +284,10 @@ function makeWindow(state) {
       state.customEditors.set(viewType, provider);
       return { dispose: () => state.customEditors.delete(viewType) };
     },
+    registerFileDecorationProvider: (provider) => {
+      state.decorations.push(provider);
+      return { dispose() {} };
+    },
     registerWebviewPanelSerializer: (viewType, serializer) => {
       state.serializers.set(viewType, serializer);
       return { dispose: () => state.serializers.delete(viewType) };
@@ -289,10 +305,6 @@ function makeWindow(state) {
     onDidCloseTerminal: new FakeEmitter().event,
     activeTerminal: undefined,
     onDidChangeActiveTerminal: state.activeTerminalChanged.event,
-    registerFileDecorationProvider: (provider) => {
-      state.decorationProviders.add(provider);
-      return { dispose: () => state.decorationProviders.delete(provider) };
-    },
     onDidChangeWindowState: state.windowState.event,
     onDidChangeActiveColorTheme: state.colorTheme.event,
     tabGroups: { all: state.tabGroups, activeTabGroup: { activeTab: undefined }, onDidChangeTabs: state.tabsChanged.event, onDidChangeTabGroups: state.tabGroupsChanged.event, close: async (tab) => { state.closedTabs.push(tab.label); return true; } },
@@ -308,6 +320,8 @@ function makeWorkspace(state, configuration) {
     onDidChangeWorkspaceFolders: new FakeEmitter().event,
     onDidGrantWorkspaceTrust: state.trustGranted.event,
     onDidSaveTextDocument: state.saved.event,
+    // A local file is written for real; what goes to any other file system is kept in `state.written`, as its text by address.
+    fs: { writeFile: async (uri, content) => (uri.scheme === 'file' ? fs.promises.writeFile(uri.fsPath, content) : void state.written.set(uri.toString(), Buffer.from(content).toString('utf8'))) },
     createFileSystemWatcher: (pattern) => {
       const watcher = { pattern, changed: new FakeEmitter(), created: new FakeEmitter(), deleted: new FakeEmitter(), disposed: false };
       watcher.onDidChange = watcher.changed.event;
@@ -349,15 +363,16 @@ function createFake(options = {}) {
     configChanged: new FakeEmitter(),
     colorTheme: new FakeEmitter(), windowState: new FakeEmitter(),
     tabsChanged: new FakeEmitter(), tabGroupsChanged: new FakeEmitter(), activeTerminalChanged: new FakeEmitter(),
-    decorationProviders: new Set(), customEditors: new Map(),
+    customEditors: new Map(),
     saved: new FakeEmitter(),
     closedDocs: new FakeEmitter(),
     cspSource: options.cspSource,
     tabGroups: options.tabGroups || [],
     closedTabs: [],
     clipboard: [],
+    written: new Map(),
     watchers: [],
-    panels: [], serializers: new Map(), contentProviders: new Map(), quickPicks: [], pickers: [],
+    panels: [], serializers: new Map(), decorations: [], contentProviders: new Map(), quickPicks: [], pickers: [],
     reads: [], messages: [], progress: [], status: [], views: {}, inputBoxes: [], terminals: [], opened: [], executed: [], registered: new Map(),
   };
   const configuration = makeConfiguration(state);
@@ -383,11 +398,11 @@ function createFake(options = {}) {
     ViewColumn: { Active: -1, Beside: -2, One: 1, Two: 2 },
     ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
     ThemeColor: class { constructor(id) { this.id = id; } },
+    FileDecoration: class { constructor(badge, tooltip, color) { this.badge = badge; this.tooltip = tooltip; this.color = color; } },
     TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
     ExtensionMode: { Production: 1, Development: 2, Test: 3 },
     TabInputWebview: FakeTabInputWebview,
     TabInputTerminal: FakeTabInputTerminal,
-    FileDecoration: class { constructor(badge, tooltip, color) { this.badge = badge; this.tooltip = tooltip; this.color = color; } },
     TerminalLocation: { Panel: 1, Editor: 2 },
     ConfigurationTarget: { Global: 1 },
     ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },

@@ -6,6 +6,8 @@ const path = require('path');
 const { TranscriptSession, resolveTranscript, estimateHeight, MAX_WINDOW, MAX_PARSED_PROMPT_BYTES } = require('../../src/core/transcript-session');
 const { RENDER_CAP } = require('../../src/core/transcript-index');
 const { MAX_FIELD, failure } = require('../../src/core/transcript-items');
+const { summarize } = require('../../src/core/tool-summary');
+const { copy } = require('../../src/core/panel-copy');
 const { Transcript, SESSION } = require('./transcript-fixture');
 const { tempDir, cleanup } = require('./helpers');
 
@@ -104,7 +106,11 @@ test('a call without a result is pending; a long command and output are cut and 
 test('failure: a hook refusal is blocked with the hook text and event, a declined call is stopped, any other error is failed', () => {
   assert.deepEqual(failure('PreToolUse:Bash hook blocking error from command: "check.sh": No force push'), { state: 'blocked', event: 'PreToolUse:Bash', text: 'No force push' });
   assert.deepEqual(failure('[Request interrupted by user for tool use]'), { state: 'stopped' });
-  assert.deepEqual(failure("The user doesn't want to proceed with this tool use."), { state: 'stopped' });
+  assert.deepEqual(failure("The user doesn't want to proceed with this tool use."), { state: 'stopped', rejected: true });
+  for (const words of ["The user doesn't want to proceed with this tool use.", "doesn't want to proceed", 'The user rejected the request', 'The change was rejected by the user']) {
+    assert.deepEqual(failure(`Exit code 1\n${words}`), { state: 'failed' }, `a command that ran and printed: ${words}`);
+  }
+  for (const words of ['The user rejected the request', 'The change was rejected by the user']) assert.deepEqual(failure(words), { state: 'failed' }, `not the CLI's sentence: ${words}`);
   assert.deepEqual(failure('command not found'), { state: 'failed' });
   assert.deepEqual(failure(''), { state: 'failed' });
 });
@@ -120,6 +126,22 @@ test('a blocked command shows the hook text and starts open; a failed one does n
   const rows = (await all(s))[1].rows;
   assert.deepEqual([rows[0].state, rows[0].hook, rows[0].open], ['blocked', { event: 'PreToolUse:Bash', text: 'Not allowed', cut: false }, true]);
   assert.deepEqual([rows[1].state, rows[1].open], ['failed', false]);
+});
+
+test('a failed Edit, Write or Read gives its reason and no figures; a declined Edit keeps its proposal without figures; a good one is unchanged', async () => {
+  const t = new Transcript();
+  t.user('go');
+  const edit = { file_path: '/w/repo/a.js', old_string: 'a', new_string: 'b\nc' };
+  const calls = [['Edit', edit, '<tool_use_error>String to replace not found in file.</tool_use_error>'], ['Write', { file_path: '/w/repo/b.js', content: 'x\ny' }, 'EACCES: permission denied'], ['Read', { file_path: '/w/repo/no.js' }, 'File does not exist.'], ['Read', { file_path: '/w/repo/no.js' }, '']];
+  for (const [name, input, why] of calls) t.result(t.tool(name, input).id, why, { isError: true });
+  t.result(t.tool('Edit', edit).id, "The user doesn't want to proceed with this tool use.", { isError: true });
+  t.result(t.tool('Edit', edit).id, 'The file has been updated.');
+  const { s } = await sessionOf(t);
+  const rows = (await all(s))[1].rows;
+  assert.deepEqual(rows.slice(0, 3).map((r) => [r.state, r.body, r.open, r.add, r.del]), ['String to replace not found in file.', 'EACCES: permission denied', 'File does not exist.'].map((out) => ['failed', { t: 'out', out, outCut: false }, true, undefined, undefined]));
+  assert.deepEqual([rows[3].state, rows[3].body], ['failed', undefined], 'no reason, nothing to open');
+  assert.deepEqual([rows[4].state, rows[4].rejected, rows[4].body.t, rows[4].add, rows[4].del], ['stopped', true, 'diff', undefined, undefined]);
+  assert.deepEqual([rows[5].state, rows[5].body.t, rows[5].add, rows[5].del], ['done', 'diff', 2, 1]);
 });
 
 test('thinking rows carry the time to the next record when it is known and plausible', async () => {
@@ -783,4 +805,16 @@ test('turnState: a turn stays open around a local command, a prompt command and 
   note.text('a');
   note.user('<task-notification><task-id>b1</task-id><status>completed</status></task-notification>');
   assert.equal((await turnOf(note)).open, true);
+});
+
+test('a command that ran and failed counts as failed, whatever it printed about a user who rejected something', async () => {
+  const t = new Transcript();
+  t.user('go');
+  t.result(t.tool('Bash', { command: 'npm test' }).id, 'Exit code 1\nthe request was rejected by the user', { isError: true });
+  const { s } = await sessionOf(t);
+  const [, group] = await all(s);
+  assert.equal(group.rows[0].state, 'failed');
+  assert.equal(group.rows[0].rejected, undefined);
+  const summary = summarize(group.rows, copy);
+  assert.deepEqual([summary.sentence, summary.failed, summary.stopped], ['Ran a command', 1, 0]);
 });

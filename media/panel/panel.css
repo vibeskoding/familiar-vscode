@@ -38,6 +38,21 @@ html {
   background: var(--familiar-scrollbar-thumb-active);
 }
 
+/* Click area of a row that opens and closes (section 5): from its icon or text to its chevron, never the empty rest of the line. It is as wide as
+   what it holds and never wider than the line; what stands at the far end of the line is its sibling. On a button, or on the box around the text and its
+   chevron button (dom.js `hitArea`). */
+.ui-hit {
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+}
+
+button.ui-hit,
+.ui-hit[data-act] {
+  cursor: pointer;
+}
+
 /* Title row (section 3): 8 above and below, 12 at the left, 8 at the right to the 24 px close; the title in the Title role. */
 .ui-head {
   flex: none;
@@ -87,6 +102,66 @@ html {
   outline-offset: 0;
 }
 
+/* Check box and radio (section 4): 16 x 16 in the theme's checkbox colours. The browser draws its own in the page's colour scheme, which Visual Studio
+   Code leaves unset, so in a dark theme they were white. A view sets only its margin, or its size. */
+input:where([type="checkbox"], [type="radio"]) {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--familiar-ui-check);
+  height: var(--familiar-ui-check);
+  margin: 0;
+  border: var(--familiar-divider-width) solid;
+  border-color: var(--familiar-ui-check-border);
+  border-radius: var(--familiar-ui-control-radius);
+  background: var(--familiar-ui-check-bg);
+  color: var(--familiar-ui-check-fg);
+}
+
+input:where([type="radio"]) {
+  border-radius: 50%;
+}
+
+input:where([type="checkbox"], [type="radio"]):checked {
+  border-color: var(--familiar-ui-check-on-border);
+}
+
+/* The mark: a check, or the dot of a radio. It is there unseen when nothing is chosen, so a check never moves the box off its line. */
+input:where([type="checkbox"], [type="radio"])::before {
+  content: "";
+  width: calc(var(--familiar-ui-check) / 2);
+  aspect-ratio: 1;
+  clip-path: polygon(12% 48%, 0 62%, 40% 98%, 100% 18%, 86% 6%, 38% 72%);
+}
+
+input:where([type="radio"])::before {
+  border-radius: 50%;
+  clip-path: none;
+}
+
+input:where([type="checkbox"], [type="radio"]):checked::before {
+  background: currentColor;
+}
+
+/* The boxes of a task list in a reply can never be pressed: they are its text, not a control that is off. */
+input:where([type="checkbox"], [type="radio"]):disabled:not(.task-box) {
+  opacity: var(--familiar-disabled-opacity);
+}
+
+input:where([type="checkbox"], [type="radio"]):focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: var(--familiar-divider-width);
+}
+
+@media (forced-colors: active) {
+  input:where([type="checkbox"], [type="radio"]):checked::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
 /* Text button (section 4): 26 high, padding 0 12, radius 4, Body text, a 1 px edge; the theme's secondary button, or with .ui-btn-primary its
    primary one (the edge in the fill colour). A view keeps only its focus ring and its own width. */
 .ui-btn {
@@ -129,6 +204,12 @@ html {
   justify-content: flex-end;
   gap: var(--familiar-ui-space-m);
   padding: var(--familiar-ui-space-m) var(--familiar-ui-space-l) var(--familiar-ui-space-l);
+}
+
+/* Dialog (section 3): one width, and one distance to the panel's sides when the panel is narrower. */
+.ui-dialog {
+  box-sizing: border-box;
+  width: min(var(--familiar-ui-dialog-width), calc(100% - 2 * var(--familiar-ui-dialog-margin)));
 }
 
 /* Section heading (section 6): the Section role, 12 above and 4 below, muted. */
@@ -224,6 +305,13 @@ body:has(#cmp-box[data-drop="true"]) {
   }
 }
 
+/* High contrast: a message is told from the page by its fill alone elsewhere, and there the two can be one colour (they are in High Contrast Light), so
+   the user's message and an agent's prompt take the theme's solid edge. */
+body.vscode-high-contrast :is(.bubble, .agt-prompt, .agt-trace-prompt) {
+  border: var(--familiar-divider-width) solid;
+  border-color: var(--familiar-float-border);
+}
+
 /* Floating layout (owner decision A, 2026-12-22): the body, and with it the transcript, is as tall as the panel. The header floats over its top and
    the dock (task list, cards, composer) over its bottom; panel.js measures both and sets --familiar-hdr-h and --familiar-cmp-h on the panel, which
    the transcript uses as its paddings, so the first and the last line can always be scrolled clear of them. The fade is a strip outside each bar
@@ -271,15 +359,30 @@ body:has(#cmp-box[data-drop="true"]) {
   display: flex;
   flex-direction: column;
   /* At most the share of the panel, and at most what leaves the transcript its strip under the header; never less than the floor: the box, plus the first choices
-     of a card while there is one. */
+     of a card while there is one, and one row of the attachments, the shell line and the size line while they show. */
   --dock-floor-cards: 0px;
   --dock-floor-bar: 0px;
-  max-height: min(calc(100% - var(--familiar-hdr-h, var(--familiar-header-height))), max(min(var(--familiar-dock-max-share), calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-dock-tx-min))), calc(var(--familiar-dock-floor) + var(--dock-floor-cards) + var(--dock-floor-bar))));
+  --dock-floor-chips: 0px;
+  --dock-floor-shell: 0px;
+  --dock-floor-size: 0px;
+  max-height: min(calc(100% - var(--familiar-hdr-h, var(--familiar-header-height))), max(min(var(--familiar-dock-max-share), calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-dock-tx-min))), calc(var(--familiar-dock-floor) + var(--dock-floor-cards) + var(--dock-floor-bar) + var(--dock-floor-chips) + var(--dock-floor-shell) + var(--dock-floor-size))));
   background: var(--familiar-bg);
 }
 
 .dock:has(.crd-card) {
   --dock-floor-cards: calc(var(--familiar-crd-min-height) + var(--familiar-crd-gap));
+}
+
+.dock:has(.cmp-chip-item) {
+  --dock-floor-chips: calc(var(--familiar-cmp-chips-top) + var(--familiar-cmp-chip-height));
+}
+
+.dock:has(.cmp-shell:not([hidden])) {
+  --dock-floor-shell: calc(var(--familiar-cmp-pop-gap) + var(--familiar-tx-body-line));
+}
+
+.dock:has(.cmp-size:not([hidden])) {
+  --dock-floor-size: var(--familiar-cmp-strip-height);
 }
 
 .dock:has(.crd-bar:not([hidden])) {
@@ -336,11 +439,14 @@ body:has(#cmp-box[data-drop="true"]) {
   margin-inline: auto;
 }
 
-/* Pane open: the header spans the whole panel, title 11 from the left, last glyph centre 28 from the right (LC-025). */
-.panel[data-pane="open"] .header-inner {
-  width: 100%;
-  padding-inline-start: var(--familiar-header-title-inset-wide);
-  padding-inline-end: calc(var(--familiar-header-glyph-inset-wide) - var(--familiar-header-button-size) / 2);
+/* Pane open beside the chat (640 px and up, as the pane's own rule): the header spans the whole panel, title 11 from the left, last glyph centre 28 from
+   the right (LC-025). On a narrower panel the pane lies over the chat and the header keeps its place, so a second click on Bookmarks closes the pane. */
+@media (min-width: 640px) {
+  .panel[data-pane="open"] .header-inner {
+    width: 100%;
+    padding-inline-start: var(--familiar-header-title-inset-wide);
+    padding-inline-end: calc(var(--familiar-header-glyph-inset-wide) - var(--familiar-header-button-size) / 2);
+  }
 }
 
 .title {
@@ -405,8 +511,10 @@ body:has(#cmp-box[data-drop="true"]) {
   margin-inline-end: calc(var(--familiar-header-glyph-inset-column) - var(--familiar-header-button-size) / 2);
 }
 
-.panel[data-pane="open"] .actions {
-  margin-inline-end: 0;
+@media (min-width: 640px) {
+  .panel[data-pane="open"] .actions {
+    margin-inline-end: 0;
+  }
 }
 
 /* Scoped to the header: transcript.css loads later and sizes its own .icon-button at the action pitch, which made these 25 wide at a 27 pitch. */
@@ -733,7 +841,7 @@ body:has(#cmp-box[data-drop="true"]) {
   background: var(--familiar-list-hover);
 }
 
-.history-option[aria-selected="true"] {
+.history[data-keys="true"] .history-option[aria-selected="true"] {
   background: var(--familiar-list-hover);
 }
 
@@ -795,7 +903,7 @@ body:has(#cmp-box[data-drop="true"]) {
     outline: var(--familiar-focus-width) solid ButtonText;
   }
 
-  .history-option[aria-selected="true"] {
+  .history[data-keys="true"] .history-option[aria-selected="true"] {
     outline: var(--familiar-focus-width) solid Highlight;
   }
 
@@ -1257,7 +1365,7 @@ code {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--familiar-history-margin);
+  padding-block: var(--familiar-ui-dialog-margin);
   background: color-mix(in srgb, var(--familiar-bg) 70%, transparent);
 }
 
@@ -1266,8 +1374,6 @@ code {
 .dirs-dialog {
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
-  width: min(100%, var(--familiar-pop-width));
   max-height: 100%;
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-ui-radius);
@@ -1524,10 +1630,14 @@ button.gtag:hover {
 }
 
 /* The narrow header (composer.js, layoutHeader): the pull request goes first, then the worktree; then, only when the row still runs over, a tighter margin,
-   buttons and pill, and the branch as its glyph. */
+   buttons and pill, and the branch as its glyph; at last the branch, the folder's name, the folder and the diff go, in that order. */
 .header[data-nopr] #gt-pr,
 .header[data-nowt] #gt-wt,
-.header[data-glyph] #gt-branch .gtag-text {
+.header[data-glyph] #gt-branch .gtag-text,
+.header[data-nobranch] #gt-branch,
+.header[data-noname] .dir-name,
+.header[data-nodir] .dir,
+.header[data-nodiff] .pill {
   display: none;
 }
 
@@ -1561,6 +1671,11 @@ button.gtag:hover {
 }
 
 .header[data-glyph] .dir {
+  min-width: var(--familiar-header-dir-least);
+}
+
+.header[data-noname] .dir {
+  flex: none;
   min-width: 0;
 }
 
@@ -1675,7 +1790,7 @@ body:not([data-report="on"]) .report-link {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--familiar-history-margin);
+  padding-block: var(--familiar-ui-dialog-margin);
   background: color-mix(in srgb, var(--familiar-bg) 70%, transparent);
 }
 
@@ -1688,8 +1803,6 @@ body:not([data-report="on"]) .report-link {
 .rpt-dialog {
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
-  width: min(100%, var(--familiar-rpt-width));
   max-height: 100%;
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-ui-radius);
@@ -1803,12 +1916,6 @@ textarea.rpt-mono {
   margin: var(--familiar-ui-space-m) var(--familiar-ui-space-l) 0;
 }
 
-.rpt-check input {
-  width: var(--familiar-ui-check);
-  height: var(--familiar-ui-check);
-  margin: 0;
-}
-
 .rpt-images {
   margin: 0;
   padding: 0;
@@ -1861,8 +1968,7 @@ textarea.rpt-mono {
 /* Buttons of the standard: 26 high, 12 at the sides, 4 radius, a 1 px edge; the primary is filled and edged in its own colour. */
 .rpt-btn:focus-visible,
 .rpt-input:focus-visible,
-.rpt-preview:focus-visible,
-.rpt-check input:focus-visible {
+.rpt-preview:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
   outline-offset: 0;
 }

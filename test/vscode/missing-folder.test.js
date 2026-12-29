@@ -258,7 +258,7 @@ test('Delete All Sessions… on a Projects folder says the folder stays, deletes
     const folder = { section: 'projects', path: project, label: 'project-to-keep', sessions: [{ sessionId: sid(1), cwd: project, title: 'A' }, { sessionId: sid(2), cwd: project, title: 'B' }] };
     await t.command('familiar.group.delete', { folder });
     const ask = warnings(t)[0];
-    assert.match(ask.message, /Delete 2 session\(s\) of "project-to-keep"\?/);
+    assert.match(ask.message, /Delete 2 sessions of "project-to-keep"\?/);
     assert.ok(ask.detail.includes(`the folder ${project} and its files stay`), ask.detail);
     assert.equal(fs.existsSync(t.transcriptIn(project, sid(1))), false);
     assert.equal(fs.existsSync(t.transcriptIn(project, sid(2))), false);

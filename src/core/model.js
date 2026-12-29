@@ -268,10 +268,15 @@ function lastActive(s, now = Date.now()) {
   return runsNow(s) ? now : recency(s);
 }
 
-/** Short age such as `5m`, `13h` or `3d`. */
+const AGE_NOW = 'now';
+/** An age in a sentence: `now`, else `5m ago`. */
+const agoPhrase = (elapsed) => (elapsed === AGE_NOW ? elapsed : `${elapsed} ago`);
+
+/** Short age such as `now` (under a minute, or a time in the future), `5m`, `13h` or `3d`: the steps of the session picker (panel-history.js `relativeTime`). */
 function age(ms, now = Date.now()) {
   if (!Number.isFinite(ms) || ms <= 0) return '';
-  const minutes = Math.max(0, Math.round((now - ms) / MS_PER_MINUTE));
+  const minutes = Math.floor((now - ms) / MS_PER_MINUTE);
+  if (minutes < 1) return AGE_NOW;
   if (minutes < MINUTES_PER_HOUR) return `${minutes}m`;
   const hours = Math.floor(minutes / MINUTES_PER_HOUR);
   if (hours < HOURS_SHOWN_AS_HOURS) return `${hours}h`;
@@ -343,7 +348,7 @@ function tooltipRows(s, now = Date.now(), { folders = [], archived = false } = {
   const process = hasPid(s) ? `pid ${s.pid}${isFlag(s.inOtherWindow) ? ' (another VS Code window)' : ''}` : 'not running';
   const rows = [
     ['State', stateTextOf(s, archived)], ...factRows(s, folders), ['Folder', s.cwd], ['Session id', s.sessionId], ['Job id', s.kind === 'background' ? s.id : ''],
-    ['Process', process], ['Last active', last ? `${localStamp(last)} (${age(last, now)} ago)` : ''], ['Started', started],
+    ['Process', process], ['Last active', last ? `${localStamp(last)} (${agoPhrase(age(last, now))})` : ''], ['Started', started],
     ['Prompt', firstLine(s.firstPrompt)], ['Summary', s.summary],
   ];
   return {
@@ -363,17 +368,18 @@ function stateWord(s) {
   return state === 'stopped' && (s.state === 'failed' || s.endState === 'failed') ? 'failed' : '';
 }
 
-/** `5 minutes`, `1 hour`, `3 days`: how long ago `ms` was, in words for a screen reader; '' when unknown. */
+/** `now`, `5 minutes`, `1 hour`, `3 days`: how long ago `ms` was, in words for a screen reader, in the steps of `age`; '' when unknown. */
 function agoWords(ms, now = Date.now()) {
   if (!Number.isFinite(ms) || ms <= 0) return '';
-  const minutes = Math.max(0, Math.round((now - ms) / MS_PER_MINUTE));
+  const minutes = Math.floor((now - ms) / MS_PER_MINUTE);
+  if (minutes < 1) return AGE_NOW;
   const [n, unit] = minutes < MINUTES_PER_HOUR ? [minutes, 'minute'] : minutes < MINUTES_PER_HOUR * HOURS_PER_DAY ? [Math.floor(minutes / MINUTES_PER_HOUR), 'hour'] : [Math.floor(minutes / (MINUTES_PER_HOUR * HOURS_PER_DAY)), 'day'];
   return `${n} ${unit}${n === 1 ? '' : 's'}`;
 }
 
 /**
  * What a screen reader says for a session row: `<title>, <status>, <process>[, forked][, in Claude Code panel][, open in Familiar panel][, folder not open in this window | parent folder of
- * this window's folder][, in <subpath>], last active <n> <unit> ago`. It starts with the visible label.
+ * this window's folder][, in <subpath>], last active now | <n> <unit> ago`. It starts with the visible label.
  */
 function accessibleLabel(s, { folders = [], subpath = '', familiar = false, archived = false, now = Date.now() } = {}) {
   const relation = relationOf(s, folders);
@@ -384,7 +390,7 @@ function accessibleLabel(s, { folders = [], subpath = '', familiar = false, arch
   // The state word the row shows (rewound, interrupted, failed) is said too when the status name does not already say it (WCAG 1.3.1).
   const word = stateWord(s);
   return [labelOf(s), status, ...(word && word !== status ? [word] : []), hasPid(s) ? 'process running' : 'no process', ...(isForked(s) ? ['forked'] : []), ...(inAPanel(s) ? ['in Claude Code panel'] : []), ...(familiar ? ['open in Familiar panel'] : []), ...where,
-    ...(subpath ? [`in ${subpath}`] : []), ...(ago ? [`last active ${ago} ago`] : [])].join(', ');
+    ...(subpath ? [`in ${subpath}`] : []), ...(ago ? [`last active ${agoPhrase(ago)}`] : [])].join(', ');
 }
 
 /** `[status noun, count]` per status present in `sessions`, most urgent first. O(n). */

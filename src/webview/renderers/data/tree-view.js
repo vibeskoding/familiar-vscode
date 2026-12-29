@@ -45,9 +45,10 @@ function treeView(model, { t, resized, mask = false }, { full = false } = {}) {
       'aria-selected': String(i === active), 'aria-expanded': branch ? String(node.open) : undefined,
       'aria-posinset': node.parent ? String(node.position) : '1', 'aria-setsize': String(node.parent ? node.parent.children.length : 1),
     },
-    h('span', { class: 'data-twist', 'aria-hidden': 'true', text: branch ? (node.open ? '▾' : '▸') : '' }),
-    node.key === undefined ? undefined : h('span', { class: 'data-key hljs-attr', text: `${node.key}: ` }),
-    branch ? h('span', { class: 'muted', text: summary(node, t) }) : valueOf(node, { t, mask }));
+    h('span', { class: 'ui-hit' },
+      h('span', { class: 'data-twist', 'aria-hidden': 'true', text: branch ? (node.open ? '▾' : '▸') : '' }),
+      node.key === undefined ? undefined : h('span', { class: 'data-key hljs-attr', text: `${node.key}: ` }),
+      branch ? h('span', { class: 'muted', text: summary(node, t) }) : valueOf(node, { t, mask })));
     line.dataset.n = lineNumber(model.lines, i);
     line.firstChild.style.marginInlineStart = `${node.depth * 2}ch`;
     return line;
@@ -120,8 +121,12 @@ function treeView(model, { t, resized, mask = false }, { full = false } = {}) {
     const line = event.target.closest('[data-row]');
     if (!line) return;
     active = Number(line.dataset.row);
+    // The text opens and closes a branch; the empty rest of the line only selects it. A click without a pointer (detail 0, a screen reader) lands on the line.
+    const onText = event.detail === 0 || event.target.closest('.ui-hit');
+    const selection = window.getSelection();
     if (event.target.closest('.src-show')) reveal(active);
-    else if (model.lines[active].children) toggle(active);
+    else if (selection && !selection.isCollapsed && selection.containsNode(line, true)) return;
+    else if (onText && model.lines[active].children) toggle(active);
     else list.refresh();
   });
   return { node: h('div', { class: 'data-view' }, tree) };

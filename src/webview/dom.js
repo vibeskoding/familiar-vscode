@@ -26,4 +26,10 @@ function markup(el, html) {
   return el;
 }
 
-module.exports = { h, markup };
+/**
+ * The click area of a row that opens and closes (`.ui-hit`, docs/ui-standard.md section 5): it ends with its last child, so the empty rest of the
+ * line belongs to no control. What stands at the far end of the line goes beside it, not in it. Without `act` it only lays its children out.
+ */
+const hitArea = (act, ...children) => h('div', { class: 'ui-hit', 'data-act': act }, ...children);
+
+module.exports = { h, markup, hitArea };

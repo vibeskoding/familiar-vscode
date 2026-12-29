@@ -156,6 +156,111 @@ test('a stopped job is woken with the name; a wake that is not possible now keep
   }
 });
 
+test('a job that ended while its rename waited is not started again: the title is appended, the name stays shown, and it is typed once the job runs', async () => {
+  const queued = async () => ({ status: 'queued' });
+  for (const [name, row, send] of [['behind a card', job(card), undefined], ['typed but not taken yet', job({ state: 'working', status: 'busy' }), queued]]) {
+    const rows = [row];
+    const t = harness({ rows });
+    try {
+      const typed = t.cli.send;
+      if (send) t.cli.send = send;
+      await t.renames.request(session, 'New name');
+      t.seen.typed.length = 0;
+      Object.assign(rows[0], { pid: undefined, status: undefined, waitingFor: undefined, state: 'stopped' });
+      await t.poll();
+      rows[0].state = 'done';
+      await t.poll();
+      assert.deepEqual([t.seen.woken, t.seen.typed], [[], []], name);
+      assert.equal(await currentTitle(t.file), 'New name', name);
+      assert.equal(titleRecords(t.file).length, 3, `${name}: written once`);
+      assert.equal(t.renames.overlay(t.listing())[0].name, 'New name', name);
+      t.cli.send = typed;
+      Object.assign(rows[0], { pid: 4242, status: 'idle' });
+      await t.poll();
+      assert.deepEqual([t.seen.typed, t.renames.pending()], [['/rename New name'], []], name);
+    } finally {
+      t.cleanup();
+    }
+  }
+});
+
+test('a wake that fails drops the name: one error, the old name back, and nothing is tried again', async () => {
+  const rows = [stopped({ state: 'stopped' })];
+  const t = harness({ rows });
+  try {
+    t.cli.wake = async () => { throw new Error('the folder no longer exists'); };
+    await assert.rejects(t.renames.request(session, 'New name'), /no longer exists/);
+    assert.deepEqual(t.renames.pending(), []);
+    assert.equal(t.renames.overlay(t.listing())[0].name, 'Old');
+    for (const state of ['done', 'stopped']) {
+      rows[0].state = state;
+      await t.poll();
+    }
+    assert.deepEqual([t.seen.woken, t.seen.failed], [['New name'], []]);
+
+    // Woken only at a later try: the error is told once, there.
+    t.cli.wake = async () => false;
+    await t.renames.request(session, 'New name');
+    t.cli.wake = async () => { throw new Error('the folder no longer exists'); };
+    for (const state of ['done', 'stopped', 'done']) {
+      rows[0].state = state;
+      await t.poll();
+    }
+    assert.equal(t.seen.failed.length, 1);
+    assert.deepEqual(t.renames.pending(), []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the session is free again as soon as the CLI has the name, and the wait for it to show reads few listings', async () => {
+  const t = harness({ rows: [job()] });
+  try {
+    let holding = 0;
+    let listings = 0;
+    const lockedWhile = [];
+    const { rows, sleep } = t.renames.deps;
+    Object.assign(t.renames.deps, {
+      lock: async () => { holding += 1; return () => { holding -= 1; }; },
+      rows: (id) => { listings += 1; return rows(id); },
+      sleep: (ms) => { lockedWhile.push(holding); return sleep(ms); },
+    });
+    t.cli.send = async () => ({ status: 'sent' });
+    assert.equal(await t.renames.request(session, 'New name'), 'pending');
+    assert.ok(lockedWhile.length > 0 && lockedWhile.every((n) => n === 0), 'no wait under the lock');
+    assert.ok(listings <= 11, `${listings} listings in 20 s`);
+    assert.equal(holding, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a name the CLI was given is not given again by another window until it had its time to show', async () => {
+  for (const [name, row] of [['typed', job()], ['woken', stopped({ state: 'stopped' })]]) {
+    const first = harness({ rows: [row] });
+    const other = harness({ rows: first.rows, store: first.store, dir: first.dir });
+    try {
+      let meanwhile;
+      first.cli.send = async () => ({ status: 'sent' });
+      first.cli.wake = async () => true;
+      const { sleep } = first.renames.deps;
+      first.renames.deps.sleep = async (ms) => {
+        meanwhile = meanwhile || [await other.renames.apply(SID), await other.poll()];
+        return sleep(ms);
+      };
+      assert.equal(await first.renames.request(session, 'New name'), 'pending', name);
+      assert.equal(meanwhile[0], 'pending', name);
+      assert.deepEqual([other.seen.typed, other.seen.woken], [[], []], name);
+      other.renames.now = () => 20000;
+      await other.poll();
+      assert.equal(other.seen.typed.length + other.seen.woken.length, 1, `${name}: tried once more after its time`);
+      assert.deepEqual(first.renames.pending(), []);
+    } finally {
+      first.cleanup();
+    }
+  }
+});
+
 test('a saved conversation gets both title records appended, with no CLI run; a last line without a newline is closed first', async () => {
   const t = harness();
   try {

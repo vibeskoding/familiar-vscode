@@ -14,6 +14,7 @@ const { fenceInfo } = require('../core/code-language');
 const { fenceHtml, markdownExtensions } = require('./renderers/registry');
 const { codeBox } = require('./renderers/code');
 const { langOf } = require('./renderers/detect-input');
+const { drawReferences } = require('./char-refs');
 const { columnAlignment, cellText } = require('./table-columns');
 const limits = require('./markdown-limits');
 const { verbatimExtension, headerInfo, seal, visibleInput, markedInput } = require('./markdown-verbatim');
@@ -31,8 +32,8 @@ const DIGEST_TAG = 'familiar-digest';
 const TABLE_ROWS = 50;
 /** A word of at most this many characters that holds a hyphen or slash between letters or digits (an id such as Q-D1, `fix/no-limits`) never breaks inside: Chrome would split it at the hyphen. Longer ones may break. */
 const NO_BREAK_MAX = 24;
-/** The same for a path written as code in a table cell. */
-const NO_BREAK_PATH_MAX = 12;
+/** Digits from which the numbers of a list no longer fit its indent and the page margin beside it. */
+const WIDE_NUMBER_DIGITS = 3;
 const BREAKABLE_INSIDE = /[\p{L}\p{N}][-/][\p{L}\p{N}]/u;
 /** Escaped text with each short hyphenated or slashed word in a `nb` span (white-space: nowrap). The characters are untouched, so a selection, search and Copy as Markdown see the source text. O(length). */
 function protectShortWords(text) {
@@ -41,8 +42,18 @@ function protectShortWords(text) {
   return text.split(/(\s+)/).map((part) => (part.length <= NO_BREAK_MAX && BREAKABLE_INSIDE.test(part) ? `<span class="nb">${escapeHtml(part)}</span>` : escapeHtml(part))).join('');
 }
 
-/** A chip in a table cell: a short one stays whole, so auto layout never squeezes its column to a letter; a path wraps sooner. */
-const keptWhole = (inCell, source, html) => (inCell && source.length <= (source.includes('/') ? NO_BREAK_PATH_MAX : NO_BREAK_MAX) ? `<span class="nb">${html}</span>` : html);
+/**
+ * A chip, a path or a link in a table cell: a short one stays whole (`nb`), so auto layout never squeezes its column to a letter; a longer one made of
+ * short parts breaks between them (`parts`); any other may break anywhere.
+ */
+function keptWhole(inCell, source, html) {
+  if (!inCell) return html;
+  if (source.length <= NO_BREAK_MAX) return `<span class="nb">${html}</span>`;
+  return source.split(/[\s/-]+/).every((part) => part.length <= NO_BREAK_MAX) ? `<span class="parts">${html}</span>` : html;
+}
+
+/** The HTML of a cell with a break allowed after each slash of its text (Chrome has none before a letter); tags stay as they are. O(length). */
+const breakAtSlashes = (html) => html.replace(/<[^>]*>|\//g, (found) => (found === '/' ? '/<wbr>' : found));
 
 /** Nesting (block quote marks, list markers) beyond which marked is not asked to parse: its parser recurses once per level, and a text of a few thousand levels overflows the stack. */
 const MAX_NESTING = 32;
@@ -69,12 +80,13 @@ function fenceClosed(raw) {
  * Escaped text with each path in it as a file link (`files.html`, file-links.js) and the rest as `protectShortWords` makes it. Without `files` (a page part
  * that does not open paths) it is `protectShortWords` alone. O(length): one linear scan (path-scan.js).
  */
-function withPaths(text, files) {
+function withPaths(text, files, inCell = false) {
   if (!files) return protectShortWords(text);
   let out = '';
   let at = 0;
   for (const hit of scanPaths(text)) {
-    out += protectShortWords(text.slice(at, hit.start)) + files.html(hit, text.slice(hit.start, hit.end), false);
+    const written = text.slice(hit.start, hit.end);
+    out += protectShortWords(text.slice(at, hit.start)) + keptWhole(inCell, written, files.html(hit, written, false));
     at = hit.end;
   }
   return at ? out + protectShortWords(text.slice(at)) : protectShortWords(text);
@@ -115,8 +127,20 @@ function createRenderer(t, { parse, files: fileLinks, breaks = false, nested = f
       html: ({ text }) => escapeHtml(text),
       // No address is loaded or linked from here: a remote picture would tell its host that the reply was read, and a link the reader did not
       // write is a way to dress an address up as a label. Its alt text (or its address, when there is none) is shown as muted plain text.
-      image: ({ text, href }) => `<span class="image-alt">${escapeHtml(text || href || '')}</span>`,
+      image: ({ text, href }) => `<span class="image-alt">${text && !verbatim ? drawReferences(text, escapeHtml) : escapeHtml(text || href || '')}</span>`,
       checkbox: ({ checked }) => `<input type="checkbox" class="task-box" disabled${checked ? ' checked' : ''}>`,
+      // `dir="auto"`: the markers stand on the side the list's own text starts from; the text itself takes its direction by paragraph (transcript.css).
+      list(token) {
+        const tag = token.ordered ? 'ol' : 'ul';
+        const start = token.ordered && token.start !== 1 ? ` start="${Number(token.start)}"` : '';
+        // Long numbers need more room than the indent of a list has: the stylesheet makes it from their count of digits.
+        const digits = token.ordered ? String(Number(token.start) + token.items.length - 1).length : 0;
+        const wide = digits >= WIDE_NUMBER_DIGITS ? ` data-digits="${digits}"` : '';
+        return `<${tag}${start}${wide} dir="auto">\n${token.items.map((item) => this.listitem(item)).join('')}</${tag}>\n`;
+      },
+      blockquote({ tokens }) {
+        return `<blockquote dir="auto">\n${this.parser.parse(tokens)}</blockquote>\n`;
+      },
       listitem(item) {
         return `<li${item.task ? ' class="task"' : ''}>${this.parser.parse(item.tokens)}</li>\n`;
       },
@@ -128,7 +152,10 @@ function createRenderer(t, { parse, files: fileLinks, breaks = false, nested = f
       },
       text(token) {
         if (token.tokens) return this.parser.parseInline(token.tokens);
-        return token.escaped ? token.text : withPaths(token.text, inLink ? undefined : files);
+        if (token.escaped) return token.text;
+        const draw = (text) => withPaths(text, inLink ? undefined : files, inCell);
+        // What the person approves is read as it was written.
+        return verbatim ? draw(token.text) : drawReferences(token.text, draw);
       },
       codespan: ({ text }) => {
         const hit = files && !inLink ? codePathOf(text) : undefined;
@@ -144,12 +171,12 @@ function createRenderer(t, { parse, files: fileLinks, breaks = false, nested = f
         } finally {
           inLink = false;
         }
-        const url = safeUrl(token.href);
+        const url = safeUrl(verbatim ? token.href : token.href.replace(/&amp;/g, '&'));
         // A link to a file of this machine opens like any path, with the same gesture and host checks.
         const hit = !url && files ? linkPathOf(token.href) : undefined;
         if (hit) return files.wrap(hit, inner);
         // The title shows where the link really goes (the normalised address; an internationalised host in its `xn--` form).
-        return url ? `<a class="link" href="#" role="link" title="${escapeHtml(url)}" data-url="${escapeHtml(url)}">${inner}</a>` : inner;
+        return url ? keptWhole(inCell, token.text, `<a class="link" href="#" role="link" title="${escapeHtml(url)}" data-url="${escapeHtml(url)}">${inner}</a>`) : inner;
       },
       table(token) {
         // An alignment written in the Markdown is the whole column's; else headers are centred and the body follows its cells.
@@ -158,7 +185,7 @@ function createRenderer(t, { parse, files: fileLinks, breaks = false, nested = f
           const align = c.align || (tag === 'th' ? 'center' : derived[i]);
           inCell = true;
           try {
-            return `<${tag}${align ? ` class="align-${align}"` : ''}>${this.parser.parseInline(c.tokens)}</${tag}>`;
+            return `<${tag}${align ? ` class="align-${align}"` : ''}>${breakAtSlashes(this.parser.parseInline(c.tokens))}</${tag}>`;
           } finally {
             inCell = false;
           }

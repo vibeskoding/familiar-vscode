@@ -41,6 +41,23 @@ test('comments are kept per session and plan, edited and deleted, and survive a 
   assert.deepEqual(new review.ReviewStore({ memento: kept }).read(SID, key), { comments: [], note: '' });
 });
 
+test('a session that goes on under a new id takes its comments along; other sessions keep theirs, and what the new id has is not replaced', () => {
+  const OTHER = '22222222-2222-4222-8222-222222222222';
+  const NEXT = '33333333-3333-4333-8333-333333333333';
+  const kept = memento();
+  const store = new review.ReviewStore({ memento: kept });
+  store.setNote(SID, 'a', 'one');
+  store.setNote(SID, 'b', 'two');
+  store.setNote(OTHER, 'a', 'other');
+  store.setNote(NEXT, 'b', 'newer');
+  store.move(SID, NEXT);
+  const again = new review.ReviewStore({ memento: kept });
+  assert.deepEqual([[NEXT, 'a'], [NEXT, 'b'], [OTHER, 'a'], [SID, 'a'], [SID, 'b']].map(([id, key]) => again.read(id, key).note), ['one', 'newer', 'other', '', '']);
+  store.move(SID, SID);
+  store.move(NEXT, NEXT);
+  assert.equal(store.read(NEXT, 'a').note, 'one', 'the same id changes nothing');
+});
+
 test('records untouched past the keep time go at the next write', () => {
   let now = 1000;
   const store = new review.ReviewStore({ memento: memento(), now: () => now });

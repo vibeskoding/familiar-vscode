@@ -175,4 +175,7 @@ const showHiddenProse = (text) => String(text).replace(HIDDEN_PROSE, mark);
 /** True when `text` holds a hidden character. O(length). */
 const hasHidden = (text) => new RegExp(HIDDEN_SOURCE, 'u').test(String(text));
 
-module.exports = { showHidden, showHiddenProse, hasHidden, MAX_DISPLAY_CHARS, cleanDisplay, hasInvisible, forNotice, sanitizeError, wrapLines, displayWidth };
+/** `1 session`, `2 sessions`: `n` with a noun whose plural ends in s. */
+const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+module.exports = { plural, showHidden, showHiddenProse, hasHidden, MAX_DISPLAY_CHARS, cleanDisplay, hasInvisible, forNotice, sanitizeError, wrapLines, displayWidth };

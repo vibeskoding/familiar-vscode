@@ -174,7 +174,7 @@ jobs:
     name: Verify, test and package
     needs: gate
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       VERSION: ${{ needs.gate.outputs.version }}
       PRERELEASE: ${{ needs.gate.outputs.prerelease }}

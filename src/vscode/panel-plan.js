@@ -135,6 +135,14 @@ class PlanReviewPanel {
     return this.current && [...this.entries.values()].find((e) => !e.disposed && e.state.sessionId === this.current.sessionId);
   }
 
+  /** The session `from` goes on as `to` (`/clear`): its comments, and the tab when it shows a plan of it, go along. */
+  follow(from, to) {
+    this.store.move(from, to);
+    if (!this.current || this.current.sessionId !== from) return;
+    this.current = { ...this.current, sessionId: to };
+    this.send().catch(NOOP);
+  }
+
   /** A plan card of `entry` changed: a new plan of the session replaces the one on show, then the tab is drawn again. */
   planChanged(entry) {
     if (!this.current || entry.state.sessionId !== this.current.sessionId) return;

@@ -471,21 +471,20 @@
     return node;
   }
 
-  /** FC-CRD-09: one line, an icon, the outcome, the subject in muted text and the time; a click shows the original card, read-only. */
+  /** FC-CRD-09: one line, an icon, the outcome, the subject in muted text and, at the row end, the time; a click on the line shows the original card, read-only. */
   function collapsed(entry) {
     const { card } = entry;
     const wrap = h('div', { cls: 'crd-done', attrs: { 'data-id': card.id, 'data-state': card.state } });
-    const line = h('button', { cls: 'crd-line', attrs: { type: 'button', 'aria-expanded': String(entry.open), title: t('card.state.show') } }, [
+    const line = h('button', { cls: 'crd-line ui-hit', attrs: { type: 'button', 'aria-expanded': String(entry.open), title: t('card.state.show') } }, [
       glyph(STATE_GLYPHS[card.state] || 'info', 'crd-state'),
       h('span', { cls: 'crd-outcome', text: text(card.outcome) }),
       h('span', { cls: 'crd-subject', text: text(card.subject) }),
-      h('span', { cls: 'crd-time', text: settledAt(card) }),
     ]);
     line.addEventListener('click', () => {
       entry.open = !entry.open;
       draw(entry);
     });
-    wrap.append(line);
+    wrap.append(h('div', { cls: 'crd-done-row' }, [line, h('span', { cls: 'crd-time', text: settledAt(card) })]));
     if (entry.open) wrap.append(readOnlyCard(card));
     return wrap;
   }
@@ -568,6 +567,7 @@
     }
     entry.node = node;
     entry.drawnOpen = open;
+    fitList();
     refresh();
     if (!held) return;
     if (!moved) focusBack(node, held);
@@ -587,6 +587,31 @@
 
   /** True when `node` shows in the list's visible part; a list with no height (hidden, not laid out) says yes, so no bar rises on a guess. */
   const visible = (node) => !el.list.clientHeight || node.offsetTop < el.list.scrollTop + el.list.clientHeight && node.offsetTop + node.offsetHeight > el.list.scrollTop;
+
+  /**
+   * One scroller at a time (cards.css `data-flow`): while the cards fit the list, each card's request scrolls; when they do not, only the list does.
+   * Measured without the mark, which never changes the list's own height: with it the list is already as high as it can be. O(cards) layout.
+   */
+  function fitList() {
+    const at = el.list.scrollTop;
+    el.list.removeAttribute('data-flow');
+    if (!(el.list.scrollHeight > el.list.clientHeight + 1)) return;
+    el.list.setAttribute('data-flow', 'true');
+    for (const node of el.list.children) markTall(node);
+    el.list.scrollTop = at;
+  }
+
+  /** What the pinned choices must leave of the list: the letters of one line of the request, so it can be read by scrolling under them. Four plain
+   *  choices on a 320 px panel leave exactly this and stay pinned (dock-height.test.js D2). */
+  const READ_PX = 14;
+
+  /** Choices that would cover the request (a wrapped rule in a short or narrow panel) are not pinned: the card is laid out as one with a long rule. A card can
+   *  have two such rows (a file edit: its editor button, then the choices), both held at the bottom: the tallest one counts. O(rows of the card). */
+  function markTall(node) {
+    const covered = Math.max(0, ...[...node.children].filter((part) => /\bcrd-(options|actions)\b/.test(part.className)).map((part) => part.offsetHeight));
+    if (covered && el.list.clientHeight - covered < READ_PX) node.setAttribute('data-tall', 'true');
+    else node.removeAttribute('data-tall');
+  }
 
   let noticeWords = '';
 
@@ -670,6 +695,7 @@
     if (entry.node) entry.node.remove();
     entries.delete(id);
     dropDraft(id);
+    fitList();
     refresh();
   }
 
@@ -749,6 +775,7 @@
   let popActions = null;
   let isOpen = false;
   let refilling = false;
+  let still = null;
 
   /** The button says the state in words (name and tooltip) and in the glyph and the dot; the popover, if open, follows. */
   function showApprovals(next) {
@@ -759,7 +786,8 @@
     apprBtn.dataset.watched = String(view.watched);
     apprBtn.setAttribute('aria-label', t(view.name));
     apprBtn.title = t(view.name);
-    if (isOpen) fillPop();
+    // Any line that changes moves the buttons below it; without a button there is nothing to press.
+    if (isOpen && !still.holds(() => !popActions.hidden)) fillPop();
   }
 
   /** The popover's paragraphs and its buttons (this session's next step, then "watch all sessions"); text only. */
@@ -805,6 +833,7 @@
       if (!(event.relatedTarget instanceof Node) || (!pop.contains(event.relatedTarget) && event.relatedTarget !== apprBtn)) closePop(false);
     });
     apprHeader.append(pop);
+    still = window.familiarPanel.steady(pop, () => isOpen && fillPop());
     apprBtn.setAttribute('aria-controls', 'approvals-pop');
   }
 
@@ -825,6 +854,7 @@
   function closePop(restoreFocus) {
     if (!isOpen) return;
     isOpen = false;
+    still.closed();
     pop.hidden = true;
     apprBtn.setAttribute('aria-expanded', 'false');
     if (restoreFocus) apprBtn.focus();
@@ -866,4 +896,10 @@
   el.list.addEventListener('change', onDraft);
   el.list.addEventListener('scroll', refresh);
   window.addEventListener('resize', refresh);
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      fitList();
+      refresh();
+    }).observe(el.list);
+  }
 }());

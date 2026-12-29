@@ -121,6 +121,65 @@
     for (const other of popups) if (other !== popup && other.isOpen()) other.close();
   }
 
+  /** How long after a finger or a pen lifts its click may still come; a press that was no tap sends none. */
+  const TAP_MS = 400;
+
+  /**
+   * Keeps the open popover `pop` still under the pointer while the host's facts arrive. A redraw between the press and the release takes the pressed row off
+   * the page, and the browser then sends no click; rows that come or go put another row under a pointer that is about to press. A redraw the host asks for
+   * goes through `holds(moves)`: true means it waits, and `redraw` runs once the pointer lets go or leaves, or a key is pressed. `moves()` says whether rows would come, go or
+   * change places; other changes wait for a press only. The pointer counts once it moved over the popover, until a key is pressed. O(1) beside `moves`.
+   */
+  function steady(pop, redraw) {
+    let pressed = false;
+    let settling;
+    let aiming = false;
+    let held = false;
+    const flush = () => {
+      if (!held || pressed) return;
+      held = false;
+      redraw();
+    };
+    // What waited is drawn after the click: a mouse sends it in the task of the release, a finger or a pen in a later one.
+    const release = (ms) => {
+      if (!pressed) return;
+      window.clearTimeout(settling);
+      settling = window.setTimeout(() => {
+        pressed = false;
+        flush();
+      }, ms);
+    };
+    pop.addEventListener('pointerdown', () => {
+      window.clearTimeout(settling);
+      pressed = true;
+    });
+    pop.addEventListener('pointermove', () => { aiming = true; });
+    pop.addEventListener('pointerleave', () => {
+      aiming = false;
+      flush();
+    });
+    // After the key did its work on the rows it saw: Enter never runs a row that was drawn under it.
+    document.addEventListener('keydown', () => {
+      aiming = false;
+      window.setTimeout(flush, 0);
+    }, true);
+    window.addEventListener('pointerup', (event) => release(event.pointerType === 'mouse' ? 0 : TAP_MS), true);
+    for (const type of ['click', 'pointercancel']) window.addEventListener(type, () => release(0), true);
+    // Not captured: only the window's own blur, not that of a control the press took the focus from.
+    window.addEventListener('blur', () => release(0));
+    return Object.freeze({
+      holds(moves) {
+        held = pressed || (aiming && moves());
+        return held;
+      },
+      drawn() { held = false; },
+      closed() {
+        held = false;
+        aiming = false;
+      },
+    });
+  }
+
   const leftBehind = (event) => event.target instanceof Node && dismiss(event.target);
   // Focus that moves elsewhere (the message box included), a press outside, a scroll of what lies around it, and typing elsewhere.
   for (const type of ['focusin', 'pointerdown', 'wheel', 'touchmove', 'input']) document.addEventListener(type, leftBehind, { capture: true, passive: true });
@@ -133,7 +192,7 @@
   window.addEventListener('blur', () => dismiss());
 
   // The transcript, the composer and the card scripts share this page's one VS Code api (it can be acquired only once).
-  window.familiarPanel = Object.freeze({ api, protocol: PROTOCOL, post, remember, ensureIcon, placePopover, opened });
+  window.familiarPanel = Object.freeze({ api, protocol: PROTOCOL, post, remember, ensureIcon, placePopover, opened, steady });
 
   // The header and the dock float over the transcript; their measured heights are the transcript's paddings (--familiar-hdr-h, --familiar-cmp-h on the panel).
   // A ResizeObserver callback runs after layout and before paint, so a bar that grows or shrinks and the paddings that follow it land in one frame; the event

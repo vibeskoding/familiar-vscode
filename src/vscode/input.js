@@ -18,13 +18,14 @@ const { dialogReader } = require('../core/dialog-reader');
 const { modeReader } = require('../core/mode-screen');
 const { lookAtScreen } = require('../core/screen-snapshot');
 const { driveRewind, rewindScreen } = require('../core/rewind-screen');
+const { boxText } = require('../core/prompt-box');
 const { closableScreen } = require('../core/cli-screens');
 const probes = require('../core/input-probe');
 const { sessionScreen } = require('../core/session-screen');
 const { waitingPlan } = require('../core/waiting-plan');
 const attachGroup = require('../core/attach-group');
 const { attachLaunch } = require('../core/attach-plan');
-const { sessionSize } = require('../core/session-size');
+const { sessionSize, sizeWatch } = require('../core/session-size');
 const { watchAttachReady } = require('../core/attach-ready');
 const panelTrust = require('../core/panel-trust');
 const sessionState = require('../core/session-state');
@@ -92,7 +93,8 @@ function wrap(terminal, closed, signal) {
 /**
  * Closes `channelTerminal` once `sizeNow()` no longer answers `size`: another client resized the session or attached at its own size, and
  * an attach left at the old size would be the one the CLI falls back to when a further client detaches. Its end also ends the job's other
- * Familiar attaches, and theirs ends it (core/attach-group.js). One timer at a time.
+ * Familiar attaches, and theirs ends it (core/attach-group.js). A size that cannot be read is looked at again (`sizeWatch`), and never ends an
+ * attach that is being written to. One timer at a time.
  */
 function closedOnResize(channelTerminal, jobId, size, sizeNow, everyMs) {
   let timer;
@@ -108,10 +110,11 @@ function closedOnResize(channelTerminal, jobId, size, sizeNow, everyMs) {
   let shown = false;
   let busy = false;
   leave = attachGroup.join(jobId, end, () => shown || busy);
+  const fits = sizeWatch(size, () => busy);
   const check = async () => {
     const now = await sizeNow().catch(() => undefined);
     if (ended) return;
-    if (now && now.cols === size.cols && now.rows === size.rows && !channelTerminal.isClosed()) (timer = setTimeout(check, everyMs)).unref();
+    if (fits(now) && !channelTerminal.isClosed()) (timer = setTimeout(check, everyMs)).unref();
     else end();
   };
   (timer = setTimeout(check, everyMs)).unref();
@@ -158,6 +161,7 @@ class PanelInput {
         return read.job.needs;
       },
       checkText: async (sessionId, text) => this.checkText(sessionId, text),
+      readBox: (sessionId) => this.boxScreen(sessionId, () => boxText),
       onDelivery,
       onStep,
       showAttach,
@@ -169,6 +173,7 @@ class PanelInput {
     this.rewinder = rewindScreen({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, cliVersion, Terminal, platform });
     // Waits for the line of a level: the look starts before the command is typed, and the typing needs an attach of its own.
     this.effortScreen = sessionScreen({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, Terminal, platform, look: (options) => lookAtScreen({ ...options, waitMs: EFFORT_LOOK_MS }) });
+    this.boxScreen = sessionScreen({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, Terminal, platform });
     this.modes = modeReader({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, Terminal, platform });
     // The key route of the approval cards (decision D-9a): the only caller of `channel.answer`. Off unless the user setting is on.
     this.gateway = new AnswerGateway({
@@ -191,7 +196,7 @@ class PanelInput {
 
   /** The `needs` line of the session's job file (undocumented; one optional signal of the pre-flight), or undefined. */
   async needs(sessionId) {
-    const row = await this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS });
+    const row = await this.agentRow(sessionId, { maxAgeMs: this.timedAge(PROBE_MAX_AGE_MS) });
     const read = row && await sources.readJobState(this.configDir, row.jobId);
     return read && read.job && typeof read.job.needs === 'string' ? read.job.needs : undefined;
   }
@@ -237,6 +242,11 @@ class PanelInput {
     return { jobId: row.id, cwd: row.cwd, state: model.stateOf({ ...row, inPanel: false, inOtherWindow: false }), waitingFor: typeof row.waitingFor === 'string' ? row.waitingFor : undefined, row };
   }
 
+  /** The listing age a timer may accept (`AgentsSource.timedAge`). */
+  timedAge(ms) {
+    return typeof this.agents.timedAge === 'function' ? this.agents.timedAge(ms) : ms;
+  }
+
   /** Who holds the session outside Familiar (`session-state.holderOf`): a name for the read-only line, or null. A listing that fails says nobody. */
   async holder(sessionId, { maxAgeMs = 0 } = {}) {
     const rows = await this.agents.list({ maxAgeMs }).catch(() => []);
@@ -255,7 +265,7 @@ class PanelInput {
 
   /** The parsed tail of the session's transcript, found again by session id from the listing's current folder (`/cd` moves the file). */
   async locate(sessionId, { cwd, maxAgeMs = FOOTER_MAX_AGE_MS } = {}) {
-    const row = await this.agentRow(sessionId, { maxAgeMs });
+    const row = await this.agentRow(sessionId, { maxAgeMs: maxAgeMs > 0 ? this.timedAge(maxAgeMs) : 0 });
     // A session can work in another folder than the one it was started in (`/cd`, a worktree): the file is then found by its id.
     return locateTranscript(sessionId, { configDir: this.configDir, hint: (row && row.cwd) || cwd });
   }
@@ -300,6 +310,11 @@ class PanelInput {
 
   adopt(sessionId, clientId, text, sentAt) {
     this.channel.adopt(sessionId, clientId, text, sentAt);
+  }
+
+  /** The job's session id changed: the messages still waiting go along (input-channel.js `moved`). */
+  moved(from, to) {
+    return this.channel.moved(from, to);
   }
 
   /**

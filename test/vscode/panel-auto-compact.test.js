@@ -87,6 +87,41 @@ test('a "Prompt is too long" error the CLI did not handle gets /compact once, th
   }
 });
 
+test('a /compact that takes long to reach the CLI is no failed compaction: the idle clock starts once it is typed', async () => {
+  const tooLong = [userRec('too big', 'u1'), tooLongRec()];
+  const answered = [userRec('hi', 'u1')];
+  const byHand = {
+    'the error': [tooLong, ({ composer, entry }) => composer.refresh(entry)],
+    'the menu': [answered, ({ composer, entry }) => composer.compact(entry)],
+    'the box': [answered, ({ panel }) => panel.send({ v: 1, type: 'composer.send', text: '/compact', clientId: 'c1', attachments: [] })],
+  };
+  for (const [from, [records, start]] of Object.entries(byHand)) {
+    const world = await openWith(records);
+    const { t, panel, input, entry, composer } = world;
+    try {
+      let typed;
+      const plain = input.send;
+      input.send = async (...args) => {
+        await plain(...args);
+        return new Promise((resolve) => { typed = () => resolve({ status: 'sent' }); });
+      };
+      const failed = () => panel.got('composer.notice').some((n) => n.action === 'compact');
+      Promise.resolve(start(world)).catch(() => undefined);
+      await waitFor(() => typed, `/compact on its way from ${from}`);
+      for (let i = 0; i < 4; i += 1) {
+        await composer.refresh(entry);
+        await pause(SHORT_WAIT_MS);
+      }
+      assert.equal(failed(), false, from);
+      assert.equal(panel.got('composer.session').at(-1).compacting, true, from);
+      typed();
+      await waitFor(failed, `${from}: typed, idle and without a boundary, it has failed`);
+    } finally {
+      t.cleanup();
+    }
+  }
+});
+
 test('the failed message can be edited or removed while the compaction runs, and stays held, never sent by itself, when the compaction fails', async () => {
   const { t, panel, input, entry, composer } = await openWith([userRec('too big', 'u1'), tooLongRec()]);
   try {
@@ -290,5 +325,77 @@ test('the session menu offers Compact Conversation to a live session only; choos
     assert.equal(input.calls.send.length, 1);
   } finally {
     t.cleanup();
+  }
+});
+
+for (const [name, change] of [
+  ['fails', (input) => { input.state.sendResult = { status: 'failed' }; }],
+  ['is refused because the session waits', (input) => { input.state.sendResult = { status: 'refused', reason: 'waiting' }; }],
+  ['finds no live job', (input) => { input.state.sendResult = { status: 'noLive' }; }],
+]) {
+  test(`Compact whose send ${name} leaves no compaction behind: the next message is not held`, async () => {
+    const { t, input, entry, composer } = await openWith([userRec('hello', 'u1')]);
+    try {
+      change(input);
+      await composer.compact(entry);
+      assert.deepEqual(input.calls.send.map((c) => c[1]), ['/compact']);
+      assert.equal(composer.state(entry).auto.phase, 'idle');
+      assert.equal(await composer.queue.shouldHold(entry, 'hello'), false);
+    } finally {
+      t.cleanup();
+    }
+  });
+}
+
+test('Compact that was typed is watched, and holds the next message', async () => {
+  const { t, entry, composer } = await openWith([userRec('hello', 'u1')]);
+  try {
+    composer.autoCompactDelayMs = 60000;
+    await composer.compact(entry);
+    assert.equal(composer.state(entry).auto.phase, 'compacting');
+    assert.equal(await composer.queue.shouldHold(entry, 'hello'), true);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the job stops while it compacts: the compaction ends as failed, is said once, and nothing is held any more', async () => {
+  const { t, panel, input, entry, composer } = await openWith([userRec('hello', 'u1')]);
+  try {
+    composer.autoCompactDelayMs = 60000;
+    await composer.compact(entry);
+    const { row } = input.state;
+    // A listing that fails says nothing about the job.
+    input.agentRow = async () => { throw new Error('the listing failed'); };
+    await composer.refresh(entry, { maxAgeMs: 0 });
+    assert.equal(composer.state(entry).auto.phase, 'compacting');
+    input.agentRow = async () => input.state.row;
+    input.state.row = undefined;
+    for (let i = 0; i < 3; i += 1) await composer.refresh(entry, { maxAgeMs: 0 });
+    assert.equal(composer.state(entry).auto.phase, 'idle');
+    assert.equal(panel.got('composer.session').at(-1).compacting, false);
+    assert.equal(panel.got('composer.notice').filter((m) => /Compaction did not finish/.test(m.text)).length, 1);
+    input.state.row = row;
+    assert.equal(await composer.queue.shouldHold(entry, 'hello'), false);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the job ends right after its compaction: that is a compaction that worked, and a hidden tab reads both ends too', async () => {
+  for (const [records, notes] of [[[userRec('hello', 'u1'), boundaryRec('b1')], 0], [[userRec('hello', 'u1')], 1]]) {
+    const { t, panel, input, entry, composer } = await openWith([userRec('hello', 'u1')]);
+    try {
+      composer.autoCompactDelayMs = 60000;
+      composer.hiddenPollMs = 10;
+      await composer.compact(entry);
+      await pause(SHORT_WAIT_MS);
+      composer.onVisible(entry, false);
+      Object.assign(input.state, { records, row: undefined });
+      await waitFor(() => composer.state(entry).auto.phase === 'idle', 'the end of the compaction');
+      assert.equal(panel.got('composer.notice').filter((m) => /Compaction did not finish/.test(m.text)).length, notes);
+    } finally {
+      t.cleanup();
+    }
   }
 });

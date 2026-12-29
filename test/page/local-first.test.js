@@ -350,6 +350,8 @@ test('a message with a token goes, in its turn, but never lies in the store, and
   try {
     await say(page, 'First');
     await say(page, `use ${TOKEN}`);
+    // A slow runner posts the second message later than any fixed pause: wait for both, then give the store its moment.
+    for (const end = Date.now() + 10000; page.host.sent('composer.send').length < 2 && Date.now() < end;) await sleep(20);
     await sleep(300);
     assert.deepEqual(page.host.sent('composer.send').map((m) => m.text), ['First', `use ${TOKEN}`]);
     assert.deepEqual((await mine(page, c)).map((e) => e.text), ['First']);

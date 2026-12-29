@@ -8,6 +8,7 @@ const { svg } = require('../core/panel-icons');
 const { h, markup } = require('./dom');
 const { fitQuotes, toggleQuote, repaintQuotes, flatQuoteNodes } = require('./quote');
 const { waveSpan } = require('./wave');
+const { mountBeat } = require('./beat');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
 const { watchTables } = require('./table-fit');
@@ -123,7 +124,7 @@ const WINDOW_ITEMS = 60;
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), unfolded: new Set(), openBubbles: new Set(), openTables: new Set(), owners: new Map(), pics: new Map(), focus: document.body.dataset.focus === 'true',
+    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), unfolded: new Set(), openBubbles: new Set(), openTables: new Set(), openFolds: new Set(), owners: new Map(), pics: new Map(), focus: document.body.dataset.focus === 'true',
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -421,12 +422,17 @@ const WINDOW_ITEMS = 60;
     const box = el.latest.parentElement;
     box.style.setProperty('--familiar-tx-column-centre', `${column.left - box.getBoundingClientRect().left + column.width / 2}px`);
   };
-  new ResizeObserver(placeLatest).observe(el.scroller);
-  placeLatest();
-  // The header or the dock changed height (panel.js sets the paddings in the same frame): a view at the end stays at the end, so the last line never slips under the composer.
-  window.addEventListener('familiar:layout', () => {
+  // The panel, the header or the dock changed height (panel.js sets the paddings in the same frame): a view at the end stays at the end, so the last
+  // line never slips under the composer. A reader who scrolled up is not moved.
+  const keepEnd = () => {
     if (list && list.stick) list.scrollToEnd();
-  });
+  };
+  new ResizeObserver(() => {
+    placeLatest();
+    keepEnd();
+  }).observe(el.scroller);
+  placeLatest();
+  window.addEventListener('familiar:layout', keepEnd);
 
   const tail = h('div', { class: 'tx-tail' });
   el.scroller.append(tail);
@@ -436,6 +442,7 @@ const WINDOW_ITEMS = 60;
   /** The working line (and the compaction row) sits after what was sent and before what is still held. */
   const placeLine = (node) => {
     if (node.nextSibling !== queueList) tail.insertBefore(node, queueList);
+    beat.look();
   };
   let paintWorking = () => {};
 
@@ -749,7 +756,12 @@ const WINDOW_ITEMS = 60;
     let frames = 0;
     const flash = () => {
       const node = list.elementAt(index);
-      if (!(node && node.dataset.filled)) {
+      const folded = node && node.classList.contains('folded');
+      if (folded) {
+        openFold(list.itemAt(index).fold.id, true);
+        list.scrollToIndex(index);
+      }
+      if (folded || !(node && node.dataset.filled)) {
         if ((frames += 1) < MAX_REVEAL_FRAMES) requestAnimationFrame(flash);
         return;
       }
@@ -909,6 +921,7 @@ const WINDOW_ITEMS = 60;
         ui.unfolded.clear();
         ui.openBubbles.clear();
         ui.openTables.clear();
+        ui.openFolds.clear();
       } else shiftItemState(history);
       ui.more.clear();
       ui.large.clear();
@@ -1044,7 +1057,10 @@ const WINDOW_ITEMS = 60;
       if (msg.epoch === epoch && msg.item < list.n) reveal(msg.item, Array.isArray(msg.terms) ? msg.terms.filter((term) => typeof term === 'string') : []);
     },
     'transcript.bookmarks'(msg) {
+      const before = ui.bookmarks;
       ui.bookmarks = new Set(Array.isArray(msg.ids) ? msg.ids : []);
+      // A bookmarked reply is never folded away.
+      for (const [index, { item }] of list.cache) if (item.fold && before.has(item.id) !== ui.bookmarks.has(item.id)) list.refresh(index, undefined, { host: true });
       for (const node of el.rows.querySelectorAll('[data-act="bookmark"]')) paintBookmark(node, ui.bookmarks.has(node.dataset.id));
     },
     'transcript.copied'(msg) {
@@ -1119,6 +1135,14 @@ const WINDOW_ITEMS = 60;
     list.refresh(index, { kind: 'group', open: ui.openGroups.has(index) });
   }
 
+  /**
+   * The reader opened something in a group: it stays open when its last running call ends, which would fold a group that is open only because it
+   * runs. A group the reader closed keeps its choice.
+   */
+  function holdGroup(index) {
+    if (!ui.closedGroups.has(index)) ui.openGroups.add(index);
+  }
+
   function toggleRow(index, row) {
     const item = list.itemAt(index);
     const found = item && item.rows ? [...ui.groupRows(item).drawable].find((r) => (r.ri !== undefined ? r.ri : -1) === row) : undefined;
@@ -1126,7 +1150,14 @@ const WINDOW_ITEMS = 60;
     const key = `${index}:${row}`;
     const open = ui.openRows.has(key) ? ui.openRows.get(key) : found.open === true && !ui.focus;
     ui.openRows.set(key, !open);
+    if (!open) holdGroup(index);
     list.refresh(index, { kind: 'row', row, open: !open });
+  }
+
+  /** Show or hide the earlier lines of the run of closing lines `id`: every reply of it that the page holds is drawn again. O(items held). */
+  function openFold(id, open) {
+    keep(ui.openFolds, id, open);
+    for (const [index, { item }] of list.cache) if (item.fold && item.fold.id === id) list.refresh(index);
   }
 
   /** Draw the bookmark button of a reply in state `on`: the solid green glyph, the pressed state, the label and tooltip. */
@@ -1148,6 +1179,13 @@ const WINDOW_ITEMS = 60;
       else ui.openGroups.add(key);
       list.refresh(itemOf(target));
     },
+    fold: (target) => {
+      const index = itemOf(target);
+      const { id } = list.itemAt(index).fold;
+      // The line that was clicked stays where it is; the others open above it.
+      list.holdAt(index);
+      openFold(id, !ui.openFolds.has(id));
+    },
     'shell-part': (target) => {
       const key = `s${itemOf(target)}:${target.dataset.row}`;
       if (ui.openGroups.has(key)) ui.openGroups.delete(key);
@@ -1163,7 +1201,10 @@ const WINDOW_ITEMS = 60;
     sysnote: (target) => {
       const { key } = target.closest('[data-key]').dataset;
       if (ui.openGroups.has(key)) ui.openGroups.delete(key);
-      else ui.openGroups.add(key);
+      else {
+        ui.openGroups.add(key);
+        holdGroup(itemOf(target));
+      }
       list.refresh(itemOf(target));
     },
     'quote-more': (target) => {
@@ -1203,7 +1244,10 @@ const WINDOW_ITEMS = 60;
       post('transcript.bookmark', { epoch, id: target.dataset.id });
     },
     file: (target) => post('transcript.file', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
-    full: (target) => post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) }),
+    full: (target) => {
+      if (target.closest('.group-rows')) holdGroup(itemOf(target));
+      post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) });
+    },
     plan: (target) => post('transcript.plan', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
     'view-image': (target) => post('transcript.view', { epoch, item: itemOf(target), n: Number(target.dataset.n) }),
     'more-rows': (target) => {
@@ -1230,6 +1274,7 @@ const WINDOW_ITEMS = 60;
     'more-out': (target) => {
       list.holdAt(itemOf(target));
       ui.unfolded.add(target.dataset.fold);
+      if (target.closest('.group-rows')) holdGroup(itemOf(target));
       target.previousElementSibling.classList.remove('clipped');
       target.remove();
       list.schedule();
@@ -1249,8 +1294,9 @@ const WINDOW_ITEMS = 60;
     retry: (target) => window.dispatchEvent(new CustomEvent('familiar:retry', { detail: { clientId: target.dataset.client } })),
   };
 
-  // A line that opens and closes (tool row, notice, compaction line) takes the click anywhere on it, but not the end of a drag, a selection, the later clicks
-  // of a double click, or a click on a link or button inside it (those match their own data-act first).
+  // A line that opens and closes (tool row, notice, compaction line) takes the click from its text to its chevron (`.ui-hit`), never on the empty rest of
+  // the line, and not at the end of a drag, a selection, the later clicks of a double click, or on a link or button inside it (those match their own
+  // data-act first).
   const CLICK_SLOP = 4;
   const TOGGLES = new Set(['row', 'notice', 'sysnote', 'compact']);
   let pointerDown;
@@ -1285,7 +1331,7 @@ const WINDOW_ITEMS = 60;
     }
     const target = event.target.closest('[data-act]');
     if (!target || !el.scroller.contains(target)) return;
-    if (TOGGLES.has(target.dataset.act) && endsSelection(event, target.closest('.row-line, .notice-line, .divider') || target)) return;
+    if (TOGGLES.has(target.dataset.act) && endsSelection(event, target.closest('.ui-hit') || target)) return;
     const act = actions[target.dataset.act];
     if (act) act(target);
     // A click of the mouse must not leave the focus on a reply's action button: the row shows on focus, and would stay shown after the pointer left.
@@ -1333,10 +1379,12 @@ const WINDOW_ITEMS = 60;
     },
   });
 
+  const beat = mountBeat({ protocol: panel.protocol });
   const themeWatcher = new MutationObserver(() => formats.themeChanged());
   themeWatcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   window.addEventListener('pagehide', () => {
     chatCopy.flush();
+    beat.dispose();
     stopTimers();
     selectionBar.dispose();
     if (drawing) drawing.dispose();

@@ -2,7 +2,7 @@
   "name": "familiar",
   "displayName": "Familiar",
   "description": "Works with Claude Code: open any session in Familiar's own chat panel, close the tab and it keeps working. Search, organise and restore every session from one sidebar. Unofficial, no telemetry.",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "publisher": "vibeskoding",
   "license": "MIT",
   "private": true,
@@ -1332,7 +1332,7 @@
           "type": "number",
           "default": 5,
           "minimum": 2,
-          "description": "Seconds between refreshes while a Familiar view or a Claude chat tab is open."
+          "description": "Seconds between refreshes while a Familiar view or a Claude chat tab is open. While no session works, claude agents runs once a minute and whenever a file of Claude Code changes."
         },
         "familiar.hiddenPollSeconds": {
           "type": "number",
@@ -1462,6 +1462,16 @@
       }
     ],
     "colors": [
+      {
+        "id": "familiar.activeSession",
+        "description": "Text colour of the session you are in, in the Familiar sidebar.",
+        "defaults": {
+          "dark": "#FF9A1F",
+          "light": "#A04A00",
+          "highContrast": "#FFA31A",
+          "highContrastLight": "#9A4600"
+        }
+      },
       {
         "id": "familiar.otherFolder",
         "description": "No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid.",

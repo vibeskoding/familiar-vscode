@@ -84,6 +84,7 @@
     "familiar"
   ],
   "colors": [
+    "familiar.activeSession",
     "familiar.failed",
     "familiar.needsInput",
     "familiar.otherFolder"

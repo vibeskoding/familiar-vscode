@@ -40,6 +40,17 @@ const selected = (expected, sections = ['Background', 'Projects']) => waitFor(`t
   if (JSON.stringify(rows) === JSON.stringify([...expected].sort())) return now;
   throw new Error(`drawn: ${JSON.stringify(now)}`);
 });
+/** The orange of `familiar.activeSession` in a dark and in a light theme, as the page computes it. */
+const ORANGE = ['rgb(255, 154, 31)', 'rgb(160, 74, 0)'];
+/** The rows of the sidebar with an orange text, as `<section>: <text>`. */
+const orange = () => session.cdp().evaluate((colours) => [...document.querySelectorAll('.part.sidebar .pane')].flatMap((pane) =>
+  [...pane.querySelectorAll('.monaco-list-row .label-name')].filter((name) => colours.includes(getComputedStyle(name).color))
+    .map((name) => `${pane.querySelector('.pane-header .title').textContent.trim()}: ${name.textContent}`)).sort(), ORANGE);
+const coloured = (expected) => waitFor(`the orange text on ${JSON.stringify(expected)}`, async () => {
+  const now = await orange();
+  if (JSON.stringify(now) === JSON.stringify([...expected].sort())) return true;
+  throw new Error(`orange: ${JSON.stringify(now)}`);
+});
 const everywhere = ({ name }) => [`Background: ${name}`, `Projects: ${name}`];
 const openPanel = (row) => vscode.commands.executeCommand('familiar.openPanel', sessionArg(row));
 const collapseFolders = async () => {
@@ -78,8 +89,10 @@ describe('The active session is the selected row of every section', needs('e2', 
   it('selects its row in Projects and in Background at once, follows a tab switch, and takes no focus; an editor that is no session changes nothing', async () => {
     await openPanel(LOGIN);
     assert.equal((await selected(everywhere(LOGIN))).focused, false, 'the sidebar takes no focus');
+    await coloured(everywhere(LOGIN));
     await openPanel(BILLING);
     await selected(everywhere(BILLING));
+    await coloured(everywhere(BILLING));
     await vscode.commands.executeCommand('workbench.action.previousEditor');
     await selected(everywhere(LOGIN));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ content: 'notes' }));

@@ -37,7 +37,7 @@ const { Reporter, SETTING: REPORT_SETTING } = require('./report');
 const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
 const { ActiveSession } = require('./active-session');
-const { ActiveSessionMark } = require('./active-session-mark');
+const { ActiveSessionMark, ActiveSessionColor } = require('./active-session-mark');
 const { SessionEditor } = require('./session-editor');
 const { SessionPicker } = require('./session-picker');
 const terminalCards = require('./terminal-cards');
@@ -1176,6 +1176,7 @@ function activate(context) {
   context.subscriptions.push(
     ...panels.register(),
     ...activeSession.register(),
+    ...new ActiveSessionColor(activeSession).register(),
     ...Object.entries(views).flatMap(([k, view]) => new ActiveSessionMark({ view, rows: providers[k].drawn, active: activeSession }).register()),
     new SessionEditor({ data, saved: () => panels.sessions.historyList(), open: (session) => vscode.commands.executeCommand('familiar.open', { session }) }).register(),
     ...Object.values(views),

@@ -8,11 +8,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [2.4.0] - 2026-12-29
 
-Much less battery and CPU use, the session you are in marked with the list's own selection, and about fifty fixes in the chat panel, sending, sessions and approvals. 73 commands and 27 settings in total.
+Much less battery and CPU use, the session you are in marked with the list's own selection and an orange text, and about fifty fixes in the chat panel, sending, sessions and approvals. 73 commands and 27 settings in total.
 
 ### Changed
 
-- The session you are in is now marked with the list's own selection, as the Explorer marks the file you edit, instead of a text colour and an arrow. Every section on screen that shows the session selects its row, scrolls to it when it is out of sight and takes no focus; no closed folder or section is opened for it: a closed folder that holds the session is selected instead, and the selection moves to the row when you open it. What you select yourself stays until you go to another session. Visual Studio Code cannot clear a selection for an extension, so the last selected row stays while a file is the active editor.
+- The session you are in is now marked with the list's own selection, as the Explorer marks the file you edit, instead of a text colour and an arrow. Every section on screen that shows the session selects its row, scrolls to it when it is out of sight and takes no focus; no closed folder or section is opened for it: a closed folder that holds the session is selected instead, and the selection moves to the row when you open it. Its text also takes the orange of the Familiar icons (theme colour `familiar.activeSession`), because the selection of a list without focus is faint in most themes. What you select yourself stays until you go to another session. Visual Studio Code cannot clear a selection for an extension, so the last selected row stays while a file is the active editor.
 
 ### Removed
 

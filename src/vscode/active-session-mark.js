@@ -1,4 +1,5 @@
 'use strict';
+// Marks the active session in the sidebar: its row selected and its text in the icons' orange.
 // Selects the row of the active session in one section of the sidebar, as the Explorer does for the active file, or the closed folder it is in.
 // The API has one way to select a row, `TreeView.reveal`, and it shows the view and opens every folder above the row, so it is called only while
 // the section is on screen, for a row that is drawn; otherwise the mark waits until the section is shown or the row listed. It takes no focus.
@@ -6,6 +7,11 @@
 // the user selects something else; that stays until another session is active. The API cannot clear a selection: with no active session, or none
 // that is listed, the last selected row stays.
 
+const vscode = require('vscode');
+const { uriOf, sessionIdOf } = require('./session-uri');
+
+/** The contributed text colour of the active session's rows (package.json). */
+const COLOR = 'familiar.activeSession';
 /** Lets the click that opened a folder select it first, and takes the lists of one redraw together. */
 const SETTLE_MS = 50;
 /** How long after a redraw took the selected row a new selection counts as VS Code's own (it tells its choice when the redraw is done); a later one is the user's. */
@@ -119,4 +125,39 @@ class ActiveSessionMark {
   }
 }
 
-module.exports = { ActiveSessionMark };
+/**
+ * The text colour of the active session. The selection of a sidebar that has no focus is a faint grey in most themes, and no extension can
+ * change it for its own lists, so the text is coloured too: a file decoration on the URI that every row of a session carries. VS Code redraws
+ * the rows of the two sessions that changed, no list is rebuilt, and a row drawn later gets the colour when it is drawn.
+ */
+class ActiveSessionColor {
+  /** `active` (ActiveSession). */
+  constructor(active) {
+    this.active = active;
+    this.shown = undefined;
+    this.emitter = new vscode.EventEmitter();
+    this.onDidChangeFileDecorations = this.emitter.event;
+    this.decoration = new vscode.FileDecoration(undefined, undefined, new vscode.ThemeColor(COLOR));
+  }
+
+  register() {
+    this.update();
+    return [vscode.window.registerFileDecorationProvider(this), this.active.onDidChange(() => this.update()), this.emitter];
+  }
+
+  /** VS Code asks for every URI it draws, those of the Explorer included. O(1). */
+  provideFileDecoration(uri) {
+    return this.shown && sessionIdOf(uri) === this.shown ? this.decoration : undefined;
+  }
+
+  /** Redraws the rows of the session that lost the colour and of the one that got it. O(1). */
+  update() {
+    const next = this.active.current;
+    if (next === this.shown) return;
+    const changed = [this.shown, next].filter(Boolean).map(uriOf);
+    this.shown = next;
+    this.emitter.fire(changed);
+  }
+}
+
+module.exports = { ActiveSessionMark, ActiveSessionColor };

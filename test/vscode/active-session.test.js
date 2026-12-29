@@ -571,3 +571,27 @@ test('a file an editor association sends to the session editor opens in the text
     t.cleanup();
   }
 });
+
+test('the rows of the active session have the orange text, those of the one left lose it, and only the two are redrawn', () => {
+  const t = setup();
+  try {
+    const { ActiveSessionColor } = require('../../src/vscode/active-session-mark');
+    const { uriOf } = require('../../src/vscode/session-uri');
+    const color = new ActiveSessionColor(t.mark);
+    const redrawn = [];
+    color.onDidChangeFileDecorations((uris) => redrawn.push(uris.map((u) => u.path.slice(1))));
+    color.register();
+    const colorOf = (uri) => color.provideFileDecoration(uri)?.color.id;
+    t.familiar(A);
+    assert.deepEqual([colorOf(uriOf(A)), colorOf(uriOf(B))], ['familiar.activeSession', undefined]);
+    t.familiar(B);
+    t.familiar(undefined);
+    assert.deepEqual([colorOf(uriOf(A)), colorOf(uriOf(B))], [undefined, undefined]);
+    assert.equal(colorOf(t.fake.vscode.Uri.from({ scheme: 'file', path: `/${A}` })), undefined);
+    assert.deepEqual(redrawn, [[A], [A, B], [B]]);
+    const { MANIFEST } = require('./fake-vscode');
+    assert.ok(MANIFEST.contributes.colors.some((c) => c.id === 'familiar.activeSession'), 'the colour is contributed');
+  } finally {
+    t.done();
+  }
+});

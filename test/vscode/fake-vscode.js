@@ -284,6 +284,10 @@ function makeWindow(state) {
       state.customEditors.set(viewType, provider);
       return { dispose: () => state.customEditors.delete(viewType) };
     },
+    registerFileDecorationProvider: (provider) => {
+      state.decorations.push(provider);
+      return { dispose() {} };
+    },
     registerWebviewPanelSerializer: (viewType, serializer) => {
       state.serializers.set(viewType, serializer);
       return { dispose: () => state.serializers.delete(viewType) };
@@ -368,7 +372,7 @@ function createFake(options = {}) {
     clipboard: [],
     written: new Map(),
     watchers: [],
-    panels: [], serializers: new Map(), contentProviders: new Map(), quickPicks: [], pickers: [],
+    panels: [], serializers: new Map(), decorations: [], contentProviders: new Map(), quickPicks: [], pickers: [],
     reads: [], messages: [], progress: [], status: [], views: {}, inputBoxes: [], terminals: [], opened: [], executed: [], registered: new Map(),
   };
   const configuration = makeConfiguration(state);
@@ -394,6 +398,7 @@ function createFake(options = {}) {
     ViewColumn: { Active: -1, Beside: -2, One: 1, Two: 2 },
     ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
     ThemeColor: class { constructor(id) { this.id = id; } },
+    FileDecoration: class { constructor(badge, tooltip, color) { this.badge = badge; this.tooltip = tooltip; this.color = color; } },
     TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
     ExtensionMode: { Production: 1, Development: 2, Test: 3 },
     TabInputWebview: FakeTabInputWebview,

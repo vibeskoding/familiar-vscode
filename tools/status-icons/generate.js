@@ -62,9 +62,9 @@ const svg = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 1
 function images() {
   const out = {};
   for (const [theme, colours] of Object.entries(PALETTE)) {
-    // Running: the whole ring, closed and still, for every location (owner, 2026-12-29): an open arc that stands still looks like a
-    // spinner that froze, and a moving image redraws the window as long as its row is on screen.
-    out[`running-${theme}.svg`] = svg(ring(colours.running));
+    // Running: the full disc, still, for every location (owner, 2026-12-29: no ring, no arc): a moving image redraws the window as
+    // long as its row is on screen.
+    out[`running-${theme}.svg`] = svg(disc(colours.running));
     for (const [status, colour] of Object.entries(colours)) {
       if (status === 'running') continue;
       for (const [shape, draw] of Object.entries(SHAPES)) out[`${shape}-${status}-${theme}.svg`] = svg(draw(colour));

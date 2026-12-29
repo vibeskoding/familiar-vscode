@@ -160,12 +160,12 @@ test('every glyph leaves 3 px to the tree guide on the box\'s first pixel, with 
   }
 });
 
-test('the running mark is the whole ring in the running orange: no fill, no arc, no motion', () => {
+test('the running mark is the full disc in the running orange: no ring, no arc, no motion', () => {
   const made = images();
   for (const theme of ['light', 'dark']) {
-    const outline = made[`outside-idle-${theme}.svg`].replace(PALETTE[theme].idle, PALETTE[theme].running);
-    assert.equal(made[`running-${theme}.svg`], outline, 'the hollow ring, recoloured');
-    assert.doesNotMatch(made[`running-${theme}.svg`], /<path|<animate|opacity=/);
+    const full = made[`root-idle-${theme}.svg`].replace(PALETTE[theme].idle, PALETTE[theme].running);
+    assert.equal(made[`running-${theme}.svg`], full, 'the solid disc, recoloured');
+    assert.doesNotMatch(made[`running-${theme}.svg`], /<path|<animate|stroke|opacity=/);
   }
 });
 

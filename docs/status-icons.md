@@ -6,7 +6,7 @@ A bullet says two things: its **colour** is the session's state, its **shape** i
 
 ## Matrix
 
-Each cell is the image in `media/status/` (`<name>-light.svg` and `<name>-dark.svg`). Running is one whole ring in the running orange for every location, standing still so that a working session does not redraw the window (owner, 2026-12-29).
+Each cell is the image in `media/status/` (`<name>-light.svg` and `<name>-dark.svg`). Running is one full disc in the running orange for every location, standing still so that a working session does not redraw the window (owner, 2026-12-29).
 
 <!-- matrix:begin -->
 | Location | Idle | Running | Needs input | Done | Killed | Archived |
@@ -46,7 +46,7 @@ All shapes are small circles of the same outer diameter. In the 16 px icon box t
 | Inside fork | The same, with two breaks in the unfilled part of the ring |
 | Outside | A hollow ring |
 | Outside fork | A ring with two breaks |
-| Any, while running | The whole ring in the running orange, with the centre, diameter and stroke of the hollow ring; it stands still |
+| Any, while running | A full disc in the running orange, with the centre and diameter of the other glyphs; it stands still |
 
 ## States
 

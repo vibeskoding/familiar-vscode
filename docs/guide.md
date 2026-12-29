@@ -90,7 +90,7 @@ The **colour** is the status:
 | Colour | Status | Meaning |
 |---|---|---|
 | Purple | Idle | A saved conversation, one whose last turn you stopped yourself (Esc, shown as `interrupted`), or a running process with nothing pending |
-| Orange, ring | Running | Claude is working. The ring is the same for every session, whatever its folder |
+| Orange, full dot | Running | Claude is working. The dot is the same for every session, whatever its folder |
 | Yellow | Needs input | A permission, question or plan waits for you |
 | Green | Done | The last turn completed |
 | Red | Killed | Stopped, killed or failed |

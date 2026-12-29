@@ -9,7 +9,7 @@ The bullet colour is the status; the shape shows where the folder lies and wheth
 | Colour | Dark hex | Where | Meaning | Source |
 |---|---|---|---|---|
 | Purple | `#8B6CF0` (light `#6A45D9`) | Session bullet | Idle | `tools/status-icons/generate.js` |
-| Orange, ring | `#F27B21` (light `#B85A00`) | Session bullet | Running | `tools/status-icons/generate.js` |
+| Orange, full dot | `#F27B21` (light `#B85A00`) | Session bullet | Running | `tools/status-icons/generate.js` |
 | Yellow | `#EBC000` (light `#8A6D00`) | Session bullet | Needs input | `tools/status-icons/generate.js` |
 | Green | `#40A34D` (light `#1E7A32`) | Session bullet | Done | `tools/status-icons/generate.js` |
 | Red | `#E24C4B` (light `#C62828`) | Session bullet | Killed | `tools/status-icons/generate.js` |

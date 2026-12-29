@@ -1825,11 +1825,13 @@ test('auto-compact window: saved under the model in the user settings by the har
     fs.writeFileSync(path.join(managed, 'managed-settings.json'), JSON.stringify({ autoCompactWindow: 300000 }));
     assert.equal((await choose('400k')).ok, true, 'saved even when a higher scope decides, as /autocompact does');
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).modelSettings['claude-haiku-5-5'].autoCompactWindow, 400000);
-    await waitFor(() => last().compactWindow.override === 'managed', 'the managed value is said');
-    assert.deepEqual([last().compactWindow.value, last().compactWindow.saved], [300000, '400k']);
+    // A poll between the two writes reads the managed value with nothing saved yet: only a read after both is waited for.
+    await waitFor(() => last().compactWindow.override === 'managed' && last().compactWindow.saved === '400k', 'the managed value is said, and the saved one');
+    assert.equal(last().compactWindow.value, 300000);
     process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = '250k';
     await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
-    assert.deepEqual([last().compactWindow.value, last().compactWindow.source, last().compactWindow.override], [250000, 'env', 'env']);
+    await waitFor(() => last().compactWindow.override === 'env', 'the variable is said');
+    assert.deepEqual([last().compactWindow.value, last().compactWindow.source], [250000, 'env']);
     delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
     fs.rmSync(path.join(managed, 'managed-settings.json'));
     assert.equal(input.calls.send.length, 0, 'saving types nothing into the session');

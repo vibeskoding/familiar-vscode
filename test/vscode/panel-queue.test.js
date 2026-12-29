@@ -204,6 +204,30 @@ test('a held message refused over a draft in the CLI\'s box is Not sent: the pol
   }
 });
 
+test('Send now of a not confirmed message that is refused leaves one item, still not confirmed', async () => {
+  const { t, panel, input } = await open();
+  try {
+    sendMsg(panel, 'one', 'a');
+    await waitFor(() => ids(panel).length === 1, 'the item');
+    const plain = input.send;
+    // The channel says Not sent before the refusal is returned: it typed this message before.
+    input.send = async (...args) => {
+      const result = await plain(...args);
+      t.panels.composer.onDelivery(sid(1), 'a', 'failed');
+      return result;
+    };
+    input.world.results.push({ status: 'failed', wrote: true }, { status: 'refused', reason: 'draft' });
+    for (const tries of [1, 2]) {
+      panel.send({ v: 1, type: 'queue.sendNow', id: 'a' });
+      await waitFor(() => input.world.sends.length === tries && lastItems(panel).some((i) => i.unconfirmed), 'the item back');
+      await flush();
+      assert.deepEqual(lastItems(panel).map((i) => [i.id, i.unconfirmed]), [['a', true]]);
+    }
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('edit changes the text in place and keeps the position; an empty text without files is ignored; the sent text is the edited one', async () => {
   const { t, panel, input, entry, queue } = await open();
   try {

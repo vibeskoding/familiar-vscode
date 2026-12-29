@@ -468,12 +468,16 @@ class InputChannel {
     return result;
   }
 
-  /** The delivery state after a send that did not reach `deliver`: a refusal writes nothing (the panel takes the bubble back), a failure is Not sent. */
+  /**
+   * The delivery state after a send that did not reach `deliver`: a refusal writes nothing (the panel takes the bubble back), a failure is Not sent.
+   * A message an earlier try typed stays Not sent over a refusal too: forgotten, its next send would not look for that copy.
+   */
   settle(clientId, result, resend) {
-    if (!clientId || !this.delivery.get(clientId)) return;
+    const item = clientId && this.delivery.get(clientId);
+    if (!item) return;
     if (result.status === 'failed') this.delivery.failed(clientId);
     else if (['refused', 'noLive', 'detach'].includes(result.status)) {
-      if (resend) this.delivery.failed(clientId);
+      if (resend || item.typedAt !== undefined) this.delivery.failed(clientId);
       else {
         this.delivery.take(clientId);
         this.undrawn.delete(clientId);

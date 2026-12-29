@@ -1688,6 +1688,31 @@ test('Retry of a message whose Enter was lost looks at the box first: its own te
   other.channel.dispose();
 });
 
+test('Send now of a message typed before, refused in between, still looks for the first copy: in the box and in the transcript', async () => {
+  for (const reason of ['draft', 'waiting']) {
+    for (const copy of ['box', 'transcript']) {
+      const { channel, log, world, clock } = setup();
+      world.accept = () => false;
+      world.box = undefined;
+      assert.equal((await channel.send(SID, 'hello', { clientId: 'm1' })).status, 'failed');
+      const typedAt = clock.t;
+      log.writes.length = 0;
+      world.box = 'hello and my draft';
+      if (reason === 'waiting') world.row.waitingFor = 'permission prompt';
+      assert.deepEqual(await channel.send(SID, 'hello', { clientId: 'm1' }), { status: 'refused', reason });
+      assert.deepEqual(log.deliveries.at(-1), ['m1', 'failed']);
+      assert.equal(channel.tracking, false);
+      world.row.waitingFor = undefined;
+      world.accept = () => true;
+      world.box = copy === 'box' ? 'hello' : '';
+      if (copy === 'transcript') world.records.push({ type: 'user', timestamp: iso(typedAt), message: { role: 'user', content: 'hello' } }, { type: 'assistant', timestamp: iso(typedAt), message: { model: 'm' } });
+      assert.equal((await channel.send(SID, 'hello', { clientId: 'm1' })).status, 'sent');
+      assert.deepEqual(log.writes, copy === 'box' ? [frames.KEYS.clearLine, paste('hello')] : [], `${reason}, ${copy}`);
+      channel.dispose();
+    }
+  }
+});
+
 test('a message of several lines that is not confirmed is cleared whole before it is written again', async () => {
   const { channel, log, world } = setup();
   world.accept = (_text, writeNumber) => writeNumber >= 3;

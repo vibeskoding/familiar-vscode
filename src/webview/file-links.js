@@ -10,6 +10,7 @@ const { scanPaths, pathOf, codePathOf, displayPath, absoluteOf } = require('../c
 const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
 const { writtenSlice } = require('./renderers/code');
+const { withoutCuts } = require('../core/text-parts');
 
 /** A path is not asked about again within this time (the host caches its answer as long). */
 const ASK_AGAIN_MS = 4000;
@@ -254,10 +255,11 @@ function createFileLinks({ post, t, root, hint }) {
 
     /**
      * The selected text with each fully selected link's display text put back to the text the transcript wrote (`data-orig`), and the tokens of a
-     * huge code block to their characters (renderers/code). A partly selected link stays as shown. Time O(selection text + links inside it).
+     * huge code block to their characters (renderers/code); a line cut between two parts of a long message is one line again (text-parts.js). A partly
+     * selected link stays as shown. Time O(selection text + links inside it).
      */
     selectionText(selection) {
-      const text = selection.toString();
+      const text = withoutCuts(selection.toString());
       if (!selection.rangeCount) return text;
       const range = selection.getRangeAt(0);
       const start = range.commonAncestorContainer;

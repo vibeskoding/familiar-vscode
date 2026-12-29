@@ -27,9 +27,10 @@ function quoteBox(label) {
 
 /**
  * `text` as nodes: quoted lines inside nested `blockquote`s, everything else as `inline(part)` makes it. A line that follows a quote without a
- * `>` is outside it (no lazy continuation). `moreLabel` is the text of the "Show more" button. O(length).
+ * `>` is outside it (no lazy continuation). `moreLabel` is the text of the "Show more" button. `lines`: the lines as `quoteLines`
+ * gives them. O(length).
  */
-function quoteNodes(text, inline, moreLabel) {
+function quoteNodes(text, inline, moreLabel, lines = quoteLines(text)) {
   const out = [];
   const open = [];
   let plain = '';
@@ -37,7 +38,7 @@ function quoteNodes(text, inline, moreLabel) {
     if (plain) out.push(...inline(plain));
     plain = '';
   };
-  for (const { depth, mark, rest } of quoteLines(text)) {
+  for (const { depth, mark, rest } of lines) {
     if (!depth) {
       open.length = 0;
       plain += rest;
@@ -56,7 +57,7 @@ function quoteNodes(text, inline, moreLabel) {
         open.push(body);
       }
     }
-    open[depth - 1].append(h('span', { class: 'quote-mark', 'aria-hidden': 'true', text: mark }), ...inline(rest));
+    open[depth - 1].append(...(mark ? [h('span', { class: 'quote-mark', 'aria-hidden': 'true', text: mark })] : []), ...inline(rest));
   }
   flush();
   return out;

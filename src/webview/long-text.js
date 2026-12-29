@@ -4,7 +4,7 @@
 // the last measured one), and a part drawn above the view moves the scroll position by what it gained, so the view stays. What was on screen is
 // drawn at once when the message is drawn again (a reply being written). A selection or a copy that reaches over undrawn parts draws them first,
 // so it holds the whole text. Complexity: O(parts) elements, O(one part) work per draw, O(parts on the page) per change of a selection.
-const { splitText, splitOwn, LONG_CHARS } = require('../core/text-parts');
+const { splitText, splitOwn, isOwnLong, LONG_CHARS, CUT } = require('../core/text-parts');
 const { h, markup } = require('./dom');
 
 /** How far outside its scroller a part is drawn already. */
@@ -32,6 +32,12 @@ function markdownInto(box, source, { long, render, key, root }) {
   return box;
 }
 
+/**
+ * A person's own `text` as nodes: `draw(text)` at once, or its parts in `long` when it is long or holds much code. `key` and `root` as in `build`.
+ * Every surface that draws a whole message goes through here.
+ */
+const ownInParts = (text, { long, key, root, draw }) => (long && isOwnLong(text) ? long.build(text, { key: `${key}:text`, draw, markdown: false, root }) : draw(text));
+
 /** `onFill(element)` runs for each part drawn after the message is on the page. */
 function createLongText({ onFill = () => {} } = {}) {
   const states = new Map();
@@ -45,6 +51,7 @@ function createLongText({ onFill = () => {} } = {}) {
     const tables = el.querySelectorAll('.table');
     if (tables.length && part.tail) tables[tables.length - 1].dataset.md = part.tail;
     if (tables.length && part.head) tables[0].dataset.md = part.head;
+    if (part.cut) el.append(h('span', { class: 'line-cut', 'aria-hidden': 'true', text: CUT }));
     el.style.height = '';
     part.filled = true;
   }
@@ -101,7 +108,8 @@ function createLongText({ onFill = () => {} } = {}) {
       document.addEventListener('copy', fillSelected, { capture: true, signal });
     },
     /**
-     * The part elements of `source`. `key` names the message across redraws; `draw(text)` gives the nodes of one part; `markdown` says whether
+     * The part elements of `source`. `key` names the message across redraws; `draw(text, continues)` gives the nodes of one part
+     * (`continues`: the start of the line it goes on with, when that line was cut); `markdown` says whether
      * it is a reply or a person's own text; `root` is the scroller the message sits in (null: the page).
      */
     build(source, { key, draw, markdown = true, root = null, copy }) {
@@ -111,7 +119,7 @@ function createLongText({ onFill = () => {} } = {}) {
       return parts.map((part, n) => {
         const el = h('div', { class: 'long-part', 'data-part-n': String(n) });
         if (copy) el.drawnFrom = { source: part.draw, head: part.head, tail: part.tail, copy };
-        meta.set(el, { n, state, root, filled: false, draw: () => draw(part.draw), head: part.head, tail: part.tail });
+        meta.set(el, { n, state, root, filled: false, draw: () => draw(part.draw, part.continues), cut: part.cut, head: part.head, tail: part.tail });
         if (n < EAGER || n >= parts.length - EAGER || state.visible.has(n)) fill(el);
         else el.style.height = `${state.heights.get(n) || estimate(part.source)}px`;
         observerOf(root).observe(el);
@@ -126,4 +134,4 @@ function createLongText({ onFill = () => {} } = {}) {
   };
 }
 
-module.exports = { createLongText, markdownInto };
+module.exports = { createLongText, markdownInto, ownInParts };

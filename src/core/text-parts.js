@@ -13,6 +13,12 @@ const PART_CHARS = 6000;
 const LONG_CHARS = 40000;
 /** Pieces of code (blocks and spans) in one part of a person's own message, at most: the layout of a box grows faster than the count of its pieces. */
 const PART_CODES = 250;
+/** As much of the start of a cut line as says how it is quoted (webview/quote.js reads at most five `> `). */
+const LINE_HEAD = 10;
+/** Stands hidden where a line is cut between two parts, so that Copy joins it again. A noncharacter, so no text needs it. */
+const CUT = '\uFDD1';
+/** `text` of a selection without the line breaks the page puts around a cut. O(length). */
+const withoutCuts = (text) => (text.includes(CUT) ? text.replace(/\n?\uFDD1\n?/g, '') : text);
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const BLOCK_CONTINUES = /^(?:\s|[-*+>|]|\d{1,9}[.)]\s)/;
@@ -152,12 +158,13 @@ const ownPieces = (source, target, codes) => codeParts(source).flatMap((part) =>
   : linesOf(part.text).flatMap((line) => {
     const spans = codeSpans(line);
     const count = spans.filter((span) => span.code !== undefined).length;
-    return line.length > 2 * target || count > codes ? cutOwnLine(spans, target, codes) : [{ text: line, count }];
+    return line.length > 2 * target || count > codes ? cutOwnLine(spans, target, codes).map((piece, n) => (n ? { ...piece, continues: line.slice(0, LINE_HEAD) } : piece)) : [{ text: line, count }];
   })));
 
 /**
  * The parts of a person's own text (own-code.js), `{ source, draw }` like splitText's: cut at a blank line when there is one, else at a line end past
- * twice `target` or before more than `codes` pieces of code. A block or a span is never cut, and nothing is repeated. O(length).
+ * twice `target` or before more than `codes` pieces of code. A block or a span is never cut, and nothing is repeated. A line too long for one part
+ * is cut inside: the part before is marked `cut`, and the next one `continues` it (the start of that line). O(length).
  */
 function splitOwn(source, { target = PART_CHARS, codes = PART_CODES } = {}) {
   const parts = [];
@@ -165,16 +172,21 @@ function splitOwn(source, { target = PART_CHARS, codes = PART_CODES } = {}) {
   let size = 0;
   let count = 0;
   let previous = '';
+  let continues;
   const flush = () => {
     const text = held.join('');
-    if (text) parts.push({ source: text, draw: text });
+    if (text) parts.push({ source: text, draw: text, continues });
     held = [];
     size = 0;
     count = 0;
   };
   for (const piece of ownPieces(source, target, codes)) {
     const blank = previous !== '' && previous.trim() === '';
-    if ((size >= target && blank) || size >= 2 * target || count + piece.count > codes) flush();
+    if ((size >= target && blank) || size >= 2 * target || count + piece.count > codes) {
+      flush();
+      continues = piece.continues;
+      if (continues !== undefined) parts[parts.length - 1].cut = true;
+    }
     held.push(piece.text);
     size += piece.text.length;
     count += piece.count;
@@ -188,4 +200,4 @@ function splitOwn(source, { target = PART_CHARS, codes = PART_CODES } = {}) {
 const isOwnLong = (source) => source.length > LONG_CHARS
   || (/`|~~~/.test(source) && ownPieces(source, PART_CHARS, Infinity).reduce((sum, piece) => sum + piece.count, 0) > PART_CODES);
 
-module.exports = { splitText, splitOwn, isOwnLong, PART_CHARS, PART_CODES, LONG_CHARS };
+module.exports = { splitText, splitOwn, isOwnLong, withoutCuts, CUT, PART_CHARS, PART_CODES, LONG_CHARS };

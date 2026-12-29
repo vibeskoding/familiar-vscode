@@ -334,8 +334,9 @@ body.vscode-high-contrast .pinned-bar {
   font-size: var(--familiar-tx-code-size);
 }
 
-/* Out of the flow: a collapsed bubble would count a fence as one of its two lines. */
-.user-code > .code-mark {
+/* Out of the flow: a collapsed bubble would count a fence as one of its two lines, and the sign of a cut line (long-text.js) would be a line. */
+.user-code > .code-mark,
+.line-cut {
   position: absolute;
 }
 
@@ -437,7 +438,7 @@ body.vscode-high-contrast .pinned-bar {
   max-height: var(--familiar-tx-quote-line);
 }
 
-:is(.quote-mark, .code-mark) {
+:is(.quote-mark, .code-mark, .line-cut) {
   font-size: 0;
   /* Or its own line box would push the text of the line down and space the quoted lines wider than the others. */
   line-height: 0;

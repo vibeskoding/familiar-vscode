@@ -346,3 +346,51 @@ test('control characters of a huge block are shown as tokens and copied as typed
     }
   }
 });
+
+/** What Ctrl+C of a selection of the whole element copies, once every part of it is drawn. */
+async function copied(page, selector) {
+  await q(page, `getSelection().selectAllChildren($(${JSON.stringify(selector)}))`);
+  await page.waitFor(`[...document.querySelectorAll('${selector} .long-part')].every((e) => e.childNodes.length)`, { what: 'every part' });
+  return q(page, `(() => { const data = new DataTransfer(); $(${JSON.stringify(selector)}).dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true })); return data.getData('text/plain') || getSelection().toString(); })()`);
+}
+
+test('a line of more code than one part holds is copied as one line, stays quoted, and opens nothing where it is cut', { skip }, async () => {
+  const line = '`a` '.repeat(600).trimEnd();
+  const texts = [`x\n${line}\ny`, `> ${line}\nreply`, `${'`a`'.repeat(250)}> not a quote ${line}`];
+  const { page, done } = await open((t) => t.user('hello'));
+  try {
+    for (const [n, text] of texts.entries()) {
+      await deliver(page, text);
+      assert.equal(await copied(page, '.pending .bubble-text'), text, `text ${n}`);
+      assert.ok(await q(page, "all('.pending .long-part').length") > 2);
+      const quoted = await q(page, "all('.pending code.inline').filter((e) => e.closest('blockquote')).length");
+      assert.equal(quoted, n === 1 ? 600 : 0, `text ${n}: quoted spans`);
+      await q(page, "window.familiarTranscript.removeDelivery('c1')");
+    }
+  } finally {
+    await done();
+  }
+});
+
+test('a side question with tens of thousands of spans is drawn at once, in parts, every part when it is selected', { skip }, async () => {
+  const { page, done } = await open((t) => t.user('hello'));
+  try {
+    const ask = (question) => page.post(protocol.message('sq.state', { open: true, items: [{ id: question.length, q: question, a: 'b', err: null }], pending: null, reason: null, undo: false }));
+    for (const count of [10000, 40000]) {
+      const from = Date.now();
+      await ask('some `name` words\n'.repeat(count));
+      await page.waitFor("document.querySelectorAll('.sq-question .long-part').length > 4", { what: 'the parts' });
+      await page.frames();
+      assert.ok(Date.now() - from < 2500, `${count}: ${Date.now() - from} ms`);
+    }
+    const text = `${'some `name` words\n'.repeat(600)}${F}js\nlet b;\n${F}`;
+    await ask(text);
+    await page.waitFor(`document.querySelectorAll('.sq-question .long-part').length === 3`, { what: 'the short question' });
+    await page.waitFor("document.querySelector('.sq-question figure.code [class^=hljs]')", { what: 'the colours' });
+    await copied(page, '.sq-question');
+    assert.equal(await q(page, "all('.sq-question code.inline').length"), 600);
+    await assertClean(page);
+  } finally {
+    await done();
+  }
+});

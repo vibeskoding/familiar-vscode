@@ -1407,7 +1407,7 @@ const WINDOW_ITEMS = 60;
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // The side question popup (/btw): its answers use the same renderer and highlighter.
-  sideQuestion = mountSideQuestion({ panel, t, copier, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
+  sideQuestion = mountSideQuestion({ panel, t, copier, renderMarkdown, long: ui.long, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // ---- Wave 3 ---- The Agents pane (it shares the Bookmarks pane's slot) and the inline transcript of an Agent row.
   mountAgents({
     panel, t, renderMarkdown, openRows: ui.openRows, sessionTitle: () => (document.getElementById('title') || {}).textContent || '',

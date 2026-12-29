@@ -24,13 +24,22 @@ function blockNode({ code, info, open, close }, { t, files }) {
   return h('div', { class: 'user-code' }, mark('div', open), drawn(fencedCode({ text: code, info, files, t })), mark('div', close));
 }
 
-/** `text` with its code drawn; quote lines stay text. `plain(piece)` gives the nodes of what is no code. */
-const codeNodes = (text, { plain = (piece) => [piece], files, t }) => codeParts(text).flatMap((part) => (isCode(part) ? [blockNode(part, { t, files })] : spanNodes(part.text, plain, files)));
+/**
+ * `text` with its blocks drawn and the rest as `words(piece)` makes it. With `continues` (text-parts.js) the text goes on with a line that was cut:
+ * the rest of that line opens no block, and `words(piece, continues)` draws it.
+ */
+function blocksAnd(text, { files, t, continues }, words) {
+  const end = continues === undefined ? 0 : text.indexOf('\n') + 1 || text.length;
+  return [...(end ? words(text.slice(0, end), continues) : []), ...codeParts(text.slice(end)).flatMap((part) => (isCode(part) ? [blockNode(part, { t, files })] : words(part.text)))];
+}
 
-/** The text of a message: its code, its quotes, and the rest as `plain(piece)` makes it. */
-const ownNodes = (text, { plain, files, t }) => markEnds(codeParts(text).flatMap((part) => (isCode(part)
-  ? [blockNode(part, { t, files })]
-  : quoteNodes(part.text, (piece) => spanNodes(piece, plain, files), t('trn.quote.more')))));
+/** `text` with its code drawn; quote lines stay text. Draw a text of any length through `ownInParts` (long-text.js). */
+const codeNodes = (text, { files, t, continues }) => blocksAnd(text, { files, t, continues }, (piece) => spanNodes(piece, (words) => [words], files));
+
+/** The text of a message: its code, its quotes, and the rest as `plain(piece)` makes it. Draw a text of any length through `ownInParts`. */
+const ownNodes = (text, { plain, files, t, continues }) => markEnds(blocksAnd(text, { files, t, continues }, (piece, line) => quoteNodes(piece, (words) => spanNodes(words, plain, files), t('trn.quote.more'),
+  // The rest of a cut line is quoted as its start is, and has no marks of its own.
+  line === undefined ? undefined : [{ depth: quoteLines(line)[0].depth, mark: '', rest: piece }])));
 
 // ---------- on one line: the queue, the pinned prompt, an earlier question ----------
 

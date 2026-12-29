@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { codeParts, codeSpans, outsideCode, cutParts } = require('../../src/core/own-code');
-const { splitOwn, isOwnLong, LONG_CHARS, PART_CODES } = require('../../src/core/text-parts');
+const { splitOwn, isOwnLong, withoutCuts, CUT, LONG_CHARS, PART_CODES } = require('../../src/core/text-parts');
 
 const F = '```';
 const joined = (parts) => parts.map((part) => part.text).join('');
@@ -114,4 +114,11 @@ test('a long message of a person is never cut inside a fenced block or a backtic
   assert.ok(!isOwnLong('`a` '.repeat(PART_CODES)) && isOwnLong('`a` '.repeat(PART_CODES + 1)) && !isOwnLong('a '.repeat(LONG_CHARS / 2)));
   const wide = `x \`${'long code '.repeat(3000)}\` y`;
   assert.deepEqual(splitOwn(wide).flatMap((part) => codeIn(part.draw)), codeIn(wide), 'a span longer than a part stays whole');
+});
+
+test('a line cut between two parts says so, and what stands at the cut for Copy goes again', () => {
+  const parts = splitOwn(`one\n>> ${'`a` '.repeat(PART_CODES * 2 + 50)}\nend`);
+  assert.deepEqual(parts.map((part) => [Boolean(part.cut), part.continues]), [[true, undefined], [true, '>> `a` `a`'], [false, '>> `a` `a`']]);
+  assert.ok(splitOwn('a `b` c\n'.repeat(3000)).every((part) => !part.cut && part.continues === undefined && part.source.endsWith('\n')), 'a cut at a line end is none');
+  assert.equal(withoutCuts(`a${CUT}\nb\n${CUT}\nc\n\nd`), 'abc\n\nd');
 });

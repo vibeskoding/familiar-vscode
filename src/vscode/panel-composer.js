@@ -141,6 +141,8 @@ class ComposerState {
     this.stopping = undefined;
     this.auto = autoCompact.initial();
     this.autoTimer = undefined;
+    /** How many `/compact` are being typed now (typingCompact). */
+    this.typingCompact = 0;
     /** Follows a compaction while the tab is hidden, when the footer's clock stands still. */
     this.hiddenTimer = undefined;
     this.hiddenReading = false;
@@ -703,8 +705,8 @@ class PanelComposer {
     // The job ended while it compacted: nothing will write the boundary any more, so the compaction is over now, not after the usual wait.
     const ended = gone && composer.auto.phase === 'compacting';
     if (!sessionId || (!payload.live && !ended)) return false;
-    // A queued /compact stays queued while the turn waits for an answer.
-    const working = payload.working || (composer.auto.queued && payload.waiting === true);
+    // A queued /compact stays queued while the turn waits for an answer, and one still being typed is no compaction that ended without a trace.
+    const working = payload.working || (composer.auto.queued && payload.waiting === true) || (composer.typingCompact > 0 && !ended);
     const result = autoCompact.step(composer.auto, { records, working, enabled: this.autoCompactOn() !== false, now: this.clock(), delayMs: ended ? 0 : this.autoCompactDelayMs });
     composer.auto = result.state;
     for (const effect of result.effects) {
@@ -742,13 +744,24 @@ class PanelComposer {
     return () => { composer.auto = before; };
   }
 
+  /** Resolves `sending`, a `/compact` on its way into the CLI (an attach, a look at the box): until then an idle session does not count as one that did not compact. */
+  async typingCompact(entry, sending) {
+    const composer = this.state(entry);
+    composer.typingCompact += 1;
+    try {
+      return await sending;
+    } finally {
+      composer.typingCompact -= 1;
+    }
+  }
+
   /**
    * The automatic compaction: `/compact` through the input channel once, and the failed message as a held item (send now, edit, remove) that goes out
    * when the compaction ends. It is held before `/compact` is typed, so a compaction that ends during that send releases it too.
    */
   async sendAutoCompact(entry, sessionId, prompt) {
     const held = typeof prompt === 'string' ? this.queue.holdForCompaction(entry, prompt) : undefined;
-    const result = await this.input.send(sessionId, '/compact');
+    const result = await this.typingCompact(entry, this.input.send(sessionId, '/compact'));
     if (result.status === 'refused' || result.status === 'failed' || result.status === 'noLive') {
       const composer = this.state(entry);
       composer.auto = { ...composer.auto, phase: 'idle' };
@@ -789,7 +802,8 @@ class PanelComposer {
     composer.pending.set(clientId, { text, state: 'queued' });
     this.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId, state: 'queued', text: text.slice(0, protocol.MAX_SEND_CHARS) }] }));
     const undo = isCompact(text) ? this.expectCompaction(entry) : undefined;
-    const sending = this.input.send(sessionId, text, { clientId });
+    const send = this.input.send(sessionId, text, { clientId });
+    const sending = undo ? this.typingCompact(entry, send) : send;
     this.track();
     const result = await sending;
     if (result.status === 'refused' || result.status === 'noLive') {
@@ -1162,7 +1176,8 @@ class PanelComposer {
     const undo = isCompact(text) ? this.expectCompaction(entry) : undefined;
     // An earlier message that found no job is being continued and sent again: this one goes after it.
     if (composer.resending) await composer.resending;
-    const sending = this.sendOrContinue(entry, sessionId, full, msg.clientId);
+    const send = this.sendOrContinue(entry, sessionId, full, msg.clientId);
+    const sending = undo ? this.typingCompact(entry, send) : send;
     // The channel writes in the order it is called, so the next message may go now.
     turn.done();
     // The delivery clock runs from the call (Sending times out into Not sent even when the send never returns): poll from now, not from the end.
@@ -1467,7 +1482,8 @@ class PanelComposer {
   /** `/name args` through the channel, with `failKey` as the note when it cannot be sent. */
   async runCommand(entry, line, failKey = 'cmp.note.command.failed') {
     const undo = isCompact(`/${line}`) ? this.expectCompaction(entry) : undefined;
-    const status = await this.sendCommand(entry, line, failKey);
+    const send = this.sendCommand(entry, line, failKey);
+    const status = await (undo ? this.typingCompact(entry, send) : send);
     if (undo && !TYPED.has(status)) undo();
     // A command behind a running turn leaves nothing to see until the turn ends: say so.
     if (status === 'queued') this.note(entry, 'cmp.note.command.queued', 'info', { command: `/${line}` });

@@ -87,6 +87,41 @@ test('a "Prompt is too long" error the CLI did not handle gets /compact once, th
   }
 });
 
+test('a /compact that takes long to reach the CLI is no failed compaction: the idle clock starts once it is typed', async () => {
+  const tooLong = [userRec('too big', 'u1'), tooLongRec()];
+  const answered = [userRec('hi', 'u1')];
+  const byHand = {
+    'the error': [tooLong, ({ composer, entry }) => composer.refresh(entry)],
+    'the menu': [answered, ({ composer, entry }) => composer.compact(entry)],
+    'the box': [answered, ({ panel }) => panel.send({ v: 1, type: 'composer.send', text: '/compact', clientId: 'c1', attachments: [] })],
+  };
+  for (const [from, [records, start]] of Object.entries(byHand)) {
+    const world = await openWith(records);
+    const { t, panel, input, entry, composer } = world;
+    try {
+      let typed;
+      const plain = input.send;
+      input.send = async (...args) => {
+        await plain(...args);
+        return new Promise((resolve) => { typed = () => resolve({ status: 'sent' }); });
+      };
+      const failed = () => panel.got('composer.notice').some((n) => n.action === 'compact');
+      Promise.resolve(start(world)).catch(() => undefined);
+      await waitFor(() => typed, `/compact on its way from ${from}`);
+      for (let i = 0; i < 4; i += 1) {
+        await composer.refresh(entry);
+        await pause(SHORT_WAIT_MS);
+      }
+      assert.equal(failed(), false, from);
+      assert.equal(panel.got('composer.session').at(-1).compacting, true, from);
+      typed();
+      await waitFor(failed, `${from}: typed, idle and without a boundary, it has failed`);
+    } finally {
+      t.cleanup();
+    }
+  }
+});
+
 test('the failed message can be edited or removed while the compaction runs, and stays held, never sent by itself, when the compaction fails', async () => {
   const { t, panel, input, entry, composer } = await openWith([userRec('too big', 'u1'), tooLongRec()]);
   try {

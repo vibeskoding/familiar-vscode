@@ -4,7 +4,8 @@
 //   1 wait SETTLE_MS (400 ms; see its comment) after the terminal exists, or, when the terminal gives a readiness signal, READY_FLOOR_MS and the signal; confirm the message in the transcript within 1.5 s, else Ctrl+U and send once more (a command is never written a second time);
 //   2 one write per message: bracketed paste, sanitised text, end of paste, CR;
 //   3 Stop is Esc, never Ctrl+C; confirm it, and send Esc once more after 1 s;
-//   4 Ctrl+U, once for each row, before a paste when the last prompt has no reply and no interrupt marker (a restored draft would be glued to the text);
+//   4 Ctrl+U, once for each row, before a paste when the last prompt has no reply and no interrupt marker (the restored prompt would be glued to the
+//     text), and only when the screen shows that very prompt in the box: a draft typed in a terminal is never deleted (prompt-box.js);
 //   5 never raw keys outside the frames (Left, Ctrl+Z, Ctrl+D, Ctrl+C: input-frames.js); /exit and /quit close the panel's tab instead of being typed; every other
 //     command is sent as typed (owner rule 2026-12-22: no artificial limits);
 //   6 the transcript is found again by session id on every read (`/clear` and `/cd` change it);
@@ -26,6 +27,7 @@ const frames = require('./input-frames');
 const logic = require('./composer-logic');
 const ids = require('./ids');
 const probes = require('./input-probe');
+const { boxHolds } = require('./prompt-box');
 const { isAnswerFrame } = require('./answer-keys');
 const { DeliveryTracker, STATES, drainMs } = require('./input-delivery');
 const { Claims, fromRecord, fromItem, commandKey, commandFate, showsCopy } = require('./delivery-match');
@@ -106,6 +108,7 @@ class InputChannel {
    * `probe(sessionId)` resolves the records of the session's transcript tail (found again by id each time); `agentRow(sessionId)`
    * resolves `{ jobId, cwd, state, waitingFor }` from a fresh `claude agents --json`, or undefined when no live job exists;
    * `checkText(sessionId, text)` resolves `{ ok, name?, cls? }` (input-commands.check against the session's own list);
+   * `readBox(sessionId)` resolves the text in the CLI's prompt box ('' when empty), or undefined when it cannot be read;
    * `onDelivery(sessionId, clientId, state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panel.
    * `keepWhileWorking`: keep a terminal that cannot change another client (POSIX: it has the session's size and closes itself when that changes) while its session runs a turn, so Stop writes Esc
    * at once instead of opening one (audit R2); it goes when the turn has ended. Off, the terminal goes with the last operation.
@@ -113,9 +116,9 @@ class InputChannel {
    * follows it) and resolves `{ isClosed() }`, or undefined when none opened; without it the hidden attach itself is shown.
    * `sleep(ms)`, `now()` and `timers` are test seams.
    */
-  constructor({ openTerminal, probe, agentRow, jobNeeds, checkText = async () => ({ ok: true }), onDelivery = () => {}, onStep = () => {}, showAttach, now = Date.now,
+  constructor({ openTerminal, probe, agentRow, jobNeeds, checkText = async () => ({ ok: true }), readBox = async () => undefined, onDelivery = () => {}, onStep = () => {}, showAttach, now = Date.now,
     keepWhileWorking = false, sleep, timers = { set: setTimeout, clear: clearTimeout } }) {
-    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, onDelivery, onStep, showAttach };
+    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, readBox, onDelivery, onStep, showAttach };
     this.now = now;
     this.timers = timers;
     this.sleeping = new Set();
@@ -519,9 +522,11 @@ class InputChannel {
         this.delivery.seen(clientId);
         return { status: 'sent' };
       }
-      const result = await this.deliver(sessionId, got, { parts, text, clientId, command, dialog, left }, put);
-      if (result.status === 'refused') return result;
-      const { dialogOpen, ...sent } = result;
+      // Seen meanwhile, in the copy an earlier try typed: `deliver` says so, whatever the box holds.
+      const box = left !== undefined && !turnRunning(got.row) && !this.alreadySeen(clientId) ? await this.emptyBox(sessionId, put, left) : 'empty';
+      if ((box === 'waiting' || box === 'draft') && !this.alreadySeen(clientId)) return refused(box);
+      const { dialogOpen, ...sent } = await this.deliver(sessionId, got, { parts, text, clientId, command, dialog }, put);
+      if (box === 'unread') sent.boxUnread = true;
       // Any command that was seen to open a dialog, and a dialog-class command (or /add-dir) whose dialog may still be coming.
       if (dialogOpen || ((dialog || addDir) && sent.status === 'sent')) {
         sent.step = await this.openedDialog(sessionId, got.entry, { answer, put, seen: dialogOpen });
@@ -581,25 +586,33 @@ class InputChannel {
     return remains ? probes.lastPrompt(records) || '' : undefined;
   }
 
-  /** Empty the box of `text`, then read the row once more after the CLI took it: a prompt that opened meanwhile would take the paste's Enter as its answer. True when the paste may go. */
-  async clearBox(sessionId, put, text) {
-    put(frames.clearFrame(text));
-    await this.sleep(CLEAR_SETTLE_MS);
-    return !isWaiting(await this.row(sessionId, BEFORE_WRITE));
+  /**
+   * Empty the box when it holds `text` and nothing else, looked at right before the keys; then read the row once more: a prompt that opened
+   * meanwhile would take the paste's Enter as its answer. Resolves what boxHolds found, or 'waiting'.
+   */
+  async emptyBox(sessionId, put, text) {
+    const box = await this.within(Promise.resolve(this.deps.readBox(sessionId)), ROW_MS).catch(() => undefined);
+    const holds = boxHolds(box, text);
+    if (holds === 'draft') return holds;
+    if (holds === 'ours') {
+      put(frames.clearFrame(text));
+      await this.sleep(CLEAR_SETTLE_MS);
+    }
+    return isWaiting(await this.row(sessionId, BEFORE_WRITE)) ? 'waiting' : holds;
   }
 
-  async deliver(sessionId, { entry, row }, { parts, text, clientId, command, dialog, left }, put) {
+  /** True when the message was tracked and the transcript has shown it since. */
+  alreadySeen(clientId) {
+    return Boolean(clientId) && !this.delivery.get(clientId);
+  }
+
+  async deliver(sessionId, { entry, row }, { parts, text, clientId, command, dialog }, put) {
     // Background agents that go on after the turn do not count: the CLI is at its prompt and takes the message at once.
     const queued = turnRunning(row);
     // Seen meanwhile, in the copy an earlier try typed: a second one would enter it twice.
-    const alreadySeen = () => Boolean(clientId) && !this.delivery.get(clientId);
-    if (alreadySeen()) return { status: 'sent' };
+    if (this.alreadySeen(clientId)) return { status: 'sent' };
     if (queued && clientId) this.delivery.queued(clientId);
     if (!queued) this.stopped.delete(sessionId);
-    if (!queued && left !== undefined) {
-      if (!await this.clearBox(sessionId, put, left)) return refused('waiting');
-      if (alreadySeen()) return { status: 'sent' };
-    }
     let sentAt = this.now();
     if (command) this.commanded.set(sessionId, text);
     else this.commanded.delete(sessionId);
@@ -660,8 +673,9 @@ class InputChannel {
           return { status: 'queued' };
         }
         if (command) break;
-        if (!await this.clearBox(sessionId, put, text)) break;
-        // The first write may have been taken while the box was cleared.
+        // Over a draft, or a box that cannot be read, nothing is written again: it is Not sent, with Retry.
+        if (!['ours', 'empty'].includes(await this.emptyBox(sessionId, put, text))) break;
+        // The first write may have been taken meanwhile.
         if (await this.arrived(sessionId, sentAt)) return sent();
         sentAt = this.now();
         for (const part of parts) put(part);

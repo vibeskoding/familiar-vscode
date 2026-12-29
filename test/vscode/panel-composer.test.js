@@ -3,6 +3,7 @@
 // does (send, stop, mode, model, attach, paste, mention, menu rows), the refusals, and teardown. No terminal, no CLI, no real ~/.claude.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { NOTES: BOX_NOTE } = require('../../src/core/prompt-box');
 const fs = require('fs');
 const path = require('path');
 
@@ -186,6 +187,23 @@ test('send: the text goes through the channel as one message with its client id;
     assert.deepEqual(panel.got('composer.attachments').at(-1).items, [], 'sent chips are gone');
   } finally {
     fs.rmSync(path.join(DOCS, 'notes.md'), { force: true });
+    t.cleanup();
+  }
+});
+
+test('send: over a draft in the CLI\'s box the text comes back with the reason; a box that could not be read is said once the message is out', async () => {
+  const { t, panel, input } = await open();
+  try {
+    input.state.sendResult = { status: 'refused', reason: 'draft' };
+    panel.send({ v: 1, type: 'composer.send', text: 'continue', clientId: 'c1', attachments: [] });
+    await waitFor(() => panel.got('input.refused').length > 0, 'the refusal');
+    assert.deepEqual(panel.got('input.refused').map((m) => [m.clientId, m.reason]), [['c1', 'draft']]);
+    assert.deepEqual(notices(panel).filter(Boolean), [BOX_NOTE.draft]);
+    input.state.sendResult = { status: 'sent', boxUnread: true };
+    panel.send({ v: 1, type: 'composer.send', text: 'hi', clientId: 'c2', attachments: [] });
+    await waitFor(() => notices(panel).includes(BOX_NOTE.unread), 'the note');
+    assert.equal(panel.got('input.refused').length, 1);
+  } finally {
     t.cleanup();
   }
 });

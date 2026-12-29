@@ -13,15 +13,16 @@ const DEBOUNCE_MS = 100;
 class NeedWatch {
   /**
    * `entries()` are the open tabs, `mark(entry, on)` sets the listing's need of one, `refresh()` asks for a new listing when a
-   * need ended. `watch` is a test seam. `life` closes the watcher at deactivation.
+   * need ended, `looked(entries)` is told of every look at the folder. `watch` is a test seam. `life` closes the watcher at deactivation.
    */
-  constructor({ configDir, life, entries, mark, refresh = NOOP, watch = fs.watch }) {
+  constructor({ configDir, life, entries, mark, refresh = NOOP, looked = NOOP, watch = fs.watch }) {
     this.dir = path.join(configDir, 'sessions');
     this.files = new SessionFiles(configDir, { scanMs: 0, sleep: (ms) => life.sleep(ms) });
     this.life = life;
     this.entries = entries;
     this.mark = mark;
     this.refresh = refresh;
+    this.looked = looked;
     this.watch = watch;
     this.watcher = undefined;
     this.timer = undefined;
@@ -43,6 +44,7 @@ class NeedWatch {
     if (this.timer) return;
     this.timer = this.life.setTimeout(() => {
       this.timer = undefined;
+      this.looked(this.entries());
       this.check().catch(NOOP);
     }, DEBOUNCE_MS);
   }

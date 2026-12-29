@@ -17,6 +17,10 @@ If the section shows a card that says agent view is off, follow the card: see [w
 
 Otherwise, run `claude agents` in a terminal. If it fails or shows nothing, the CLI has no background sessions or does not support them. Familiar needs `claude agents` and `claude --bg`.
 
+## Messages rewound in the terminal still show in the chat
+
+Claude Code writes nothing down when you rewind, so Familiar reads it from the session's screen. That works for a background session on Linux or macOS with a verified CLI version. In a session that runs directly in a terminal, on Windows, or when the screen does not say clearly what was rewound, the messages leave the chat with your next message.
+
 ## Rewind, card buttons or the live reply are off
 
 With a Claude Code CLI version that Familiar has not verified, a notice says once per version which features are off: Rewind, the card buttons that type into a waiting session, and the line-by-line reply (Linux and macOS). The CLI updates itself, so check `claude --version` against [SUPPORT.md](../SUPPORT.md#what-is-supported). Use **Open in Terminal** meanwhile.

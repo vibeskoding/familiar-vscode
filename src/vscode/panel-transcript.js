@@ -52,10 +52,10 @@ const NO_STREAM = Object.freeze({ sync() {}, drop() {}, record: () => '', curren
 class Transcripts {
   /**
    * `post(entry, message)` and `update(entry, patch)` of the container, `rowsOf(entry)` (rows of the entry's session), `configDir`, `store`
-   * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `chatKey(entry)` (the name of the chat's copy on the client), `onGrow(entry)` (called after new records were sent), `settle(entry, items)` (the waiting bubbles those items replace), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
+   * (a Memento for the bookmarks), `beforeInit(entry, tx)` (awaited before a list is read for the page), `onInit(entry)` (called each time a page has been given its list), `chatKey(entry)` (the name of the chat's copy on the client), `onGrow(entry)` (called after new records were sent), `settle(entry, items)` (the waiting bubbles those items replace), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
    * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
-  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, chatKey = () => undefined, onGrow = NOOP, onText = NOOP, settle = () => [], open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS, attachmentsDir }) {
+  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), beforeInit = NOOP, onInit = NOOP, chatKey = () => undefined, onGrow = NOOP, onText = NOOP, settle = () => [], open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS, attachmentsDir }) {
     this.loadTimeoutMs = loadTimeoutMs;
     this.home = home;
     this.stats = stats;
@@ -68,6 +68,7 @@ class Transcripts {
     this.rowsOf = rowsOf;
     this.configDir = configDir;
     this.bookmarks = bookmarks;
+    this.beforeInit = beforeInit;
     this.onInit = onInit;
     this.chatKey = chatKey;
     this.onGrow = onGrow;
@@ -259,6 +260,7 @@ class Transcripts {
    */
   async sendInit(entry, tx, { partial = false, history } = {}) {
     const { session } = tx;
+    await this.beforeInit(entry, tx);
     tx.missing = tx.missing && session.size === 0;
     // The page keeps its own place when the older history arrives.
     const scroll = history === undefined ? entry.state.scroll || null : null;

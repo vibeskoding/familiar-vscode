@@ -14,6 +14,9 @@
 // Complexity: n records, B bytes. `update` O(new bytes) time and O(CHUNK + RENDER_CAP) space; an append that continues the chain
 // is O(1) for the chain and O(length of the current turn) for the entries; a branch (rewind) rebuilds the chain in O(n).
 // Space is O(n): about ten numbers per record plus one uuid key.
+//
+// The CLI writes nothing at the moment of a rewind (observed on 2.1.357): only the next prompt branches. Until then `cutBefore` takes the rewound
+// records off the chain, for whoever saw the rewind elsewhere (rewound.js), and what is written next confirms or undoes that (`settleCut`).
 const { openRegular } = require('./util');
 const { notificationsOf, launchOf } = require('./task-notes');
 const { shellRecord } = require('./shell-record');
@@ -52,6 +55,9 @@ const TYPE_RE = /"type":"([^"\\]{1,80})"/;
 const SUBTYPE_RE = /"subtype":"([^"\\]{1,80})"/;
 const UUID_RE = /"uuid":"([0-9A-Za-z-]{1,64})"/;
 const PARENT_RE = /"parentUuid":"([0-9A-Za-z-]{1,64})"/;
+/** The parent of the first record of a conversation; a compaction has it too, and then names the record before it as `logicalParentUuid`. */
+const NO_PARENT = '"parentUuid":null';
+const LOGICAL_PARENT = '"logicalParentUuid":"';
 const TIME_RE = /"timestamp":"([0-9TZ:.+-]{10,40})"/;
 const FIRST_BLOCK_RE = /"content":\[\{"type":"([a-z_]{1,40})"/;
 const TOOL_RESULT = '"type":"tool_result"';
@@ -157,6 +163,7 @@ function classify(head, view, big) {
     out.kind = sub && sub[1] === 'compact_boundary' ? K.COMPACT : K.SKIP;
   }
   if (out.uuid === undefined && view && CONVERSATION_TYPES.has(name)) fillIdentity(out, doc, view);
+  out.root = out.kind === K.USER && out.parent === undefined && text.includes(NO_PARENT) && !text.includes(LOGICAL_PARENT);
   return out;
 }
 
@@ -281,6 +288,10 @@ class TranscriptIndex {
     this.chainPos = [];
     this.entries = [];
     this.branched = false;
+    /** The records `cutBefore` took off the chain, until the next one shows whether the CLI really left them: `{ at, recs, set }`. */
+    this.cut = undefined;
+    /** The first record is a prompt with no parent: a later one like it starts over. */
+    this.rooted = false;
     this.truncated = false;
     this.shellPrompt = new Map();
     this.toolMeta = new Map();
@@ -348,20 +359,60 @@ class TranscriptIndex {
 
   /**
    * Take the record `uuid` and all after it off the chain (the CLI rewound to before it, and writes nothing until the next prompt, which then
-   * branches as usual). False when it is not on the chain. O(chain).
+   * branches as usual). With `last` (`lastUuid` when the rewind was seen) only while nothing was said since. False when it is not done. O(chain).
    */
-  cutBefore(uuid) {
+  cutBefore(uuid, last) {
     const rec = this.byUuid.get(uuid);
     const pos = rec === undefined ? -1 : this.chainPos[rec];
-    if (pos < 0) return false;
+    if (pos < 0 || (last !== undefined && this.lastUuid() !== last)) return false;
+    // A second rewind further back: what the first one took off comes after what this one takes.
+    const recs = this.chain.slice(pos).concat(this.cut ? this.cut.recs : []);
+    this.cut = { at: pos, recs, set: new Set(recs) };
+    this.shorten(pos);
+    this.rebuild();
+    return true;
+  }
+
+  /** Put back what `cutBefore` took off: the CLI has those messages again. False when there is nothing to put back. O(chain). */
+  uncut() {
+    if (!this.cut) return false;
+    this.restoreCut();
+    this.rebuild();
+    return true;
+  }
+
+  restoreCut() {
+    const { at, recs } = this.cut;
+    this.cut = undefined;
+    this.chain = [...this.chain.slice(0, at), ...recs, ...this.chain.slice(at)];
+    for (let p = at; p < this.chain.length; p += 1) this.chainPos[this.chain[p]] = p;
+  }
+
+  /** End the chain before position `pos`. O(records taken off). */
+  shorten(pos) {
     for (let i = pos; i < this.chain.length; i += 1) this.chainPos[this.chain[i]] = -1;
     this.chain.length = pos;
+  }
+
+  /** Every entry anew after the chain changed under them: a new list. O(chain). */
+  rebuild() {
     this.entries = [];
     this.buildFrom(0);
     this.markLast(0);
     markFolds(this.entries, 0, (entry) => this.wakeRole(entry));
     this.epoch += 1;
-    return true;
+  }
+
+  /** The uuid of the newest record of the chain that is drawn, or undefined. O(skipped records at the end). */
+  lastUuid() {
+    for (let p = this.chain.length - 1; p >= 0; p -= 1) if (this.kind[this.chain[p]] !== K.SKIP) return this.uuid[this.chain[p]];
+    return undefined;
+  }
+
+  /** The time (ms) of the newest record that has one, of any type, or 0. O(records without a time at the end). */
+  lastTime() {
+    for (let at = this.time.length - 1; at >= 0; at -= 1) if (this.time[at] > 0) return this.time[at];
+    return 0;
   }
 
   /**
@@ -471,7 +522,7 @@ class TranscriptIndex {
       return true;
     }
     this.byUuid.set(c.uuid, at);
-    this.link(at, c.kind, parentAt);
+    this.link(at, c, parentAt);
     return true;
   }
 
@@ -525,19 +576,35 @@ class TranscriptIndex {
   }
 
   /**
-   * Put record `at` on the active chain. A record that continues the newest one, or whose parent is unknown (a null parent, a
-   * parent in a sidechain), is appended. A real user prompt or a compaction whose parent is an older record is a new branch (a
-   * rewind): the chain is rebuilt from that parent. Assistant and tool records are never branches: their parent is often a
-   * sibling written a moment before (parallel tool calls). O(1), or O(chain) for a branch.
+   * What record `at` says about a cut: the first one that continues a record on the chain confirms it, one that continues a record taken off
+   * undoes it (the CLI brings rewound messages back when it is closed before the next prompt). A skipped record says nothing: a hook of the
+   * old turn may still end. O(1), or O(chain) to undo.
    */
-  link(at, kind, parentAt) {
-    const leaf = this.chain.length ? this.chain[this.chain.length - 1] : -1;
-    const branch = parentAt >= 0 && parentAt !== leaf && (kind === K.USER || kind === K.COMPACT) && this.chainPos[parentAt] >= 0;
-    if (branch) {
-      for (let i = this.chainPos[parentAt] + 1; i < this.chain.length; i += 1) this.chainPos[this.chain[i]] = -1;
-      this.chain.length = this.chainPos[parentAt] + 1;
+  settleCut(kind, parentAt) {
+    if (!this.cut || kind === K.SKIP) return;
+    if (this.cut.set.has(parentAt)) {
+      this.restoreCut();
       this.branched = true;
     }
+    this.cut = undefined;
+  }
+
+  /**
+   * Put record `at` (`c` of classify) on the active chain. A record that continues the newest one, or whose parent is unknown (a parent in a
+   * sidechain, the null parent of a compaction), is appended. A real user prompt or a compaction whose parent is an older record is a new branch
+   * (a rewind): the chain is rebuilt from that parent. A prompt with no parent at all starts over when the conversation began with one like it (a
+   * rewind to the first message). Assistant and tool records are never branches: their parent is often a sibling written a moment before
+   * (parallel tool calls). O(1), or O(chain) for a branch.
+   */
+  link(at, c, parentAt) {
+    this.settleCut(c.kind, parentAt);
+    const leaf = this.chain.length ? this.chain[this.chain.length - 1] : -1;
+    const branch = parentAt >= 0 && parentAt !== leaf && (c.kind === K.USER || c.kind === K.COMPACT) && this.chainPos[parentAt] >= 0;
+    if (branch || (c.root && this.rooted)) {
+      this.shorten(branch ? this.chainPos[parentAt] + 1 : 0);
+      this.branched = true;
+    }
+    if (c.root && !this.chain.length) this.rooted = true;
     this.chainPos[at] = this.chain.length;
     this.chain.push(at);
   }

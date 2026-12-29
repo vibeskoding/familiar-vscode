@@ -36,6 +36,7 @@ const { PanelCards } = require('./panel-cards');
 const { loadKeysBounded } = require('./hook-keys');
 const { openChanges } = require('./panel-changes');
 const { PanelRewind } = require('./panel-rewind');
+const { RewoundWatch } = require('./panel-rewound');
 const { PanelCommands } = require('./panel-commands');
 const { PanelComposer } = require('./panel-composer');
 const { PanelDigest } = require('./panel-digest');
@@ -148,6 +149,7 @@ class ChatPanels {
       entries: () => this.entries.values(),
       mark: (entry, on) => this.badge.mark(entry, 'waiting', on),
       refresh: () => { if (jobs && jobs.refresh) jobs.refresh(); },
+      looked: (entries) => this.rewound.checkAll(entries),
     });
     this.events = new vscode.EventEmitter();
     this.onDidEmit = this.events.event;
@@ -184,7 +186,9 @@ class ChatPanels {
       configDir,
       store: context.globalState,
       bookmarks: this.bookmarks,
+      beforeInit: (entry, tx) => this.rewound.beforeInit(entry, tx),
       onInit: (entry) => {
+        this.rewound.check(entry).catch(NOOP);
         this.followFolder(entry).catch(NOOP);
         this.bookmarkPanes.flushReveal(entry);
         this.digest.onInit(entry);
@@ -201,6 +205,8 @@ class ChatPanels {
         this.composer.onGrow(entry);
       },
     });
+    // A rewind the transcript does not tell yet: made in the session's terminal, or in the panel.
+    this.rewound = new RewoundWatch({ transcripts: this.transcripts, files: this.needWatch.files, input, memento: context.workspaceState, life });
     this.bookmarkPanes = new BookmarkPanes({
       post: (entry, message) => this.post(entry, message),
       bookmarks: this.bookmarks,
@@ -280,7 +286,7 @@ class ChatPanels {
       memento: context.globalState, life,
     }).register(this.router);
     // The words of this chat: the History popover and the Up-arrow recall, from one text index per panel.
-    const rewind = new PanelRewind({ transcripts: this.transcripts, input, composer: this.composer, post: (entry, message) => this.post(entry, message) }).register(this.router);
+    const rewind = new PanelRewind({ transcripts: this.transcripts, rewound: this.rewound, input, composer: this.composer, post: (entry, message) => this.post(entry, message) }).register(this.router);
     // A bare slash command never ends on a screen only the terminal shows: the panel's own control or view instead.
     this.composer.commands = new PanelCommands({
       post: (entry, message) => this.post(entry, message), composer: this.composer, rewind, input, configDir,

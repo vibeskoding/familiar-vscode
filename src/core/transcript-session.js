@@ -646,8 +646,13 @@ class TranscriptSession {
   }
 
   /** The CLI rewound to before the record `uuid` (see `TranscriptIndex.cutBefore`). */
-  cutBefore(uuid) {
-    return this.locked(() => this.index.cutBefore(uuid));
+  cutBefore(uuid, last) {
+    return this.locked(() => this.index.cutBefore(uuid, last));
+  }
+
+  /** The CLI has the messages of a rewind again (see `TranscriptIndex.uncut`). */
+  uncut() {
+    return this.locked(() => this.index.uncut());
   }
 
   /**

@@ -2,7 +2,7 @@
 
 Approved: 2026-12-29
 Owner: ifundeasy
-Commit: 8fc6491d
+Commit: 61cf8602
 CLI range: 2.1.348 to 2.2.0
 
 Recorded by Claude Code for the owner's release request of 2026-12-29 ("jika sudah nanti langsung rilis aja", about version 2.4.0), with the owner's own
@@ -15,7 +15,7 @@ session found again by its job id, plan comments following /clear, a message hel
 reads.
 Security review by a separate reviewer, 2026-12-29: GO for e9a5886f..a025a4b5 (src, media and package.json, mostly static), no High or Medium finding;
 three Low findings, of which the box clearing is fixed in 6bb66968 and two are kept for the next version. The later popup commits and 6bb66968 had a code
-review, not a second security review; neither did the three commits after them (eb0721d7, dfca1143, 8fc6491d).
+review, not a second security review; neither did the four commits after them (eb0721d7, dfca1143, 8fc6491d, 61cf8602).
 The tests run for this release are those of the changed and related code only (owner, 2026-12-25).
 
 B5 dialog signatures: accepted for CLI 2.1.348 and 2.1.357, including the diff-pane cut (a key needs the pane's border on every row beside it).

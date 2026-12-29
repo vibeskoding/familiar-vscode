@@ -32,8 +32,9 @@ async function open({ kind = 'bg', supported = true, status = 'busy', input: ext
     run.looks.push(job.jobId);
     return typeof run.shown === 'function' ? run.shown() : run.shown;
   };
-  /** What the CLI writes when the session's status changes. */
-  run.say = (now, waitingFor) => fs.writeFileSync(path.join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: sid(1), kind, status: now, waitingFor, statusUpdatedAt: Date.now() }));
+  run.sessionFile = path.join(sessions, `${process.pid}.json`);
+  /** What the CLI writes when the status changes; `session`: the one the process has open. */
+  run.say = (now, waitingFor, session = 1) => fs.writeFileSync(run.sessionFile, JSON.stringify({ pid: process.pid, sessionId: sid(session), kind, status: now, waitingFor, statusUpdatedAt: Date.now() }));
   run.say(status);
   const dir = path.join(t.configDir, 'projects', 'p');
   run.file = path.join(dir, `${sid(1)}.jsonl`);
@@ -194,12 +195,12 @@ test('a remembered rewind is dropped once something was said since, and the mess
     run.entry.looks = undefined;
     await rewound.check(run.entry);
     await run.shows(4);
-    rewound.isAlive = () => false;
+    fs.rmSync(run.sessionFile);
     await rewound.check(run.entry);
     await run.shows(8, 'the messages the CLI has again');
     assert.deepEqual(cuts(), {});
 
-    rewound.isAlive = () => true;
+    run.say('idle');
     rewound.remember(sid(1), { uuid: run.users[2], last: 'an-older-record', pid: process.pid });
     await run.t.panels.transcripts.sendInit(run.entry, run.entry.tx);
     assert.equal(run.inits().at(-1).n, 8);
@@ -247,5 +248,95 @@ test('a rewind made in the panel is remembered too, and its own dialog is not re
     assert.equal(run.t.context.workspaceState.get(CUTS_KEY)[sid(1)].uuid, run.users[1]);
   } finally {
     run.t.cleanup();
+  }
+});
+
+/** A chat cut before its third message, as the watch remembers it. */
+async function rewoundChat() {
+  const run = await open({ status: 'idle' });
+  await run.shows(8);
+  await run.t.panels.rewound.apply(run.entry, { uuid: run.users[2] }, process.pid);
+  await run.shows(4);
+  run.cuts = () => run.t.context.workspaceState.get(CUTS_KEY) || {};
+  return run;
+}
+
+test('the process goes on with another session (/clear), or a later process has its id: the chat has the messages again', async () => {
+  const run = await rewoundChat();
+  try {
+    run.say('idle', undefined, 9);
+    await run.t.panels.rewound.check(run.entry);
+    await run.shows(8);
+    assert.deepEqual(run.cuts(), {});
+  } finally {
+    run.t.cleanup();
+  }
+});
+
+test('a session left while its tab was closed opens whole, also when the process has it open again', async () => {
+  for (const back of [false, true]) {
+    const run = await rewoundChat();
+    try {
+      run.panel.dispose();
+      run.say('idle', undefined, 9);
+      if (back) {
+        run.t.panels.rewound.checkAll([]);
+        await waitFor(() => !run.cuts()[sid(1)], 'the rewind forgotten');
+        run.say('idle');
+      }
+      const panel = await run.t.open(1, { id: JOB, kind: 'background' });
+      await waitFor(() => panel.got('transcript.init').some((m) => m.n > 0), 'the list');
+      assert.equal(panel.got('transcript.init').at(-1).n, 8);
+      assert.deepEqual(run.cuts(), {});
+    } finally {
+      run.t.cleanup();
+    }
+  }
+});
+
+test('a session file caught half written does not bring the messages back', async () => {
+  const run = await rewoundChat();
+  const { rewound } = run.t.panels;
+  try {
+    const whole = fs.readFileSync(run.sessionFile, 'utf8');
+    fs.writeFileSync(run.sessionFile, whole.slice(0, 20));
+    const { sleep } = rewound.life;
+    rewound.life.sleep = async () => fs.writeFileSync(run.sessionFile, whole);
+    assert.equal(await rewound.forgetLeft(sid(1)), false);
+    rewound.life.sleep = sleep;
+    assert.equal(run.cuts()[sid(1)].uuid, run.users[2]);
+    assert.equal(run.entry.tx.session.size, 4);
+  } finally {
+    run.t.cleanup();
+  }
+});
+
+test('a tab hidden while the screen is read is looked at again when it shows; one that shows by then takes what was read', async () => {
+  for (const shownFirst of [false, true]) {
+    const run = await open();
+    const show = async () => {
+      run.panel.show();
+      const { length } = run.inits();
+      run.panel.send({ v: 1, type: 'ready' });
+      await waitFor(() => run.inits().length > length, 'the list of the page');
+    };
+    try {
+      await run.shows(8);
+      run.shown = async () => {
+        if (run.looks.length > 1) return screen('three');
+        run.panel.hide();
+        if (shownFirst) await show();
+        return screen('three');
+      };
+      run.say('idle');
+      if (!shownFirst) {
+        await waitFor(() => run.looks.length === 1 && !run.entry.looks, 'the look that was lost');
+        await show();
+      }
+      await run.shows(4);
+      assert.equal(run.looks.length, shownFirst ? 1 : 2);
+    } finally {
+      run.t.cleanup();
+    }
   }
 });

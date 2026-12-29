@@ -13,7 +13,8 @@ A rewind made in the terminal now shows in the chat at once. 73 commands and 27 
 ### Fixed
 
 - Chat panel: when you rewind a session in its terminal (Esc twice or `/rewind`, then a restore of the conversation), the rewound messages leave the chat, History, the decision list and the saved copy of the chat within about a second. They stayed until your next message in the terminal. Claude Code writes nothing down at a rewind, so Familiar looks once at the session's screen when a dialog closes; it types nothing, and removes nothing when it is not sure. This needs a background session on Linux or macOS and a verified Claude Code version. In any other session, such as `claude` run directly in a terminal, the chat still follows with your next message. The changes list keeps the edits, because restoring the conversation leaves your files as they are.
-- Chat panel: a rewind made in the chat or found in the terminal stays after Reload Window. The rewound messages came back until your next message. When the session ends before that message, Claude Code itself brings them back, and so does the chat.
+- Chat panel: a rewind made in the chat or found in the terminal stays after Reload Window. The rewound messages came back until your next message. When the session ends, or its terminal goes on with another session (`/clear`), before that message, Claude Code itself brings them back, and so does the chat.
+- Chat panel: a command (`/model`) or a shell line (`!ls`) typed after a rewind no longer keeps the rewound messages in the chat for good.
 - Chat panel: after a rewind to the very first message, the next message starts the chat over. The old messages could stay above it for good.
 
 ## [2.4.0] - 2026-12-29

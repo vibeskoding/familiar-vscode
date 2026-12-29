@@ -35,6 +35,38 @@ function talk({ start = true } = {}) {
   return { t, root, users, ends };
 }
 
+const MODEL = '<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args>';
+
+/** What the CLI writes for something typed that is no prompt, off the record `parent`, and whether it starts a turn of its own. */
+const TYPED = {
+  /** `/model` or `/rename` of an idle session. */
+  'a system command': (t, parent) => {
+    t.add('system', { subtype: 'local_command', content: MODEL, level: 'info' }, { parent });
+    t.add('system', { subtype: 'local_command', content: '<local-command-stdout>Set model</local-command-stdout>', level: 'info' });
+  },
+  'a user command': (t, parent) => {
+    t.user(MODEL, { parent });
+    t.user('<local-command-stdout>Set model</local-command-stdout>');
+  },
+  /** `!echo hi` on 2.1.357: the output is answered. */
+  'a shell line': (t, parent) => {
+    t.user('<bash-input>echo hi</bash-input>', { parent });
+    t.user('<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>');
+    t.text('hi');
+    endTurn(t);
+  },
+};
+
+/** The texts of the messages of the list, commands and shell lines left out. */
+async function said(file) {
+  const session = new TranscriptSession({ file });
+  await session.refresh();
+  await session.backfill();
+  const texts = [];
+  for (let i = 0; i < session.size; i += 1) if (session.index.entries[i].kind === E.USER) texts.push(await session.textOf(i));
+  return texts;
+}
+
 async function indexOf(t) {
   const file = path.join(tempDir('transcript-'), 's.jsonl');
   fs.writeFileSync(file, t.text_());
@@ -157,4 +189,87 @@ test('a session whose file is only read from its end keeps the cut for the calle
   assert.equal(session.size, 4);
   assert.equal(await session.uncut(), true);
   assert.equal(session.size, 6);
+});
+
+test('a command or a shell line typed after the rewind hangs off the older record: the rewound messages go, live and in a fresh index', async () => {
+  for (const [name, type] of Object.entries(TYPED)) {
+    const { t, ends } = talk();
+    const { ix, file, append } = await indexOf(t);
+    for (let i = 0; i < 3; i += 1) type(t, i ? t.leaf : ends[0]);
+    t.user('two, better');
+    t.text('reply');
+    await append();
+    assert.equal(ix.entries.filter((e) => e.kind === E.USER).length, 2, name);
+    assert.deepEqual(await said(file), ['one', 'two, better'], name);
+  }
+});
+
+test('the same after a rewind to the first message, when the conversation began with no parent', async () => {
+  for (const [name, type] of Object.entries(TYPED)) {
+    const { t } = talk({ start: false });
+    const { file, append } = await indexOf(t);
+    type(t, null);
+    t.user('anew');
+    await append();
+    assert.deepEqual(await said(file), ['anew'], name);
+  }
+});
+
+test('a remembered cut is made again in a fresh index after a command, and the next prompt confirms it', async () => {
+  for (const start of [true, false]) {
+    const { t, root, users, ends } = talk({ start });
+    const { ix } = await indexOf(t);
+    const last = ix.lastUuid();
+    const again = talk({ start });
+    const at = start ? 1 : 0;
+    TYPED['a system command'](again.t, start ? ends[0] : root);
+    const { ix: fresh, append } = await indexOf(again.t);
+    assert.equal(fresh.cutBefore(users[at], last), true);
+    assert.equal(fresh.size, at * 2);
+    again.t.user('better');
+    await append();
+    assert.deepEqual(kinds(fresh), [...TALK.slice(0, at * 2), E.USER], start ? 'the second message' : 'the first message');
+    assert.equal(fresh.cut, undefined);
+  }
+});
+
+test('what is typed while the conversation goes on drops nothing: a command beside a late hook, a parallel call or a mid-turn message, or after a compaction', async () => {
+  for (const [name, type] of Object.entries(TYPED)) {
+    const { t, ends } = talk({ start: false });
+    // A hook of the last turn ends after the command was typed.
+    type(t, ends[2]);
+    t.add('attachment', { attachment: { type: 'hook_success', hookName: 'Stop' } }, { parent: ends[2] });
+    t.user('four');
+    const start = t.leaf;
+    const a = t.tool('Read', { file_path: '/w/repo/a' });
+    const b = t.tool('Read', { file_path: '/w/repo/b' });
+    t.result(a.id, 'a', { parent: a.uuid });
+    t.midTurn('and this');
+    type(t, a.uuid);
+    t.result(b.id, 'b', { parent: b.uuid });
+    t.text('done');
+    t.user('five');
+    t.add('system', { subtype: 'compact_boundary', content: 'Conversation compacted', logicalParentUuid: t.leaf }, { parent: null });
+    t.summary('What was said');
+    type(t, null);
+    t.user('six');
+    const { ix, file } = await indexOf(t);
+    assert.deepEqual(await said(file), ['one', 'two', 'three', 'four', 'and this', 'five', 'six'], name);
+    assert.ok(ix.chainPos[ix.byUuid.get(start)] >= 0);
+    assert.ok(ix.chainPos[ix.byUuid.get(b.uuid)] >= 0, `${name}: the call written after the command's parent`);
+  }
+});
+
+test('a long run of commands is read in linear time, and walked up to a limit only', async () => {
+  const t = new Transcript();
+  t.user('one');
+  t.text('ok');
+  for (let i = 0; i < 20000; i += 1) TYPED['a user command'](t, t.leaf);
+  t.user('two');
+  const { ix } = await indexOf(t);
+  let reads = 0;
+  ix.parent = new Proxy(ix.parent, { get: (list, key) => { reads += 1; return Reflect.get(list, key); } });
+  ix.branch(0, ix.chain[ix.chain.length - 2]);
+  assert.ok(reads <= 1001, `${reads} steps`);
+  assert.equal(ix.entries.filter((e) => e.kind === E.USER).length, 2);
 });

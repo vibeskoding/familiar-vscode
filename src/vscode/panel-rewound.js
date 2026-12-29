@@ -3,9 +3,9 @@
 // told by panel-rewind.js. Either way the list is cut in the session's one index (TranscriptSession), so the chat, History, the digest, the bookmarks and
 // the client's copy of the chat follow together. The screen is looked at once each time the session became idle later than its newest record, which is
 // what closing a dialog leaves behind; never while it works or waits, and nothing is ever typed. Only a background job has a screen Familiar can read.
-// A cut is remembered with the session's process: it survives Reload Window, and ends with that process, because the CLI then has the messages again.
+// A cut is remembered with the session's process: it survives Reload Window, and ends when that process no longer holds the session (it ended, or went to
+// another session with `/clear`), because the CLI has the messages again when it opens the session next.
 const { Terminal } = require('@xterm/headless');
-const host = require('../core/host');
 const ids = require('../core/ids');
 const { readRewound, findRewound } = require('../core/rewound');
 const { sessionScreen } = require('../core/session-screen');
@@ -19,16 +19,18 @@ const AFTER_RECORD_MS = 1000;
 const DRAWN_MS = 300;
 /** A screen that could not be read (a loaded machine) is looked at again at the next change of a session file, at most this often in all. */
 const MAX_LOOKS = 3;
+/** A session file that is being written says nothing for a moment: it is read again after this long before that is believed. */
+const REREAD_MS = 100;
 /** The kind of a background job in its session file. */
 const JOB_KIND = 'bg';
 
 class RewoundWatch {
   /**
    * `transcripts` (PanelTranscripts), `files` (SessionFiles), `input` (PanelInput: `rewindSupported()`, `claudePath()`), `memento` (of the workspace),
-   * `life`. Test seams: `look(job)` (what the screen of `{ jobId, pid }` shows, as `readRewound`), `isAlive(pid)`.
+   * `life`. Test seam: `look(job)` (what the screen of `{ jobId, pid }` shows, as `readRewound`).
    */
-  constructor({ transcripts, files, input, memento, life, look, isAlive = host.alive }) {
-    Object.assign(this, { transcripts, files, input, memento, life, isAlive });
+  constructor({ transcripts, files, input, memento, life, look }) {
+    Object.assign(this, { transcripts, files, input, memento, life });
     this.look = look || ((job) => screenLook(input, job));
   }
 
@@ -36,12 +38,29 @@ class RewoundWatch {
     return (this.memento && this.memento.get(CUTS_KEY)) || {};
   }
 
-  /** Remember `cut` of the session (undefined: forget it); the cuts of processes that ended go too. O(cuts). */
+  /** Remember `cut` of the session (undefined: forget it). O(cuts). */
   remember(sessionId, cut) {
-    const cuts = this.cuts();
-    if (!this.memento || (!cut && !cuts[sessionId])) return;
-    const kept = Object.entries({ ...cuts, [sessionId]: cut }).filter(([, held]) => held && this.isAlive(held.pid));
-    Promise.resolve(this.memento.update(CUTS_KEY, Object.fromEntries(kept))).catch(NOOP);
+    const { [sessionId]: before, ...others } = this.cuts();
+    if (!this.memento || (!cut && !before)) return;
+    Promise.resolve(this.memento.update(CUTS_KEY, cut ? { ...others, [sessionId]: cut } : others)).catch(NOOP);
+  }
+
+  /** Whether `cut` is still the one remembered: another may have been made during a wait. */
+  isKept(sessionId, cut) {
+    const now = this.cuts()[sessionId];
+    return Boolean(now) && now.uuid === cut.uuid && now.pid === cut.pid;
+  }
+
+  /** Whether the process that made `cut` still has the session open; its id alone says nothing (it may hold another session, or be a later process). */
+  async holds(sessionId, { pid }) {
+    let file = await this.files.read(`${pid}.json`);
+    if (!file) {
+      await this.life.sleep(REREAD_MS);
+      // At deactivation nothing is known, and the cut is for the next window.
+      if (this.life.disposed) return true;
+      file = await this.files.read(`${pid}.json`);
+    }
+    return Boolean(file) && file.sessionId === sessionId.toLowerCase() && this.files.isAlive(pid);
   }
 
   /**
@@ -51,7 +70,9 @@ class RewoundWatch {
   async beforeInit({ state: { sessionId } }, { session, partial }) {
     const cut = this.cuts()[sessionId];
     if (!cut || !session.index.records) return;
-    if (!this.isAlive(cut.pid)) await session.uncut();
+    const isHeld = await this.holds(sessionId, cut);
+    if (!this.isKept(sessionId, cut)) return;
+    if (!isHeld) await session.uncut();
     else if (session.index.cut || await session.cutBefore(cut.uuid, cut.last) || partial) return;
     this.remember(sessionId);
   }
@@ -72,9 +93,20 @@ class RewoundWatch {
     return !entry.disposed && entry.ready && !entry.rewinding && Boolean(entry.tx && entry.tx.inited && !entry.tx.partial);
   }
 
-  /** Look at every tab: a session file changed. */
+  /** A session file changed: look at every tab, and forget the cuts of sessions without one that were left meanwhile. */
   checkAll(entries) {
-    for (const entry of entries) this.check(entry).catch(NOOP);
+    const open = [...entries];
+    for (const entry of open) this.check(entry).catch(NOOP);
+    const shown = new Set(open.map((entry) => entry.state.sessionId));
+    for (const sessionId of Object.keys(this.cuts())) if (!shown.has(sessionId)) this.forgetLeft(sessionId).catch(NOOP);
+  }
+
+  /** Forget the cut of a session its process has left. True when it did. */
+  async forgetLeft(sessionId) {
+    const cut = this.cuts()[sessionId];
+    if (!cut || await this.holds(sessionId, cut) || !this.isKept(sessionId, cut)) return false;
+    this.remember(sessionId);
+    return true;
   }
 
   /** Follow what the session of `entry` did since its newest record. O(1) stats, and one look at the screen after each dialog. */
@@ -89,23 +121,26 @@ class RewoundWatch {
     await this.life.sleep(Math.max(0, job.since + DRAWN_MS - Date.now()));
     if (this.life.disposed) return;
     if (!this.isReady(entry)) {
-      entry.looks = undefined;
+      if (entry.looks === looks) entry.looks = undefined;
       return;
     }
     const { tx } = entry;
     const seen = await this.look(job);
     if (!seen) looks.left = job.left - 1;
     const found = seen && await findRewound(tx.session, seen);
-    if (found && entry.tx === tx && this.isReady(entry)) await this.apply(entry, found, job.pid);
+    if (entry.tx === tx && this.isReady(entry)) {
+      if (found) await this.apply(entry, found, job.pid);
+      return;
+    }
+    // The tab was hidden meanwhile: it is looked at again when it shows, or now when it already does with a new list.
+    if (entry.looks === looks) entry.looks = undefined;
+    await this.check(entry);
   }
 
-  /** The process that rewound is gone before its next prompt: the CLI has the messages again. */
+  /** The process that rewound left the session before its next prompt: the CLI has the messages again. */
   async endCut(entry) {
     const { state: { sessionId }, tx } = entry;
-    const cut = this.cuts()[sessionId];
-    if (!cut || this.isAlive(cut.pid)) return;
-    this.remember(sessionId);
-    if (await tx.session.uncut()) await this.transcripts.sendInit(entry, tx);
+    if (await this.forgetLeft(sessionId) && await tx.session.uncut()) await this.transcripts.sendInit(entry, tx);
   }
 
   /**

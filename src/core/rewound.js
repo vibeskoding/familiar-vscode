@@ -27,6 +27,8 @@ const TELLING_CHARS = 12;
 /** A message drawn only in part (an empty line inside it) is told by this many letters of its start. */
 const PART_CHARS = 20;
 const TAIL_WORDS = 12;
+/** Only the end of a reply is compared: the patterns that read Markdown are quadratic on a hostile text, and a reply has no limit. */
+const MAX_REPLY_CHARS = 4000;
 /** The address of a Markdown link, which a terminal may leave out. */
 const LINK_TARGET = /\]\([^)\n]*\)/g;
 const ANSWERS = new Set([E.ASSISTANT, E.LARGE, E.TOOLS]);
@@ -107,10 +109,10 @@ class Conversation {
     return this.texts.get(i);
   }
 
-  /** The last reply between the message before entry `end` and `end`, or ''. O(entries of the turn). */
+  /** The end of the last reply between the message before entry `end` and `end`, or ''. O(entries of the turn). */
   async replyBefore(end) {
     for (let i = end - 1; i >= 0 && this.entries[i].kind !== E.USER; i -= 1) {
-      if (this.entries[i].kind === E.ASSISTANT || this.entries[i].kind === E.LARGE) return this.textOf(i);
+      if (this.entries[i].kind === E.ASSISTANT || this.entries[i].kind === E.LARGE) return (await this.textOf(i)).slice(-MAX_REPLY_CHARS);
     }
     return '';
   }

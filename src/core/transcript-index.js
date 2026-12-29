@@ -78,6 +78,9 @@ const MAX_NAME = 40;
 const NOTE_TAG = Buffer.from('<task-notification>');
 /** A longer line is not parsed to see whether it is a closing line: a short text with its usage figures is one to two kilobytes. */
 const CLOSING_BYTES = 8192;
+/** Kinds without words of the conversation: a rewind may stand above a run of them (a `/model` typed before the next prompt). At most MAX_WALK are passed. */
+const PASSED_KINDS = new Set([K.SKIP, K.NOTICE, K.SHELLIN, K.SHELLOUT]);
+const MAX_WALK = 1000;
 /** Tools that write the task list (todo-list.js), and the mark of the result of a task creation (it names the new task's id). */
 const TODO_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate']);
 const TODO_RESULT = Buffer.from('"task":{"id"');
@@ -161,9 +164,11 @@ function classify(head, view, big) {
   } else if (name === 'system') {
     const sub = SUBTYPE_RE.exec(text);
     out.kind = sub && sub[1] === 'compact_boundary' ? K.COMPACT : K.SKIP;
+    out.local = Boolean(sub) && sub[1] === 'local_command';
   }
   if (out.uuid === undefined && view && CONVERSATION_TYPES.has(name)) fillIdentity(out, doc, view);
-  out.root = out.kind === K.USER && out.parent === undefined && text.includes(NO_PARENT) && !text.includes(LOGICAL_PARENT);
+  out.typed = out.kind === K.USER || out.kind === K.SHELLIN || out.command === 'command';
+  out.root = (out.typed || out.local === true) && out.parent === undefined && text.includes(NO_PARENT) && !text.includes(LOGICAL_PARENT);
   return out;
 }
 
@@ -290,8 +295,10 @@ class TranscriptIndex {
     this.branched = false;
     /** The records `cutBefore` took off the chain, until the next one shows whether the CLI really left them: `{ at, recs, set }`. */
     this.cut = undefined;
-    /** The first record is a prompt with no parent: a later one like it starts over. */
+    /** The first record was typed and has no parent, and nothing was compacted since: a later one like it starts over. */
     this.rooted = false;
+    /** The typed records that say they have no parent. */
+    this.roots = new Set();
     this.truncated = false;
     this.shellPrompt = new Map();
     this.toolMeta = new Map();
@@ -363,12 +370,17 @@ class TranscriptIndex {
    */
   cutBefore(uuid, last) {
     const rec = this.byUuid.get(uuid);
-    const pos = rec === undefined ? -1 : this.chainPos[rec];
-    if (pos < 0 || (last !== undefined && this.lastUuid() !== last)) return false;
-    // A second rewind further back: what the first one took off comes after what this one takes.
-    const recs = this.chain.slice(pos).concat(this.cut ? this.cut.recs : []);
-    this.cut = { at: pos, recs, set: new Set(recs) };
-    this.shorten(pos);
+    if (rec === undefined || this.chainPos[rec] < 0 || (last !== undefined && this.lastUuid() !== last)) return false;
+    // A second rewind further back takes what the first one took too.
+    if (this.cut) this.restoreCut();
+    const pos = this.chainPos[rec];
+    // What was written since and continues an older record (a `/model` after the rewind) is no part of what the CLI left.
+    const set = new Set([rec]);
+    const rest = this.chain.slice(pos);
+    for (const r of rest) if (this.parent[r] < 0 ? !this.roots.has(r) : set.has(this.parent[r])) set.add(r);
+    this.cut = { at: pos, recs: rest.filter((r) => set.has(r)), set };
+    this.takeOff(pos, this.chain.length);
+    for (const r of rest) if (!set.has(r)) this.append(r);
     this.rebuild();
     return true;
   }
@@ -388,10 +400,17 @@ class TranscriptIndex {
     for (let p = at; p < this.chain.length; p += 1) this.chainPos[this.chain[p]] = p;
   }
 
-  /** End the chain before position `pos`. O(records taken off). */
-  shorten(pos) {
-    for (let i = pos; i < this.chain.length; i += 1) this.chainPos[this.chain[i]] = -1;
-    this.chain.length = pos;
+  /** Take the records at positions [from, to) off the chain. O(records from `from` on). */
+  takeOff(from, to) {
+    const after = this.chain.slice(to);
+    for (let i = from; i < this.chain.length; i += 1) this.chainPos[this.chain[i]] = -1;
+    this.chain.length = from;
+    for (const r of after) this.append(r);
+  }
+
+  append(rec) {
+    this.chainPos[rec] = this.chain.length;
+    this.chain.push(rec);
   }
 
   /** Every entry anew after the chain changed under them: a new list. O(chain). */
@@ -591,22 +610,59 @@ class TranscriptIndex {
 
   /**
    * Put record `at` (`c` of classify) on the active chain. A record that continues the newest one, or whose parent is unknown (a parent in a
-   * sidechain, the null parent of a compaction), is appended. A real user prompt or a compaction whose parent is an older record is a new branch
-   * (a rewind): the chain is rebuilt from that parent. A prompt with no parent at all starts over when the conversation began with one like it (a
-   * rewind to the first message). Assistant and tool records are never branches: their parent is often a sibling written a moment before
-   * (parallel tool calls). O(1), or O(chain) for a branch.
+   * sidechain, the null parent of a compaction), is appended. A prompt or a compaction whose parent is an older record is a new branch (a
+   * rewind): what stands between the two leaves the chain (`branch`). Something typed with no parent at all starts over when the conversation
+   * began with one like it (a rewind to the first message). Assistant and tool records are never branches: their parent is often a sibling
+   * written a moment before (parallel tool calls). O(1), or O(chain) for a branch.
    */
   link(at, c, parentAt) {
     this.settleCut(c.kind, parentAt);
-    const leaf = this.chain.length ? this.chain[this.chain.length - 1] : -1;
-    const branch = parentAt >= 0 && parentAt !== leaf && (c.kind === K.USER || c.kind === K.COMPACT) && this.chainPos[parentAt] >= 0;
-    if (branch || (c.root && this.rooted)) {
-      this.shorten(branch ? this.chainPos[parentAt] + 1 : 0);
-      this.branched = true;
+    if (c.typed && c.root) this.startOver(this.chain.length);
+    else if (c.typed || c.kind === K.COMPACT) this.branch(c.kind, parentAt);
+    if (c.root) this.roots.add(at);
+    if (c.kind === K.COMPACT) this.rooted = false;
+    else if (c.root && !this.chain.length) this.rooted = true;
+    this.append(at);
+  }
+
+  /**
+   * Take off what stands between a typed record and its parent, and between the records above it that hold no words of the conversation and theirs:
+   * a command or a shell line typed after a rewind hangs off the older record, and the prompt after it continues the command. Only a prompt's own
+   * parent is taken at its word; any other gap is a rewind only when something typed stands in it. O(MAX_WALK + records of the gaps).
+   */
+  branch(kind, parentAt) {
+    let sure = kind === K.USER || kind === K.COMPACT;
+    let below = this.chain.length;
+    for (let rec = parentAt, n = 0; rec >= 0 && this.chainPos[rec] >= 0 && n < MAX_WALK; rec = this.parent[rec], n += 1) {
+      const pos = this.chainPos[rec];
+      if (pos < below - 1 && (sure || this.hasTyped(pos + 1, below))) {
+        this.takeOff(pos + 1, below);
+        this.branched = true;
+      }
+      if (!PASSED_KINDS.has(this.kind[rec])) return;
+      if (this.roots.has(rec)) {
+        this.startOver(pos);
+        return;
+      }
+      sure = false;
+      below = pos;
     }
-    if (c.root && !this.chain.length) this.rooted = true;
-    this.chainPos[at] = this.chain.length;
-    this.chain.push(at);
+  }
+
+  /** Something typed at chain position `to` has no parent: what stands before it was rewound, when the conversation began like that. O(chain). */
+  startOver(to) {
+    if (!this.rooted || to === 0) return;
+    this.takeOff(0, to);
+    this.branched = true;
+  }
+
+  /** Whether a prompt, a shell line or a command stands at chain positions [from, to). O(to - from). */
+  hasTyped(from, to) {
+    for (let p = from; p < to; p += 1) {
+      const rec = this.chain[p];
+      if (this.kind[rec] === K.USER || this.kind[rec] === K.SHELLIN || this.commands.get(rec) === 'command') return true;
+    }
+    return false;
   }
 
   /** Entries for the chain positions [startPos, end). A group, a compaction and a reply's text are runs of records. */

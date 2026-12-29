@@ -161,3 +161,15 @@ test('the conversation went on while the screen was compared: nothing is found',
   };
   assert.equal(await findRewound(session, seen), undefined);
 });
+
+test('a reply that is slow to read as Markdown does not hold the window: only its end is compared', async () => {
+  const end = 'more than twelve plain words stand here so only they are compared with it';
+  for (const hostile of [']('.repeat(50000), `a${'\n'.repeat(100000)}b`]) {
+    const { session, users } = await sessionOf([['one', `${hostile}\n${end}`], ['two', 'ok']]);
+    const seen = await drawn([prompt('one'), more(end)], 'two');
+    const cpu = process.cpuUsage();
+    assert.equal((await findRewound(session, seen)).uuid, users[1]);
+    const ms = process.cpuUsage(cpu).user / 1000;
+    assert.ok(ms < 1000, `${Math.round(ms)} ms`);
+  }
+});

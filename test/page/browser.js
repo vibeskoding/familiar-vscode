@@ -259,6 +259,14 @@ class PageSession {
     }
   }
 
+  /**
+   * The layout at rest: every animation that runs once has ended. The load bar and the working marks take several turns (the load bar
+   * ten, 12 seconds), so a wait for every animation would wait for them too.
+   */
+  settled() {
+    return this.evaluate('Promise.all(document.getAnimations().filter((a) => a.effect.getComputedTiming().iterations === 1).map((a) => a.finished.catch(() => undefined))).then(() => true)');
+  }
+
   /** Two animation frames: what the page drew is on screen. */
   frames() {
     return this.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))');

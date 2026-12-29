@@ -56,7 +56,7 @@ async function open(dpr) {
   await page.waitFor('window.familiarComposer', { what: 'the composer' });
   await page.post({ type: 'header.dir', dir: { parent: '~/Developer/', name: 'familiar-vscode', full: '/home/u/Developer/familiar-vscode' } });
   await page.evaluate('document.getElementById("tx-scroller").scrollTop = 1200, true');
-  await page.waitFor('document.getAnimations().length === 0', { what: 'the enter animations to end' });
+  await page.settled();
   await page.frames();
   return page;
 }

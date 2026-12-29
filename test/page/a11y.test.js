@@ -369,7 +369,7 @@ test('reflow: nothing scrolls sideways at 320 and 640 px with the pane, a card, 
         assert.ok(await over() <= 0, `${width}: ${label} open (${await over()} px over)`);
         await page.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })), true');
       }
-      await page.evaluate('Promise.all(document.getAnimations().filter((a) => a.effect.getTiming().iterations !== Infinity).map((a) => a.finished)).then(() => true)');
+      await page.settled();
       const clipped = await page.evaluate(`[...document.querySelectorAll('button, [role=option], textarea')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && !e.closest('[hidden]') && (r.right > window.innerWidth + 1 || r.left < -1); }).map((e) => e.id || e.className)`);
       assert.deepEqual(clipped, [], `${width}: no control sits outside the viewport`);
     } finally {

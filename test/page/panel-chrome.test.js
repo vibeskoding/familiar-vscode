@@ -59,8 +59,7 @@ async function withPage(args, use) {
 }
 
 const box = (page, selector) => page.evaluate(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n || !n.getClientRects().length) return null; const r = n.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; })()`);
-/** The layout at rest: every running entrance animation has ended. */
-const settled = (page) => page.evaluate('Promise.all(document.getAnimations().filter((a) => a.effect.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))).then(() => true)');
+const settled = (page) => page.settled();
 
 async function mouseClick(page, x, y) {
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' });

@@ -1661,6 +1661,33 @@ test('an unconfirmed message is written again only over its own text or an empty
   }
 });
 
+test('Retry of a message whose Enter was lost looks at the box first: its own text or a restored one is cleared, a draft is not', async () => {
+  const answered = [{ type: 'user', timestamp: iso(T0 - 60000), message: { content: 'old' } }, { type: 'assistant', timestamp: iso(T0 - 50000), message: { model: 'm' } }];
+  for (const [box, status, writes] of [['hello', 'sent', [frames.KEYS.clearLine, paste('hello')]], ['hello and my draft', 'refused', []], ['', 'sent', [paste('hello')]]]) {
+    const { channel, log, world } = setup({ records: answered });
+    world.accept = () => false;
+    world.box = undefined;
+    assert.equal((await channel.send(SID, 'hello', { clientId: 'm1' })).status, 'failed');
+    world.accept = () => true;
+    world.box = box;
+    log.writes.length = 0;
+    assert.equal((await channel.retry('m1')).status, status, box);
+    assert.deepEqual(log.writes, writes, box);
+    channel.dispose();
+  }
+  const other = setup();
+  other.world.accept = () => false;
+  other.world.box = undefined;
+  await other.channel.send(SID, 'hello', { clientId: 'm1' });
+  other.world.accept = () => true;
+  other.world.records.push({ type: 'user', timestamp: iso(other.clock.t - 5000), message: { content: 'a later message, stopped' } });
+  other.world.box = 'a later message, stopped';
+  other.log.writes.length = 0;
+  assert.equal((await other.channel.retry('m1')).status, 'sent');
+  assert.deepEqual(other.log.writes, [frames.clearFrame('a later message, stopped'), paste('hello')]);
+  other.channel.dispose();
+});
+
 test('a message of several lines that is not confirmed is cleared whole before it is written again', async () => {
   const { channel, log, world } = setup();
   world.accept = (_text, writeNumber) => writeNumber >= 3;

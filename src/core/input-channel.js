@@ -511,7 +511,8 @@ class InputChannel {
       const typedAt = ticket && ticket.item.typedAt;
       const clears = !turnRunning(got.row) || this.stopped.has(sessionId);
       const records = clears || typedAt !== undefined ? await this.records(sessionId) : [];
-      const left = clears ? this.leftInBox(sessionId, records) : undefined;
+      // An earlier try whose Enter was lost left this very message in the box.
+      const left = clears ? [typedAt === undefined ? undefined : text, this.leftInBox(sessionId, records)].filter((typed) => typed !== undefined) : [];
       // The row read before the settle may be old: read it again before anything is written.
       const fresh = await this.row(sessionId, BEFORE_WRITE);
       if (isWaiting(fresh) || isWaiting(got.row)) return refused('waiting');
@@ -523,7 +524,7 @@ class InputChannel {
         return { status: 'sent' };
       }
       // Seen meanwhile, in the copy an earlier try typed: `deliver` says so, whatever the box holds.
-      const box = left !== undefined && !turnRunning(got.row) && !this.alreadySeen(clientId) ? await this.emptyBox(sessionId, put, left) : 'empty';
+      const box = left.length && !turnRunning(got.row) && !this.alreadySeen(clientId) ? await this.emptyBox(sessionId, put, left) : 'empty';
       if ((box === 'waiting' || box === 'draft') && !this.alreadySeen(clientId)) return refused(box);
       const { dialogOpen, ...sent } = await this.deliver(sessionId, got, { parts, text, clientId, command, dialog }, put);
       if (box === 'unread') sent.boxUnread = true;
@@ -587,15 +588,16 @@ class InputChannel {
   }
 
   /**
-   * Empty the box when it holds `text` and nothing else, looked at right before the keys; then read the row once more: a prompt that opened
-   * meanwhile would take the paste's Enter as its answer. Resolves what boxHolds found, or 'waiting'.
+   * Empty the box when it holds one of `texts` (at least one) and nothing else, looked at right before the keys; then read the row once more: a
+   * prompt that opened meanwhile would take the paste's Enter as its answer. Resolves what boxHolds found, or 'waiting'.
    */
-  async emptyBox(sessionId, put, text) {
+  async emptyBox(sessionId, put, texts) {
     const box = await this.within(Promise.resolve(this.deps.readBox(sessionId)), ROW_MS).catch(() => undefined);
-    const holds = boxHolds(box, text);
+    const own = texts.find((text) => boxHolds(box, text) === 'ours');
+    const holds = boxHolds(box, own === undefined ? texts[0] : own);
     if (holds === 'draft') return holds;
     if (holds === 'ours') {
-      put(frames.clearFrame(text));
+      put(frames.clearFrame(own));
       await this.sleep(CLEAR_SETTLE_MS);
     }
     return isWaiting(await this.row(sessionId, BEFORE_WRITE)) ? 'waiting' : holds;
@@ -674,7 +676,7 @@ class InputChannel {
         }
         if (command) break;
         // Over a draft, or a box that cannot be read, nothing is written again: it is Not sent, with Retry.
-        if (!['ours', 'empty'].includes(await this.emptyBox(sessionId, put, text))) break;
+        if (!['ours', 'empty'].includes(await this.emptyBox(sessionId, put, [text]))) break;
         // The first write may have been taken meanwhile.
         if (await this.arrived(sessionId, sentAt)) return sent();
         sentAt = this.now();

@@ -28,9 +28,9 @@ test.after(async () => {
   if (server) await server.close();
 });
 
-const LABELS = ['Open in Terminal', 'Rename Session', 'Dismiss Background', 'Change Directory', 'Add Directory', 'Manage Directory', '—', 'Compact Conversation', '—', 'Copy Title', 'Copy Session ID', 'Copy Directory', '—', 'Report Issue', 'Delete Session'];
+const LABELS = ['Open in Terminal', 'Rename Session', 'Fork', 'Dismiss Background', 'Change Directory', 'Add Directory', 'Manage Directory', '—', 'Compact Conversation', '—', 'Copy Title', 'Copy Session ID', 'Copy Directory', '—', 'Report Issue', 'Delete Session'];
 const KEYS = { Enter: 13, Escape: 27, Tab: 9, Home: 36, End: 35, ArrowUp: 38, ArrowDown: 40, ' ': 32 };
-const CONTROLS = { addDir: 'enabled', newChat: 'enabled', session: 'enabled', dismiss: 'enabled', terminal: 'enabled', move: 'enabled', compact: 'enabled' };
+const CONTROLS = { addDir: 'enabled', newChat: 'enabled', session: 'enabled', dismiss: 'enabled', terminal: 'enabled', move: 'enabled', compact: 'enabled', fork: 'enabled' };
 
 async function open(width, controls = CONTROLS) {
   const page = await browser.openPage(chrome, server, { width, height: 700, theme: 'vscode-dark' });
@@ -118,13 +118,13 @@ test('choosing an item posts its name only and closes the menu; a switched-off i
       await page.evaluate(`document.getElementById('session-menu-button').click(), document.querySelector('[data-item=${name}]').click(), true`);
       await page.frames();
     };
-    for (const name of ['rename', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete', 'addDir']) await choose(name);
+    for (const name of ['rename', 'fork', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete', 'addDir']) await choose(name);
     const off = await page.evaluate("['dismiss', 'terminal'].map((i) => { const b = document.querySelector(`[data-item=${i}]`); return [b.getAttribute('aria-disabled'), b.title]; })");
     assert.deepEqual(off, [['true', 'Not a background session'], ['true', 'Open in Terminal is turned off in settings']]);
     await choose('dismiss');
     await choose('terminal');
     await page.frames();
-    assert.deepEqual(items(sent), ['menu.run:rename', 'menu.run:changeDir', 'menu.run:copyTitle', 'menu.run:copyId', 'menu.run:copyDir', 'menu.run:delete', 'addDir.pick']);
+    assert.deepEqual(items(sent), ['menu.run:rename', 'menu.run:fork', 'menu.run:changeDir', 'menu.run:copyTitle', 'menu.run:copyId', 'menu.run:copyDir', 'menu.run:delete', 'addDir.pick']);
     assert.ok(sent.every((m) => m.sessionId === undefined && m.path === undefined), 'no id and no path leaves the page');
     await page.post({ type: 'controls', addDir: 'noLive', newChat: 'enabled', dismiss: 'enabled' });
     await page.frames();
@@ -132,6 +132,34 @@ test('choosing an item posts its name only and closes the menu; a switched-off i
     assert.deepEqual(after, ['true', 'false'], 'the menu follows the host');
     await page.post({ type: 'menu.copied' });
     await page.waitFor("document.getElementById('smn-toast').textContent === 'Copied'", { what: 'the toast' });
+  } finally {
+    await page.close();
+  }
+});
+
+test('Fork is off with its reason without a saved conversation, in Restricted Mode and while a fork is made: a click posts nothing', { skip }, async () => {
+  const { page, sent } = await open(600, { ...CONTROLS, fork: 'none' });
+  try {
+    const tryFork = async () => {
+      await page.evaluate("document.getElementById('session-menu-button').click(), document.querySelector('[data-item=fork]').click(), true");
+      const got = await page.evaluate("(() => { const b = document.querySelector('[data-item=fork]'); return [b.getAttribute('aria-disabled'), b.title]; })()");
+      await page.evaluate("document.getElementById('session-menu').hidden || document.getElementById('session-menu-button').click(), true");
+      return got;
+    };
+    const set = async (fork) => {
+      await page.post({ type: 'controls', addDir: 'enabled', newChat: 'enabled', fork });
+      await page.frames();
+    };
+    assert.deepEqual(await tryFork(), ['true', 'Nothing to fork yet: this session has no saved conversation']);
+    await set('untrusted');
+    assert.deepEqual(await tryFork(), ['true', 'Not available in Restricted Mode: trust this workspace first']);
+    await set('busy');
+    assert.deepEqual(await tryFork(), ['true', 'A fork of this session is being made']);
+    assert.deepEqual(items(sent), []);
+    await set('enabled');
+    assert.deepEqual(await tryFork(), ['false', '']);
+    await page.frames();
+    assert.deepEqual(items(sent), ['menu.run:fork']);
   } finally {
     await page.close();
   }

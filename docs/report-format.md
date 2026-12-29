@@ -141,6 +141,7 @@ codes; checked field by field when read.
 | `restore.failed` | manage | error | Restore a deleted session | The restore failed |
 | `move.failed` | manage | error | Move a session to another folder | The move failed |
 | `move.settings` | manage | warning | Move a session to another folder | The previous folder was not added to the project settings |
+| `fork.failed` | manage | error | Fork a session | The fork was not made |
 | `rename.failed` | manage | error | Rename a session | The rename failed |
 | `open.folder` | open | error | Open a session | Its folder is not available |
 | `open.failed` | open | error | Open a session | The session did not open |

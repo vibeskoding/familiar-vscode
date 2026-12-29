@@ -60,6 +60,7 @@ const { ReviewStore } = require('../core/plan-review');
 const { renderCsp } = require('../core/render-csp');
 const { ImageViewer } = require('./panel-image');
 const { PanelMenu } = require('./panel-menu');
+const { SessionFork } = require('./session-fork');
 const { findTab } = require('./panel-changes');
 const { SessionEvents, REASONS, TYPES } = require('../core/session-events');
 const { PANEL_MESSAGES: REPORT_MESSAGES } = require('./report');
@@ -240,7 +241,8 @@ class ChatPanels {
       .on('chat.new', (entry) => this.sessions.newSession(entry));
     // Report Issue: the reporter of the extension (vscode/report.js) sets `this.reporter`; without one these do nothing.
     for (const type of REPORT_MESSAGES) this.router.on(type, (entry, msg) => this.reporter && this.reporter.fromPanel(entry, msg));
-    this.menu = new PanelMenu({ panels: this, jobs, life, configDir }).register(this.router);
+    const fork = new SessionFork({ panels: this, claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined), life, configDir });
+    this.menu = new PanelMenu({ panels: this, jobs, fork, life, configDir }).register(this.router);
     this.copies.register(this.router);
     // ---- E3 ----
     this.transcripts.attach(this.router);

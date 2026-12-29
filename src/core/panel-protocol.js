@@ -96,10 +96,10 @@ const CONTROLS = Object.freeze({
   // The session menu (optional: a host that says nothing leaves an item usable).
   session: { optional: { enum: ['enabled', 'none'] } }, dismiss: { optional: { enum: ['enabled', 'notBackground'] } },
   terminal: { optional: { enum: ['enabled', 'off', 'none'] } }, move: { optional: { enum: ['enabled', 'none'] } },
-  compact: { optional: { enum: ['enabled', 'none'] } },
+  compact: { optional: { enum: ['enabled', 'none'] } }, fork: { optional: { enum: ['enabled', 'none', 'untrusted', 'busy'] } },
 });
 /** The items of the session menu that the host carries out (Add and Manage Directory have messages of their own). */
-const MENU_ITEMS = Object.freeze(['terminal', 'rename', 'dismiss', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete', 'compact']);
+const MENU_ITEMS = Object.freeze(['terminal', 'rename', 'fork', 'dismiss', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete', 'compact']);
 // `short` is the path as it is shown (`~/...` under the home folder); `path` stays the whole one.
 const DIR_ROW = Object.freeze({ path: { string: 32767 }, short: { optional: { string: 32767 } }, source: { enum: ['session', 'settings'] } });
 

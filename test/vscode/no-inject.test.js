@@ -259,7 +259,7 @@ test('S1 the announcement text exists only in handoff.js, and only that file bui
   assert.match(read('vscode/handoff.js'), /model\.panelUri\(vscode\.env\.uriScheme, s\.sessionId, prompt\)/);
 });
 
-test('S2 the CLI is given text after `--` in only four places: the new-session and hand-off prompt builders, /rename and /cd', () => {
+test('S2 the CLI is given text after `--` in only five places: the new-session and hand-off prompt builders, /rename, /cd and the name of a fork', () => {
   const counts = {};
   const gitCalls = [];
   // A `--` in an argument list given to git (`run(git, [...])`) separates git's own options from a path and never reaches the CLI: those lines
@@ -271,7 +271,8 @@ test('S2 the CLI is given text after `--` in only four places: the new-session a
     const n = lines.filter((l) => !GIT_CALL.test(l)).reduce((sum, l) => sum + l.match(/'--',/g).length, 0);
     if (n) counts[file] = n;
   }
-  assert.deepEqual(counts, { 'core/model.js': 3, 'vscode/moving.js': 2 });
+  assert.deepEqual(counts, { 'core/fork-session.js': 1, 'core/model.js': 3, 'vscode/moving.js': 2 });
+  assert.match(read('core/fork-session.js'), /return \['-p', '--resume', sessionId, '--fork-session', [^\n]*'--', `\/rename \$\{name\}`\];/, 'a fork names its own copy, never the original');
   assert.deepEqual(gitCalls, [['core/git-exclude.js', true]], 'git\'s own `--`, before one path, in the excludes check only');
 });
 

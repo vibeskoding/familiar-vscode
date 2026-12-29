@@ -6,9 +6,13 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-## [2.4.2] - 2026-12-30
+## [2.5.0] - 2026-12-30
 
-Code in your own messages now shows as code. 73 commands and 27 settings in total.
+Fork a chat from its menu, and code in your own messages now shows as code. 73 commands and 27 settings in total.
+
+### Added
+
+- Chat panel: **Fork** in the session menu (the three dots of the header) makes a copy of the conversation as a new session, named `Fork of <title>`, and opens it in a new chat tab. The original is only read, whether it is stopped, running, or open in a terminal or another window; nothing is typed into it. The copy keeps its folder and permission mode, starts no turn and shows in Projects at once, or, when its folder is not open in this window, in Background from its first message on. Without a saved conversation, or in Restricted Mode, the item is off and says why.
 
 ### Fixed
 

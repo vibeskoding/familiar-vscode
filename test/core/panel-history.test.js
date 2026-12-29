@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { historyEntries, labelOf, tabTitle, relativeTime, isNamed } = require('../../src/core/panel-history');
+const { historyEntries, labelOf, tabTitle, untagged, relativeTime, isNamed } = require('../../src/core/panel-history');
 
 const NOW = Date.UTC(2026, 11, 22, 12, 0, 0);
 const MIN = 60000;
@@ -109,4 +109,12 @@ test('tabTitle: no tag without an open folder, without a usable folder, or when 
 test('tabTitle: the first folder found among the rows decides, so a Projects row and a listing row of one session agree', () => {
   const rows = [{ sessionId: sid(1), name: 'Fix login' }, { sessionId: sid(1), cwd: abs('/work/other') }];
   assert.equal(tabTitle(rows, [abs('/work/app')]), 'Fix login · other');
+});
+
+test('untagged: takes off the folder tag of a tab title and nothing else', () => {
+  const cwd = abs('/other/tools');
+  assert.equal(untagged(tabTitle([{ sessionId: 's', name: 'Fix login', cwd }], [abs('/work/app')]), cwd), 'Fix login');
+  assert.equal(untagged('Fix login', cwd), 'Fix login', 'no tag');
+  assert.equal(untagged('Fix · login', cwd), 'Fix · login', 'a separator of the title itself');
+  assert.equal(untagged('Fix login · tools', undefined), 'Fix login · tools', 'no folder known');
 });

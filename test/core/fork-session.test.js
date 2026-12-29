@@ -16,6 +16,7 @@ test('the arguments copy the session with one local command and load nothing of 
   assert.equal(args[args.indexOf('--setting-sources') + 1], 'user', 'the project\'s settings (hooks, apiKeyHelper) are not read');
   assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), { disableAllHooks: true });
   assert.ok(args.includes('--strict-mcp-config'), 'no MCP server of the folder starts');
+  assert.equal(args[args.indexOf('--tools') + 1], '', 'no tool');
   assert.deepEqual(args.slice(-2), ['--', '/rename Fork of T'], 'the prompt follows the separator, as one argument');
   for (const flag of ['--bg', '--no-session-persistence', '--permission-mode', '--dangerously-skip-permissions']) assert.equal(args.includes(flag), false, flag);
 });
@@ -39,8 +40,8 @@ test('the answer names the new session', () => {
   assert.deepEqual(fork.forkResult(answer(), SOURCE), { ok: true, sessionId: COPY });
 });
 
-test('an answer without a new session is no fork: the original\'s own id, no id, a bad id, another shape, no JSON', () => {
-  for (const out of [answer({ session_id: SOURCE }), answer({ session_id: undefined }), answer({ session_id: '../../x' }), answer({ session_id: 7 }), 'null', '[]', '7', '', 'renamed', undefined]) {
+test('an answer without a new session is no fork: the original\'s own id, no id, a bad id, a /rename that did not run as a command, another shape, no JSON', () => {
+  for (const out of [answer({ session_id: SOURCE }), answer({ session_id: undefined }), answer({ session_id: '../../x' }), answer({ session_id: 7 }), answer({ local_command: undefined }), answer({ local_command: 'compact' }), answer({ local_command: true }), 'null', '[]', '7', '', 'renamed', undefined]) {
     assert.deepEqual(fork.forkResult(out, SOURCE), NOT_AN_ANSWER, String(out));
   }
 });
@@ -48,4 +49,12 @@ test('an answer without a new session is no fork: the original\'s own id, no id,
 test('an error of the CLI is a reason on one line, whatever else the answer holds', () => {
   assert.deepEqual(fork.forkResult(answer({ is_error: true, result: 'No conversation\n found' }), SOURCE), { ok: false, reason: 'No conversation found' });
   assert.deepEqual(fork.forkResult(answer({ is_error: true, result: { a: 1 } }), SOURCE), NOT_AN_ANSWER);
+});
+
+test('git runs no fsmonitor program for the call, and the git configuration of the environment stays', () => {
+  assert.deepEqual(fork.forkEnv({ PATH: '/bin' }), { PATH: '/bin', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: 'false' });
+  const given = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: '/x/run' };
+  assert.deepEqual(fork.forkEnv(given), { ...given, GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_1: 'core.fsmonitor', GIT_CONFIG_VALUE_1: 'false' }, 'the last one wins');
+  assert.equal(given.GIT_CONFIG_COUNT, '1', 'the given environment is not changed');
+  for (const bad of ['', 'x', '-1', '1.5', undefined]) assert.equal(fork.forkEnv({ GIT_CONFIG_COUNT: bad }).GIT_CONFIG_COUNT, '1', String(bad));
 });

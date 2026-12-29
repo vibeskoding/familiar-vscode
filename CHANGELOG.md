@@ -12,10 +12,11 @@ Fork a chat from its menu, and code in your own messages now shows as code. 73 c
 
 ### Added
 
-- Chat panel: **Fork** in the session menu (the three dots of the header) makes a copy of the conversation as a new session, named `Fork of <title>`, and opens it in a new chat tab. The original is only read, whether it is stopped, running, or open in a terminal or another window; nothing is typed into it. The copy keeps its folder and permission mode, starts no turn and shows in Projects at once, or, when its folder is not open in this window, in Background from its first message on. Without a saved conversation, or in Restricted Mode, the item is off and says why.
+- Chat panel: **Fork** in the session menu (the three dots of the header) makes a copy of the conversation as a new session, named `Fork of <title>`, and opens it in a new chat tab. The original is only read, whether it is stopped, running, or open in a terminal or another window; nothing is typed into it. The copy keeps its folder and permission mode, starts no turn and shows in Projects at once. Without a saved conversation, in Restricted Mode, or when the session's folder is not open in this window, the item is off and says why.
 
 ### Fixed
 
+- Two copies of one compacted chat with the same name stay two sessions. The older one was taken for the chat that the newer one continues, and left the lists.
 - Chat panel: code in your own messages shows as code, as it does in replies. A block between two ` ``` ` or `~~~` lines gets the same code box, with its colours, Copy, Wrap and Open in Editor, and text between one, two or three backticks on one line shows as inline code. Both showed the raw backticks. This holds for sent and waiting messages, the queue, the prompt pinned at the top, side questions and the rewind confirmation. Everything else you type stays exactly as typed, also a backtick or a ` ``` ` line without its partner, and copying a message still gives the characters you typed.
 
 ## [2.4.1] - 2026-12-29

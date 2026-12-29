@@ -137,7 +137,7 @@ test('choosing an item posts its name only and closes the menu; a switched-off i
   }
 });
 
-test('Fork is off with its reason without a saved conversation, in Restricted Mode and while a fork is made: a click posts nothing', { skip }, async () => {
+test('Fork is off with its reason without a saved conversation, in Restricted Mode, outside the open folders and while a fork is made: a click posts nothing', { skip }, async () => {
   const { page, sent } = await open(600, { ...CONTROLS, fork: 'none' });
   try {
     const tryFork = async () => {
@@ -153,6 +153,8 @@ test('Fork is off with its reason without a saved conversation, in Restricted Mo
     assert.deepEqual(await tryFork(), ['true', 'Nothing to fork yet: this session has no saved conversation']);
     await set('untrusted');
     assert.deepEqual(await tryFork(), ['true', 'Not available in Restricted Mode: trust this workspace first']);
+    await set('outside');
+    assert.deepEqual(await tryFork(), ['true', 'Not available: open the folder of this session in this window first']);
     await set('busy');
     assert.deepEqual(await tryFork(), ['true', 'A fork of this session is being made']);
     assert.deepEqual(items(sent), []);

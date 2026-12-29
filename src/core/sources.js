@@ -6,8 +6,7 @@ const path = require('path');
 const host = require('./host');
 const ids = require('./ids');
 const model = require('./model');
-const { forkParentsIn } = require('./projects');
-const { CopyFinder, firstMessageOf } = require('./forks');
+const { CopyFinder, firstMessageOf, forkParentsIn, isSavedFork } = require('./forks');
 const { SingleFlight } = require('./util');
 const { countPending } = require('./work-scan');
 const { SessionFiles } = require('./terminal-waiting');
@@ -316,7 +315,7 @@ class AgentsSource {
     const head = file && await host.readHead(file, host.HEAD_BYTES).catch(() => '');
     if (!head) return undefined;
     const parents = forkParentsIn(head, s.sessionId);
-    if (parents.length) return { marks: { forkedFrom: parents }, settled: true };
+    if (parents.length && !isSavedFork(head)) return { marks: { forkedFrom: parents }, settled: true };
     if (!firstMessageOf(head)) return { marks: {}, settled: false, at: s.lastActivity };
     const copiedFrom = await this.copies.sourceOf(file);
     return { marks: copiedFrom ? { copiedFrom } : {}, settled: true };

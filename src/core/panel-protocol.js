@@ -96,7 +96,7 @@ const CONTROLS = Object.freeze({
   // The session menu (optional: a host that says nothing leaves an item usable).
   session: { optional: { enum: ['enabled', 'none'] } }, dismiss: { optional: { enum: ['enabled', 'notBackground'] } },
   terminal: { optional: { enum: ['enabled', 'off', 'none'] } }, move: { optional: { enum: ['enabled', 'none'] } },
-  compact: { optional: { enum: ['enabled', 'none'] } }, fork: { optional: { enum: ['enabled', 'none', 'untrusted', 'busy'] } },
+  compact: { optional: { enum: ['enabled', 'none'] } }, fork: { optional: { enum: ['enabled', 'none', 'untrusted', 'outside', 'busy'] } },
 });
 /** The items of the session menu that the host carries out (Add and Manage Directory have messages of their own). */
 const MENU_ITEMS = Object.freeze(['terminal', 'rename', 'fork', 'dismiss', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete', 'compact']);

@@ -57,12 +57,6 @@ function tabTitle(rows, folders) {
   return label === folder ? label : `${label}${FOLDER_TAG_SEPARATOR}${folder}`;
 }
 
-/** The label in a tab title `title` of a session in `cwd`: without the folder tag that `tabTitle` adds. O(length). */
-function untagged(title, cwd) {
-  const tag = `${FOLDER_TAG_SEPARATOR}${model.labelOf({ cwd })}`;
-  return ids.isAbsolutePath(cwd) && title.endsWith(tag) ? title.slice(0, -tag.length) : title;
-}
-
 /**
  * `[{ sessionId, label, cwd, at, time }]` for the sessions in `rows` (listing rows and project rows, mixed), one per session id,
  * newest activity first (ties by label); every session is kept. A row of another shape, a session a newer one continued, and a chat with no
@@ -83,4 +77,4 @@ function historyEntries(rows, now = Date.now()) {
   return entries;
 }
 
-module.exports = { historyEntries, labelOf, tabTitle, untagged, isNamed, relativeTime };
+module.exports = { historyEntries, labelOf, tabTitle, isNamed, relativeTime };

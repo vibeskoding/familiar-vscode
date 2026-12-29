@@ -31,15 +31,16 @@ const records = (sessionId, cwd) => [
 /**
  * A tab of session 1. `row`: what its listing row adds (null: not listed). `saved: false`: no transcript on disk. `run` replaces what the fake CLI does;
  * by default it saves the copy where the real one does. `keptIn(cwd)`: the folder the conversation is kept under, when it is not the listed one.
+ * `folders(cwd, home)`: the folders open in the window.
  */
-async function open({ row = {}, saved = true, run, fake = {}, keptIn } = {}) {
+async function open({ row = {}, saved = true, run, fake = {}, keptIn, folders = (cwd, home) => [cwd, home] } = {}) {
   const configDir = path.join(tempDir('fork-config-'), 'claude');
   const cwd = tempDir('fork-folder-');
   const home = keptIn ? keptIn(cwd) : cwd;
   const fileOf = (sessionId, folder) => path.join(configDir, 'projects', encodeProjectDir(folder), `${sessionId}.jsonl`);
   if (saved) writeJsonl(fileOf(sid(1), home), records(sid(1), home));
   const rows = row ? [{ sessionId: sid(1), cwd, name: TITLE, kind: 'background', id: 'abcd1234', state: 'done', ...row }] : [];
-  const t = setup({ configDir, rows: { sessions: rows }, fake, input: { available: true, claudePath: () => '/fake/claude' } });
+  const t = setup({ configDir, rows: { sessions: rows }, fake: { folders: folders(cwd, home), ...fake }, input: { available: true, claudePath: () => '/fake/claude' } });
   const calls = [];
   const save = (options) => {
     writeJsonl(fileOf(COPY, options.cwd), records(COPY, options.cwd));
@@ -79,6 +80,7 @@ for (const [what, row] of [
       assert.equal(args.at(-1), `/rename Fork of ${TITLE}`);
       assert.equal(options.cwd, w.cwd);
       assert.ok(options.timeoutMs > 0 && options.group === true && options.signal, 'bounded, and it ends with the window');
+      assert.deepEqual([options.env.GIT_CONFIG_KEY_0, options.env.GIT_CONFIG_VALUE_0, options.env.PATH], ['core.fsmonitor', 'false', process.env.PATH]);
       const entry = w.t.panels.entries.get(COPY);
       assert.equal(entry.state.cwd, w.cwd);
       assert.match(w.t.all[1].title, new RegExp(`Fork of ${TITLE}`));
@@ -200,6 +202,33 @@ test('Restricted Mode: the item is off, and a click that comes all the same star
   }
 });
 
+test('a session of a folder that is not open in this window: the item is off, and a click that comes all the same starts nothing', async () => {
+  const w = await open({ folders: () => [tempDir('fork-other-')] });
+  try {
+    assert.equal(forkControl(w.panel), 'outside');
+    w.choose();
+    await waitFor(() => errors(w.t).length > 0, 'the reason');
+    await settled(w);
+    assert.deepEqual(said(w.t), [`"${TITLE}" was not forked: its folder is not open in this window. Open the folder first.`]);
+    assert.equal(w.calls.length, 0);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
+test('the conversation is kept in a folder that is not open in this window, whatever its tab says: nothing starts there', async () => {
+  const w = await open({ keptIn: () => tempDir('fork-moved-'), folders: (cwd) => [cwd] });
+  try {
+    assert.equal(forkControl(w.panel), 'enabled');
+    w.choose();
+    await waitFor(() => errors(w.t).length > 0, 'the reason');
+    assert.match(errors(w.t)[0], /its folder is not open in this window/);
+    assert.equal(w.calls.length, 0);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
 test('the folder of the conversation is gone: nothing starts', async () => {
   const w = await open();
   try {
@@ -213,14 +242,16 @@ test('the folder of the conversation is gone: nothing starts', async () => {
   }
 });
 
+// `sure`: nothing was started, so no copy can exist and the notice does not speak of one.
 const failing = (props) => async () => { throw Object.assign(new Error(props.message), props); };
-for (const [what, run, reason] of [
+for (const [what, run, reason, sure] of [
   ['a failing exit', failing({ code: 1, message: `No conversation found with session ID: ${sid(1)}` }), /No conversation found/],
   ['a failure the CLI prints as JSON', failing({ code: 1, message: 'the program exited with code 1', stdout: JSON.stringify({ is_error: true, result: 'Not logged in' }) }), /Not logged in/],
   ['no answer in time', failing({ code: 'ETIMEDOUT', message: 'timed out' }), /did not answer within 120 s/],
-  ['no program', failing({ code: 'ENOENT', message: 'claude was not found' }), /Claude Code CLI not found/],
-  ['an answer that is not JSON', async () => 'backgrounded', /did not say which session it made/],
-  ['the original\'s own id', async () => answer(sid(1)), /did not say which session it made/],
+  ['no program', failing({ code: 'ENOENT', message: 'claude was not found' }), /Claude Code CLI not found/, 'sure'],
+  ['an answer that is not JSON', async () => 'backgrounded', /did not confirm the copy/],
+  ['the original\'s own id', async () => answer(sid(1)), /did not confirm the copy/],
+  ['a /rename that went to the model', async (options, save) => save(options) && JSON.stringify({ is_error: false, session_id: COPY, result: 'Renamed!' }), /did not confirm the copy/],
   ['a copy that is not on disk', async () => answer(), /did not save the copy/],
 ]) {
   test(`the fork fails (${what}): one notice with the reason, no tab, and it can be tried again`, async () => {
@@ -230,7 +261,8 @@ for (const [what, run, reason] of [
       await waitFor(() => errors(w.t).length > 0, 'the reason');
       await settled(w);
       assert.equal(said(w.t).length, 1);
-      assert.ok(errors(w.t)[0].startsWith(`"${TITLE}" was not forked: `), errors(w.t)[0]);
+      assert.ok(errors(w.t)[0].startsWith(sure ? `"${TITLE}" was not forked: ` : `The fork of "${TITLE}" did not open, but the copy may be in your sessions: `), errors(w.t)[0]);
+      assert.ok(w.changes.includes('changed'), 'the lists are read again: a copy may exist');
       assert.match(errors(w.t)[0], reason);
       assert.equal(tabs(w.t), 1);
       assert.equal(forkControl(w.panel), 'enabled');

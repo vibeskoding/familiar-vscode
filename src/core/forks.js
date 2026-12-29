@@ -3,6 +3,8 @@
 // also continues a conversation in a new session id by copying the records, rewriting their session id and leaving no mark
 // (seen on real transcripts, CLI 2.1.330 to 2.1.353). What such a copy shares with its source is the first message's `uuid`;
 // the source is the file created first. A continuation after a compaction shares records too and is not a fork (continuation.js).
+// A fork made with `claude -p --resume <id> --fork-session "/rename ..."` (fork-session.js, and Familiar on the phone) copies the marks of its
+// source as well: a fork of a /branch copy S of P says it was forked from P (seen on CLI 2.1.357, 2026-12-30). It is a copy of S and replaces nobody.
 const fs = require('fs');
 const path = require('path');
 const host = require('./host');
@@ -13,6 +15,8 @@ const { mapLimit } = require('./util');
 const TRANSCRIPT_EXT = '.jsonl';
 const HEAD_CONCURRENCY = 8;
 const MAX_SIBLINGS = 5000;
+const MAX_FORK_PARENTS = 8;
+const RENAME = '/rename ';
 
 /** The `uuid` of the first user or assistant record of a transcript head, else undefined. Only lines that mention a uuid are parsed. O(head). */
 function firstMessageOf(head) {
@@ -30,20 +34,67 @@ function firstMessageOf(head) {
 }
 
 /**
+ * Session ids a chunk's records say they were forked from (`"forkedFrom":{"sessionId":"<id>"}`: Rewind in the chat panel, or a
+ * fork, copies the earlier records into a NEW session and marks each with its origin), distinct, in order of appearance, at
+ * most 8; `self` (the transcript's own id) and anything that is not a session id are left out. Only lines that mention the key
+ * are parsed. O(chunk) time, O(1) extra space.
+ */
+function forkParentsIn(chunk, self, found = []) {
+  for (const line of String(chunk || '').split('\n')) {
+    if (found.length >= MAX_FORK_PARENTS) break;
+    if (!line.includes('"forkedFrom"')) continue;
+    let o;
+    try {
+      o = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const id = o && o.forkedFrom && o.forkedFrom.sessionId;
+    if (ids.isSessionId(id) && id !== self && !found.includes(id)) found.push(id);
+  }
+  return found;
+}
+
+/** True for the transcript head of a print-mode fork: the first thing queued in it is a `/rename`, before any message. O(head). */
+function isSavedFork(head) {
+  for (const line of String(head || '').split('\n')) {
+    if (!line.includes('"queue-operation"') && !line.includes('"type":"user"') && !line.includes('"type":"assistant"')) continue;
+    let o;
+    try {
+      o = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (o && (o.type === 'user' || o.type === 'assistant')) return false;
+    if (o && o.type === 'queue-operation' && o.operation === 'enqueue') return typeof o.content === 'string' && o.content.startsWith(RENAME);
+  }
+  return false;
+}
+
+/** Whose copy a transcript with the fork parents `marks` says it is: its own (`forkedFrom`), or, for a print-mode fork, its source's (`inherited`). */
+const lineageOf = (marks, savedFork) => (savedFork ? { forkedFrom: [], inherited: marks } : { forkedFrom: marks });
+
+/**
  * `rows` with `copiedFrom` (the source's session id) on each row whose first message is that of a row created before it. Rows are
- * `{ sessionId, firstMessage, bornAt, compactHead }`; a row without a creation time (a file system that keeps none) is neither a
- * copy nor a source, and a compaction continuation is not a copy. O(rows) time and space.
+ * `{ sessionId, firstMessage, bornAt, compactHead, forkedFrom, inherited }`; a row without a creation time (a file system that keeps none) is
+ * neither a copy nor a source, and a compaction continuation is not a copy. A row with `inherited` marks is a copy of the first row that has the
+ * same marks; when that one is gone, of the session they name. O(rows) time and space.
  */
 function markCopies(rows) {
   const comparable = (r) => Boolean(r.firstMessage) && r.bornAt > 0;
+  const branchOf = (r) => [r.firstMessage, ...(r.inherited || r.forkedFrom || [])].join(' ');
   const source = new Map();
-  for (const r of rows) {
-    const seen = comparable(r) && source.get(r.firstMessage);
-    if (comparable(r) && (!seen || r.bornAt < seen.bornAt)) source.set(r.firstMessage, r);
+  for (const r of rows.filter(comparable)) {
+    for (const key of new Set([r.firstMessage, branchOf(r)])) {
+      const seen = source.get(key);
+      if (!seen || r.bornAt < seen.bornAt) source.set(key, r);
+    }
   }
   return rows.map((r) => {
-    const first = comparable(r) && !r.compactHead && source.get(r.firstMessage);
-    return first && first.bornAt < r.bornAt && first.sessionId !== r.sessionId ? { ...r, copiedFrom: first.sessionId } : r;
+    const inherited = r.inherited || [];
+    const first = comparable(r) && !r.compactHead && source.get(inherited.length ? branchOf(r) : r.firstMessage);
+    const copiedFrom = first && first.bornAt < r.bornAt && first.sessionId !== r.sessionId ? first.sessionId : inherited.at(-1);
+    return copiedFrom ? { ...r, copiedFrom } : r;
   });
 }
 
@@ -60,7 +111,8 @@ class CopyFinder {
     const st = await fs.promises.lstat(file).catch(() => undefined);
     if (!st || !st.isFile()) return undefined;
     const head = await host.readHead(file, host.HEAD_BYTES).catch(() => '');
-    facts = { sessionId: path.basename(file, TRANSCRIPT_EXT), firstMessage: firstMessageOf(head), bornAt: st.birthtimeMs, compactHead: compactHeadOf(head) };
+    const sessionId = path.basename(file, TRANSCRIPT_EXT);
+    facts = { sessionId, firstMessage: firstMessageOf(head), bornAt: st.birthtimeMs, compactHead: compactHeadOf(head), ...lineageOf(forkParentsIn(head, sessionId), isSavedFork(head)) };
     if (facts.firstMessage) this.files.set(file, facts);
     return facts;
   }
@@ -79,4 +131,4 @@ class CopyFinder {
   }
 }
 
-module.exports = { firstMessageOf, markCopies, CopyFinder };
+module.exports = { firstMessageOf, forkParentsIn, isSavedFork, lineageOf, markCopies, CopyFinder };

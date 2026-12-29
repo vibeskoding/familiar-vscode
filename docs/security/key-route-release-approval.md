@@ -2,7 +2,7 @@
 
 Approved: 2026-12-29
 Owner: ifundeasy
-Commit: 9d5f42e9
+Commit: 8fc6491d
 CLI range: 2.1.348 to 2.2.0
 
 Recorded by Claude Code for the owner's release request of 2026-12-29 ("jika sudah nanti langsung rilis aja", about version 2.4.0), with the owner's own
@@ -11,10 +11,11 @@ changes. The terms and accepted risks are those of 2.1.0 (owner's answer "A" of 
 renewal below, all but the first accepted by Claude Code on that auto basis and not by the owner. This record covers 2.4.0 only.
 What changed on the key route since 2.3.0: fixes to typing, resending and clearing the CLI's box (a message is not typed twice; the box is cleared only
 when it shows Familiar's own text; a trailing backslash no longer swallows Enter), a decision limit of 65 MiB so that a large plan can be approved, a new
-session found again by its job id, plan comments following /clear, and fewer CLI listings and file reads.
+session found again by its job id, plan comments following /clear, a message held over a draft in the box until Send now, and fewer CLI listings and file
+reads.
 Security review by a separate reviewer, 2026-12-29: GO for e9a5886f..a025a4b5 (src, media and package.json, mostly static), no High or Medium finding;
 three Low findings, of which the box clearing is fixed in 6bb66968 and two are kept for the next version. The later popup commits and 6bb66968 had a code
-review, not a second security review.
+review, not a second security review; neither did the three commits after them (eb0721d7, dfca1143, 8fc6491d).
 The tests run for this release are those of the changed and related code only (owner, 2026-12-25).
 
 B5 dialog signatures: accepted for CLI 2.1.348 and 2.1.357, including the diff-pane cut (a key needs the pane's border on every row beside it).

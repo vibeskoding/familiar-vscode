@@ -203,7 +203,7 @@ const WINDOW_ITEMS = 60;
   /** A part of a long message drawn after the message is on the page gets what the whole item got: formats, digest cards, quotes. */
   function enhancePart(part) {
     const node = part.closest('.tx-item');
-    const item = node && list.itemAt(Number(node.dataset.i));
+    const item = node && (node.dataset.client ? { id: node.dataset.client } : list.itemAt(Number(node.dataset.i)));
     if (!item) return;
     if (item.k === 'assistant' && digestCards) for (const figure of part.querySelectorAll('figure.code[data-digest]')) digestCards.hydrate(figure, item);
     formats.enhance(part, { ...item, id: `${item.id || item.i}#${part.dataset.partN}` });
@@ -609,7 +609,7 @@ const WINDOW_ITEMS = 60;
     const box = bubble.querySelector('.bubble-text');
     if (!copyReady()) box.replaceChildren();
     else if (itemRenderer) {
-      repaintQuotes(box, quoteLabel, () => box.replaceChildren(...itemRenderer.pendingParts(text, pendingPics.get(clientId))));
+      repaintQuotes(box, quoteLabel, () => box.replaceChildren(...itemRenderer.pendingParts(text, pendingPics.get(clientId), clientId)));
       formats.enhance(box, { id: clientId });
     } else box.textContent = text;
   }

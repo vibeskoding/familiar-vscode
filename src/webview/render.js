@@ -14,7 +14,7 @@ const format = require('../core/panel-format');
 const { waveSpan } = require('./wave');
 const messageImages = require('../core/message-images');
 const { todoItems } = require('./todo');
-const { LONG_CHARS } = require('../core/text-parts');
+const { isOwnLong } = require('../core/text-parts');
 const { markdownInto } = require('./long-text');
 
 /** Lines of a command's output drawn before the "{n} more lines" toggle. */
@@ -115,15 +115,15 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
 
   /**
    * The text of a message that waits to be sent, as nodes: the same view as a sent one (mentions, no wrapper lines), and each `[Image #N]` of a picture
-   * the box held as a chip with its thumbnail, from `pics` (number to data URL, the box's own thumbnails; a missing one leaves the empty box). O(length).
+   * the box held as a chip with its thumbnail, from `pics` (number to data URL, the box's own thumbnails; a missing one leaves the empty box). `key` names the message across redraws. O(length).
    */
-  function pendingParts(text, pics) {
+  function pendingParts(text, pics, key) {
     const known = pics || {};
     const split = messageImages.splitImageMentions(String(text));
     const shown = viewText(split.text);
     // A picture whose thumbnail is gone (the page was rebuilt) still draws as a chip, without its picture, never as the raw token.
-    const count = Math.max(0, ...Object.keys(known).map(Number), ...[...shown.matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1])));
-    return [...fileChips(split.files), ...wordNodes(shown, count, (n) => chipNode(n, true, known[n], undefined))];
+    const count = [...Object.keys(known), ...Array.from(shown.matchAll(/\[Image #(\d+)\]/g), (m) => m[1])].reduce((most, n) => Math.max(most, Number(n)), 0);
+    return [...fileChips(split.files), ...inParts(shown, key, (part) => wordNodes(part, count, (n) => chipNode(n, true, known[n], undefined)))];
   }
 
   /** One chip for each attached file that is no picture. */
@@ -158,16 +158,14 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
   /** The numbers of the pictures `text` places in itself, among the `count` the message has; a token inside code is code. O(length). */
   const placedImages = (text, count) => new Set([...outsideCode(text).matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1])).filter((n) => n >= 1 && n <= count));
 
-  function promptParts(text, item) {
-    if (!ui.long || text.length <= LONG_CHARS) return textParts(text, item);
-    return ui.long.build(text, { key: `${item.id || item.i}:text`, draw: (part) => textParts(part, item), markdown: false, root: ui.root });
-  }
+  /** The user's own `text` as `draw(part)` makes it: at once, or in parts near the view when it is long or holds much code (long-text.js). */
+  const inParts = (text, key, draw) => (ui.long && isOwnLong(text) ? ui.long.build(text, { key: `${key}:text`, draw, markdown: false, root: ui.root }) : draw(text));
 
   function user(item) {
     // The host took the attached paths out already (`images`, `files`): splitting again would drop a mention that now ends the text, with no chip.
     const text = viewText(item.text);
     const used = placedImages(text, item.images || 0);
-    const parts = promptParts(text, item);
+    const parts = inParts(text, item.id || item.i, (part) => textParts(part, item));
     const shown = text.trim() !== '';
     const loose = [...Array.from({ length: item.images || 0 }, (_, n) => n + 1).filter((n) => !used.has(n)).map((n) => attachChip(item, n, false)), ...fileChips(item.files || [])];
     // A short message with no chip is one element, the bubble that holds its text (it can never reach the collapse line count, even at 320 px);

@@ -66,7 +66,7 @@ async function assertClean(page) {
 
 async function assertMixed(page, box) {
   assert.deepEqual(await texts(page, `${box} code.inline`), ['npm test', 'b`c', 'tidak terender']);
-  assert.deepEqual(await texts(page, `${box} figure.code pre code`), ["const a = '<img src=x onerror=alert(1)>';\n> not a quote `x`\n\n"]);
+  assert.deepEqual(await texts(page, `${box} figure.code pre code`), ["const a = '<img src=x onerror=alert(1)>';\n> not a quote `x`\n\n\n"]);
   assert.deepEqual(await texts(page, `${box} .code-lang`), ['js']);
   assert.deepEqual(await texts(page, `${box} .mention`), ['@src/a.js']);
   assert.equal(await q(page, `all(${JSON.stringify(`${box} blockquote`)}).length`), 1, 'only the line outside the block is a quote');
@@ -263,5 +263,86 @@ test('the question on the side and the rewind confirmation draw the code of the 
     await assertClean(page);
   } finally {
     await done();
+  }
+});
+
+/** Set a waiting message of `text` and lay the page out; resolves how long that took, in ms. */
+const deliverTime = (page, expression) => q(page, `(() => { const text = ${expression}; const from = performance.now(); window.familiarTranscript.setDelivery('c1', 'queued', text); document.body.offsetHeight; return Math.round(performance.now() - from); })()`);
+
+test('a waiting message with tens of thousands of spans or blocks is drawn at once, in parts, and copies whole', { skip }, async () => {
+  const { page, done } = await open((t) => t.user('hello'));
+  try {
+    const cases = { lines: "'some words `name` and more words here, see it.\\n'.repeat(40000)", 'one line': "'`a` '.repeat(9999)", blocks: `'${F}\\nx\\n${F}\\n'.repeat(3000)` };
+    for (const [name, text] of Object.entries(cases)) {
+      const ms = await deliverTime(page, text);
+      assert.ok(ms < 1500, `${name}: ${ms} ms`);
+      assert.ok(await q(page, "all('.pending .long-part').length") > 4, `${name}: in parts`);
+      await q(page, "window.familiarTranscript.removeDelivery('c1')");
+    }
+    const text = `${'word `a` and\n'.repeat(600)}${F}js\nconst b = 1;\n${F}`;
+    await deliver(page, text);
+    await page.waitFor("document.querySelector('.pending .long-part figure.code [class^=hljs]')", { what: 'the colours in a part' });
+    await q(page, "getSelection().selectAllChildren($('.pending .bubble-text'))");
+    await page.waitFor("document.querySelectorAll('.pending code.inline').length === 600", { what: 'every part' });
+    assert.equal(await q(page, 'getSelection().toString()'), text);
+    await assertClean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('a queue row of tens of thousands of blocks or spans is drawn at once', { skip }, async () => {
+  const { page, done } = await open((t) => t.user('hello'));
+  try {
+    for (const [id, text] of [['a', `${F}\n${F}\n`.repeat(20000)], ['b', '`a` '.repeat(40000)], ['c', 'a `b`\n'.repeat(20000)]]) {
+      const from = Date.now();
+      await page.post({ type: 'queue.items', items: [{ id, text, files: [] }] });
+      await page.waitFor(`document.querySelector('.qi[data-id="${id}"]')`, { what: 'the row', ms: 30000 });
+      assert.ok(Date.now() - from < 2000, `${id}: ${Date.now() - from} ms`);
+    }
+    assert.match(await q(page, "$('.qi-text').textContent"), /^a b a b /);
+  } finally {
+    await done();
+  }
+});
+
+test('blank lines of a block and blanks around a path in a span are drawn and copied', { skip }, async () => {
+  const blank = `a\n${F}\n\n${F}\nb`;
+  const tail = `${F}\nx\n\n${F}`;
+  const spaced = 'x ` src/a.js` y';
+  const { page, done } = await open((t) => { t.user(blank); t.text('ok'); t.user(tail); t.text('ok'); t.user(spaced); });
+  try {
+    const boxes = '.tx-item.user .bubble-text';
+    const copies = await q(page, `all('${boxes}').map((b) => { getSelection().selectAllChildren(b); return getSelection().toString(); })`);
+    assert.deepEqual(copies, [blank, tail, spaced]);
+    const [one, two] = await q(page, "all('.user .code-body code').map((c) => { const r = document.createRange(); r.selectNodeContents(c); return Math.round(c.parentElement.getBoundingClientRect().height); })");
+    assert.equal(two - one, 18, 'the block of one blank line is one line high, the other two');
+    assert.ok(one >= 18 + 16);
+    assert.deepEqual(await q(page, "(() => { const c = all('.user code.inline').pop(); return [c.textContent, c.querySelector('.fpath').dataset.path]; })()"), [' src/a.js', 'src/a.js']);
+  } finally {
+    await done();
+  }
+});
+
+test('control characters of a huge block are shown as tokens and copied as typed: the button, a selection and a part of one', { skip }, async () => {
+  const code = `\u001b[32m <U+001B> "ok" \u0000 \u200b end\n`.repeat(2500);
+  const text = `${F}txt\n${code}${F}`;
+  for (const item of ['.user', '.reply']) {
+    const { page, stand, done } = await open((t) => { if (item === '.user') t.user(text); else t.text(text); });
+    try {
+      await page.waitFor(`document.querySelector('${item} .code-chunk')`, { what: 'the block' });
+      if (item === '.user') await q(page, "$('.bubble-chev').click()");
+      assert.ok((await q(page, `$('${item} .code-chunk').textContent`)).startsWith('<U+001B>[32m <U+001B> "ok" <U+0000> <U+200B> end\n'), item);
+      const copyOf = (range) => q(page, `(() => { const r = document.createRange(); const code = $('${item} .code-body code'); ${range}; const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+        const data = new DataTransfer(); code.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true })); return data.getData('text/plain') || s.toString(); })()`);
+      assert.equal((await copyOf('r.selectNodeContents(code)')).trimEnd(), code.trimEnd(), `${item}: the whole block`);
+      const part = "const w = document.createTreeWalker(code, 4); let n = w.nextNode(); while (!n.data.includes('[32m')) n = w.nextNode(); r.setStart(n, n.data.indexOf('[32m')); r.setEnd(n, n.data.indexOf('end'))";
+      assert.equal(await copyOf(part), '[32m <U+001B> "ok" \u0000 \u200b ', `${item}: a part of a chunk`);
+      await q(page, `$('${item} .code-copy').click()`);
+      await page.waitFor(`document.querySelector('${item} .code-copy[data-state="ok"]')`, { what: 'the check mark' });
+      assert.equal(stand.calls.clips.at(-1).trimEnd(), code.trimEnd(), `${item}: the button`);
+    } finally {
+      await done();
+    }
   }
 });

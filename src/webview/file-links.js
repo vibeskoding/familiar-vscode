@@ -9,6 +9,7 @@
 const { scanPaths, pathOf, codePathOf, displayPath, absoluteOf } = require('../core/path-scan');
 const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
+const { writtenSlice } = require('./renderers/code');
 
 /** A path is not asked about again within this time (the host caches its answer as long). */
 const ASK_AGAIN_MS = 4000;
@@ -19,6 +20,29 @@ const BATCH_PATHS = 100;
 /** Answers kept (oldest dropped, then asked again): a transcript of any size holds bounded memory. */
 const KEEP_ANSWERS = 5000;
 const LINE_MAX = 2147483647;
+
+/** The text of the link `el` and what the transcript wrote for it; nothing to put back when `range` covers a part of it or it is shown as written. */
+function selectedOfLink(range, el) {
+  const { orig } = el.dataset;
+  const whole = orig && orig !== el.textContent && range.comparePoint(el, 0) >= 0 && range.comparePoint(el, el.childNodes.length) <= 0;
+  return whole ? { shown: el.textContent, written: orig } : {};
+}
+
+/** What `range` covers of the code chunk `el`, as shown and as written. O(length of the chunk). */
+function selectedOfChunk(range, el) {
+  const part = document.createRange();
+  part.selectNodeContents(el);
+  const all = part.toString();
+  let from = 0;
+  if (range.comparePoint(el, 0) < 0) {
+    part.setEnd(range.startContainer, range.startOffset);
+    from = part.toString().length;
+    part.selectNodeContents(el);
+  }
+  if (range.comparePoint(el, el.childNodes.length) > 0) part.setEnd(range.endContainer, range.endOffset);
+  const to = part.toString().length;
+  return { shown: all.slice(from, to), written: writtenSlice(el, from, to) };
+}
 
 /**
  * `post(type, body)` is the host channel, `t(key, vars)` the copy lookup, `root` the element the notice is added to, `hint()` the "Ctrl+click to
@@ -229,8 +253,8 @@ function createFileLinks({ post, t, root, hint }) {
     },
 
     /**
-     * The selected text with each fully selected link's display text put back to the text the transcript wrote (`data-orig`). A partly selected link
-     * stays as shown. Time O(selection text + links inside it).
+     * The selected text with each fully selected link's display text put back to the text the transcript wrote (`data-orig`), and the tokens of a
+     * huge code block to their characters (renderers/code). A partly selected link stays as shown. Time O(selection text + links inside it).
      */
     selectionText(selection) {
       const text = selection.toString();
@@ -239,17 +263,17 @@ function createFileLinks({ post, t, root, hint }) {
       const start = range.commonAncestorContainer;
       const scope = start.nodeType === 1 ? start : start.parentElement;
       if (!scope) return text;
-      const own = scope.closest && scope.closest('.fpath');
-      const links = own ? [own] : Array.from(scope.querySelectorAll('.fpath'));
+      const own = scope.closest && (scope.closest('.code-chunk[data-typed]') || scope.closest('.fpath'));
+      const drawnOtherwise = own ? [own] : Array.from(scope.querySelectorAll('.fpath, .code-chunk[data-typed]'));
       let out = '';
       let at = 0;
-      for (const el of links) {
-        if (!range.intersectsNode(el) || !el.dataset.orig || el.dataset.orig === el.textContent) continue;
-        const whole = range.comparePoint(el, 0) >= 0 && range.comparePoint(el, el.childNodes.length) <= 0;
-        const found = whole ? text.indexOf(el.textContent, at) : -1;
+      for (const el of drawnOtherwise) {
+        if (!range.intersectsNode(el)) continue;
+        const { shown, written } = el.dataset.typed ? selectedOfChunk(range, el) : selectedOfLink(range, el);
+        const found = written === undefined || !shown ? -1 : text.indexOf(shown, at);
         if (found < 0) continue;
-        out += text.slice(at, found) + el.dataset.orig;
-        at = found + el.textContent.length;
+        out += text.slice(at, found) + written;
+        at = found + shown.length;
       }
       return out ? out + text.slice(at) : text;
     },

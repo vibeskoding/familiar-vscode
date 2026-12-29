@@ -4,7 +4,7 @@
 // the last measured one), and a part drawn above the view moves the scroll position by what it gained, so the view stays. What was on screen is
 // drawn at once when the message is drawn again (a reply being written). A selection or a copy that reaches over undrawn parts draws them first,
 // so it holds the whole text. Complexity: O(parts) elements, O(one part) work per draw, O(parts on the page) per change of a selection.
-const { splitText, LONG_CHARS } = require('../core/text-parts');
+const { splitText, splitOwn, LONG_CHARS } = require('../core/text-parts');
 const { h, markup } = require('./dom');
 
 /** How far outside its scroller a part is drawn already. */
@@ -101,13 +101,13 @@ function createLongText({ onFill = () => {} } = {}) {
       document.addEventListener('copy', fillSelected, { capture: true, signal });
     },
     /**
-     * The part elements of `source`. `key` names the message across redraws; `draw(text)` gives the nodes of one part; `markdown` says how the
-     * text is cut; `root` is the scroller the message sits in (null: the page).
+     * The part elements of `source`. `key` names the message across redraws; `draw(text)` gives the nodes of one part; `markdown` says whether
+     * it is a reply or a person's own text; `root` is the scroller the message sits in (null: the page).
      */
     build(source, { key, draw, markdown = true, root = null, copy }) {
       let state = states.get(key);
       if (!state) states.set(key, (state = { visible: new Set(), heights: new Map() }));
-      const parts = splitText(source, { markdown });
+      const parts = markdown ? splitText(source) : splitOwn(source);
       return parts.map((part, n) => {
         const el = h('div', { class: 'long-part', 'data-part-n': String(n) });
         if (copy) el.drawnFrom = { source: part.draw, head: part.head, tail: part.tail, copy };

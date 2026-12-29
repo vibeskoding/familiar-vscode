@@ -92,10 +92,13 @@ function withPaths(text, files, inCell = false) {
   return at ? out + protectShortWords(text.slice(at)) : protectShortWords(text);
 }
 
-/** Inline code as a chip; a path is the link of its chip when `files` (file-links.js) is there. O(length). */
+/** Inline code as a chip; a path is the link of its chip when `files` (file-links.js) is there, with the blanks around it kept outside the link. O(length). */
 function inlineCode(text, files) {
   const hit = files ? codePathOf(text) : undefined;
-  return hit ? files.html(hit, text.trim(), true) : `<code class="inline">${escapeHtml(text)}</code>`;
+  const path = text.trim();
+  if (hit && path === text) return files.html(hit, path, true);
+  const at = text.indexOf(path);
+  return `<code class="inline">${hit ? text.slice(0, at) + files.html(hit, path, false) + text.slice(at + path.length) : escapeHtml(text)}</code>`;
 }
 
 /** The code box of a fenced block that holds `text`: its language and file name from the info string of the fence. O(length). */

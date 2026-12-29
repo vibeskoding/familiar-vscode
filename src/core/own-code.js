@@ -31,8 +31,8 @@ const closes = (line, run) => {
 };
 
 /**
- * `text` in order as `{ text }` and, for a closed fenced block, `{ text, code, info, open, close }`: `code` is what the block holds, without its
- * last line break and with `\n` line ends; `open` and `close` are the fence lines as typed. O(length).
+ * `text` in order as `{ text }` and, for a closed fenced block, `{ text, code, info, open, close }`: `code` is what the block holds, with `\n`
+ * line ends and without its last line break, unless its last line is blank: that line would not be seen; `open` and `close` are the fence lines as typed. O(length).
  */
 function codeParts(text) {
   if (!text.includes('```') && !text.includes('~~~')) return text ? [{ text }] : [];
@@ -53,7 +53,8 @@ function codeParts(text) {
     let end = i + 1;
     while (!closes(lines[end], run)) end += 1;
     flush();
-    const code = lines.slice(i + 1, end).join('').replace(/\r\n/g, '\n').replace(/\n$/, '');
+    const held = lines.slice(i + 1, end).join('').replace(/\r\n/g, '\n');
+    const code = held === '\n' || held.endsWith('\n\n') ? held : held.replace(/\n$/, '');
     parts.push({ text: lines.slice(i, end + 1).join(''), code, info: info.trim(), open: lines[i], close: lines[end] });
     i = end;
   }
@@ -104,17 +105,6 @@ function codeSpans(text) {
   return parts;
 }
 
-/** Where the code of `parts` (codeParts or codeSpans) lies in the text they make: `{ start, end }` in order. O(parts). */
-function codeRanges(parts) {
-  const out = [];
-  let at = 0;
-  for (const part of parts) {
-    if (part.code !== undefined) out.push({ start: at, end: at + part.text.length });
-    at += part.text.length;
-  }
-  return out;
-}
-
 /** `text` without its code. O(length). */
 const outsideCode = (text) => codeParts(text).filter((part) => part.code === undefined).flatMap((part) => codeSpans(part.text))
   .filter((part) => part.code === undefined).map((part) => part.text).join('\n');
@@ -135,4 +125,4 @@ function cutParts(parts, max) {
   return out;
 }
 
-module.exports = { codeParts, codeSpans, codeRanges, outsideCode, cutParts };
+module.exports = { codeParts, codeSpans, outsideCode, cutParts };

@@ -8,6 +8,9 @@ const { codeParts, codeSpans, cutParts } = require('../core/own-code');
 const { inlineCode, fencedCode } = require('./markdown');
 const { quoteNodes, quoteLines, markEnds } = require('./quote');
 
+/** More characters than one line of the panel holds at any width; the rest would be drawn out of sight. */
+const LINE_CHARS = 1000;
+
 const isCode = (part) => part.code !== undefined;
 const drawn = (html) => markup(h('div'), html).firstElementChild;
 const chip = (code, files) => drawn(inlineCode(code, files));
@@ -18,9 +21,7 @@ const spanNodes = (text, plain, files) => codeSpans(text).flatMap((part) => (isC
 
 /** A fenced block: the code box of a reply between its two fence lines. */
 function blockNode({ code, info, open, close }, { t, files }) {
-  // A block between two others takes its own line break in a selection, unless the code ends in one.
-  const end = code.endsWith('\n') ? `\n${close}` : close;
-  return h('div', { class: 'user-code' }, mark('div', open), drawn(fencedCode({ text: code, info, files, t })), mark('div', end));
+  return h('div', { class: 'user-code' }, mark('div', open), drawn(fencedCode({ text: code, info, files, t })), mark('div', close));
 }
 
 /** `text` with its code drawn; quote lines stay text. `plain(piece)` gives the nodes of what is no code. */
@@ -39,23 +40,27 @@ const flatBlock = (part) => (part.code.trim() ? [{ code: part.code }, { text: ' 
 /** `pieces` (`{ text }` and `{ code }`) as one line of words: every run of white space is one space, none at the ends. */
 function flatNodes(pieces) {
   const out = [];
+  let words = [];
+  const flush = (last) => {
+    let text = words.join('').replace(/\s+/g, ' ');
+    if (!out.length) text = text.trimStart();
+    if (last) text = text.trimEnd();
+    if (text) out.push(text);
+    words = [];
+  };
   for (const { text, code } of pieces) {
-    if (code !== undefined) {
+    if (code === undefined) words.push(text);
+    else {
+      flush(false);
       out.push(chip(code.replace(/\s+/g, ' ').trim()));
-      continue;
     }
-    const last = typeof out[out.length - 1] === 'string' ? out.pop() : '';
-    const words = `${last}${text}`.replace(/\s+/g, ' ');
-    const shown = out.length ? words : words.trimStart();
-    if (shown) out.push(shown);
   }
-  const last = out.length - 1;
-  if (typeof out[last] === 'string') out[last] = out[last].trimEnd();
-  return out.filter((node) => node !== '');
+  flush(true);
+  return out;
 }
 
-/** `text` as one line of words with its code as inline code. */
-const lineNodes = (text) => flatNodes(codeParts(text).flatMap((part) => (isCode(part) ? flatBlock(part) : codeSpans(part.text))));
+/** The start of `text`, as much as one line can show, as words with its code as inline code. */
+const lineNodes = (text) => flatNodes(cutParts(codeParts(text.trim()), LINE_CHARS).flatMap((part) => (isCode(part) ? flatBlock(part) : codeSpans(part.text))));
 
 /**
  * The first `max` characters of `text` for the pinned prompt. With no quote it is one line of words. With one, each run of quoted lines is a

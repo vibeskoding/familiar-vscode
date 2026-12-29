@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { codeParts, codeSpans, outsideCode, cutParts } = require('../../src/core/own-code');
-const { splitText, LONG_CHARS } = require('../../src/core/text-parts');
+const { splitOwn, isOwnLong, LONG_CHARS, PART_CODES } = require('../../src/core/text-parts');
 
 const F = '```';
 const joined = (parts) => parts.map((part) => part.text).join('');
@@ -45,6 +45,8 @@ test('code: spans of one to three backticks and closed fences', () => {
     [`  ${F}sh\nls\n   ${F}  \t`, [{ block: 'ls' }]],
     [`${F}\r\na\r\nb\r\n${F}\r\nend`, [{ block: 'a\nb' }]],
     [`${F}\n${F}`, [{ block: '' }]],
+    [`${F}\n\n${F}`, [{ block: '\n' }]],
+    [`${F}\nx\n\n${F}`, [{ block: 'x\n\n' }]],
     [`${F}\none\n${F}\n${F}\ntwo\n${F}`, [{ block: 'one' }, { block: 'two' }]],
     [`${F}\n名前 = "🙂"\n${F}`, [{ block: '名前 = "🙂"' }]],
   ];
@@ -90,7 +92,7 @@ test('a long message of a person is never cut inside a fenced block or a backtic
   const block = `${F}js\n${Array.from({ length: 900 }, (_, i) => `line(${i});\n\n`).join('')}${F}\n`;
   const text = `${prose}${block}\n${prose}${F}\n${prose}`;
   assert.ok(text.length > LONG_CHARS);
-  const parts = splitText(text, { markdown: false });
+  const parts = splitOwn(text);
   assert.equal(parts.map((part) => part.source).join(''), text);
   assert.ok(parts.length > 4);
   assert.equal(parts.filter((part) => part.source.includes(block)).length, 1, 'the block is in one part');
@@ -98,10 +100,18 @@ test('a long message of a person is never cut inside a fenced block or a backtic
   assert.ok(parts.filter((part) => !part.source.includes(block)).every((part) => part.source.length < 20000), 'a fence that never closes does not make one huge part');
 
   const line = 'word `a span of code` '.repeat(3000);
-  const cut = splitText(line, { markdown: false });
+  const cut = splitOwn(line);
   assert.equal(cut.map((part) => part.source).join(''), line);
   assert.ok(cut.length > 2);
   assert.equal(cut.flatMap((part) => codeIn(part.draw)).length, 3000);
+  for (const many of ['`a` '.repeat(3000), 'a `b` c\n'.repeat(3000), `${F}\nx\n${F}\n`.repeat(3000)]) {
+    assert.ok(isOwnLong(many), 'much code is drawn in parts, however short the text');
+    const pieces = splitOwn(many);
+    assert.equal(pieces.map((part) => part.source).join(''), many);
+    assert.ok(pieces.every((part) => codeIn(part.draw).length <= PART_CODES));
+    assert.equal(pieces.flatMap((part) => codeIn(part.draw)).length, 3000);
+  }
+  assert.ok(!isOwnLong('`a` '.repeat(PART_CODES)) && isOwnLong('`a` '.repeat(PART_CODES + 1)) && !isOwnLong('a '.repeat(LONG_CHARS / 2)));
   const wide = `x \`${'long code '.repeat(3000)}\` y`;
-  assert.deepEqual(splitText(wide, { markdown: false }).flatMap((part) => codeIn(part.draw)), codeIn(wide), 'a span longer than a part stays whole');
+  assert.deepEqual(splitOwn(wide).flatMap((part) => codeIn(part.draw)), codeIn(wide), 'a span longer than a part stays whole');
 });

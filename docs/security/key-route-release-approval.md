@@ -1,25 +1,23 @@
-# Key route release approval, 2.4.0
+# Key route release approval, 2.4.1
 
 Approved: 2026-12-29
 Owner: ifundeasy
-Commit: 61cf8602
+Commit: e3bb3ae9
 CLI range: 2.1.348 to 2.2.0
 
-Recorded by Claude Code for the owner's release request of 2026-12-29 ("jika sudah nanti langsung rilis aja", about version 2.4.0), with the owner's own
-settings at confirmation "yolo" and agent decision "auto". The owner did not type this file, was not asked about it and did not re-read the key-route
-changes. The terms and accepted risks are those of 2.1.0 (owner's answer "A" of 2026-12-25) and the two residuals new in 2.2.0 below, with the F-6
-renewal below, all but the first accepted by Claude Code on that auto basis and not by the owner. This record covers 2.4.0 only.
-What changed on the key route since 2.3.0: fixes to typing, resending and clearing the CLI's box (a message is not typed twice; the box is cleared only
-when it shows Familiar's own text; a trailing backslash no longer swallows Enter), a decision limit of 65 MiB so that a large plan can be approved, a new
-session found again by its job id, plan comments following /clear, a message held over a draft in the box until Send now, and fewer CLI listings and file
-reads.
-Security review by a separate reviewer, 2026-12-29: GO for e9a5886f..a025a4b5 (src, media and package.json, mostly static), no High or Medium finding;
-three Low findings, of which the box clearing is fixed in 6bb66968 and two are kept for the next version. The later popup commits and 6bb66968 had a code
-review, not a second security review; neither did the four commits after them (eb0721d7, dfca1143, 8fc6491d, 61cf8602).
+Recorded by Claude Code for the owner's release request of 2026-12-29 ("ada bug tolol, saat rewind di terminal ui tidak ikut rewind sampai saya
+chat baru dari terminal, jika sudah rilis", about version 2.4.1), with the owner's own settings at confirmation "yolo" and agent decision "auto". The
+owner did not type this file, was not asked about it and did not re-read the key-route changes. The terms and accepted risks are those of 2.1.0
+(owner's answer "A" of 2026-12-25), the two residuals new in 2.2.0 below and the F-6 renewal below, all but the first accepted by Claude Code on that
+auto basis and not by the owner. This record covers 2.4.1 only.
+What changed on the key route since 2.4.0: a rewind made in the CLI's terminal is read from the screen once, with no input sent, and the rewound
+messages are taken off the transcript index (src/core/index.js, src/core/transcript-index.js). No code that answers a dialog reads that index.
+Security review by a separate reviewer, 2026-12-29: GO for 16243e8a..90749578, no High; one Medium (slow matching of a long reply) and one Low (a
+reused process id), both fixed in e3bb3ae9. That commit had a code re-review with no Major finding, not a second security review.
 The tests run for this release are those of the changed and related code only (owner, 2026-12-25).
 
 B5 dialog signatures: accepted for CLI 2.1.348 and 2.1.357, including the diff-pane cut (a key needs the pane's border on every row beside it).
-real-CLI contract test: CLI 2.1.348 and 2.1.357, all cases pass on the code of 2.4.0 (record committed).
+real-CLI contract test: CLI 2.1.348 and 2.1.357, all cases pass on the code of 2.4.1 (record committed).
 dogfood: waived (D-9c)
 Default-on familiar.cards.terminalSessions is accepted for this release.
 Close screen (Esc only, on a verified CLI screen) is accepted as part of the key route.

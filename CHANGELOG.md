@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [2.4.2] - 2026-12-30
+
+Code in your own messages now shows as code. 73 commands and 27 settings in total.
+
+### Fixed
+
+- Chat panel: code in your own messages shows as code, as it does in replies. A block between two ` ``` ` or `~~~` lines gets the same code box, with its colours, Copy, Wrap and Open in Editor, and text between one, two or three backticks on one line shows as inline code. Both showed the raw backticks. This holds for sent and waiting messages, the queue, the prompt pinned at the top, side questions and the rewind confirmation. Everything else you type stays exactly as typed, also a backtick or a ` ``` ` line without its partner, and copying a message still gives the characters you typed.
+
 ## [2.4.1] - 2026-12-29
 
 A rewind made in the terminal now shows in the chat at once. 73 commands and 27 settings in total.

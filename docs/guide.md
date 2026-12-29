@@ -196,6 +196,7 @@ What stays in the terminal and why: [command-views.md](command-views.md). Secret
 
 - **Attach.** Files and pictures; the file open in the editor and your selection show as chips.
 - **Choose.** Model and effort from the message box; the task list and the changes count in the header.
+- **Code in your messages.** Text between backticks and blocks between ` ``` ` or `~~~` lines show as code, as in a reply. Nothing else you type is formatted, and Copy gives exactly what you typed.
 - **Act on text.** Select it for **Copy**, **Quote** or **Side question**. Bookmark replies to find them later.
 - **Follow along.** The transcript updates as the session writes, file paths are clickable, and the tab shows a badge when the session needs you. A plan from a session started in the panel arrives as a card with **Approve plan** and **Keep planning**.
 

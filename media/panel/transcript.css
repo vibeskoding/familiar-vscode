@@ -311,6 +311,50 @@ body.vscode-high-contrast .pinned-bar {
   font-weight: var(--familiar-tx-slash-weight);
 }
 
+/* A slash command is monospace at the code size already: code in it is not made smaller again. */
+.bubble-text.slash code.inline {
+  font-size: inherit;
+}
+
+/* Code of the user's own text (own-words.js): the code box of a reply between its two fence lines, which stay in the page for Copy, not drawn. */
+.user-code {
+  margin: var(--familiar-tx-quote-gap) 0;
+}
+
+/* Its buttons keep their colour in a waiting bubble, whose text is grey. */
+.user-code > figure {
+  margin-block: 0;
+  color: var(--familiar-text);
+  white-space: normal;
+}
+
+.user-code :is(pre, code) {
+  margin: 0;
+  font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-code-size);
+}
+
+/* Out of the flow: a collapsed bubble would count a fence as one of its two lines. */
+.user-code > .code-mark {
+  position: absolute;
+}
+
+/* Its label is not the message's: a selection over the block never holds it. */
+.user-code .code-head {
+  user-select: none;
+}
+
+/* A collapsed bubble shows the first lines of the code, in their box: the line clamp does not count lines inside a box that scrolls, and the line
+   after the last one shown would stand in the padding under it. */
+.bubble.clampable:not(.expanded) .user-code .code-head {
+  display: none;
+}
+
+.bubble.clampable:not(.expanded) .user-code .code-body {
+  overflow: visible;
+  padding-bottom: 0;
+}
+
 /* Quote lines of the user's own text (bubble, waiting bubble, pinned prompt), drawn like a reply quote: an accent bar with rounded corners, a light
    wash, smaller muted text. The `>` is kept for Copy but not drawn. */
 .user-quote,
@@ -327,11 +371,11 @@ body.vscode-high-contrast .pinned-bar {
   line-height: var(--familiar-tx-quote-line);
 }
 
-.user-quote.head {
+:is(.user-quote, .user-code).head {
   margin-top: 0;
 }
 
-.user-quote.tail {
+:is(.user-quote, .user-code).tail {
   margin-bottom: 0;
 }
 
@@ -393,7 +437,7 @@ body.vscode-high-contrast .pinned-bar {
   max-height: var(--familiar-tx-quote-line);
 }
 
-.quote-mark {
+:is(.quote-mark, .code-mark) {
   font-size: 0;
   /* Or its own line box would push the text of the line down and space the quoted lines wider than the others. */
   line-height: 0;

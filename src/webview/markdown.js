@@ -92,6 +92,18 @@ function withPaths(text, files, inCell = false) {
   return at ? out + protectShortWords(text.slice(at)) : protectShortWords(text);
 }
 
+/** Inline code as a chip; a path is the link of its chip when `files` (file-links.js) is there. O(length). */
+function inlineCode(text, files) {
+  const hit = files ? codePathOf(text) : undefined;
+  return hit ? files.html(hit, text.trim(), true) : `<code class="inline">${escapeHtml(text)}</code>`;
+}
+
+/** The code box of a fenced block that holds `text`: its language and file name from the info string of the fence. O(length). */
+function fencedCode({ text, info, files, digest, t }) {
+  const named = fenceInfo(info);
+  return codeBox({ text, lang: named.language, file: named.file, files, digest, t, escapeHtml });
+}
+
 /**
  * The Markdown renderer with the page's copy lookup `t(key, vars)`. `parse` replaces the parser (a test seam); `files` (file-links.js) makes paths in
  * the text links; `breaks` keeps every line break (a message); `nested` draws the preview of a document card, where a document stays a code box; `verbatim` draws text the
@@ -114,8 +126,7 @@ function createRenderer(t, { parse, files: fileLinks, breaks = false, nested = f
     if (drawn !== undefined) return drawn;
     // A closed fence whose info string is exactly the digest tag (the host's rule, case and all) may become a decision card; anything else is code.
     const digest = !verbatim && String(lang || '').trim() === DIGEST_TAG && closed;
-    const named = fenceInfo(lang);
-    return codeBox({ text, lang: named.language, file: named.file, files, digest, t, escapeHtml });
+    return fencedCode({ text, info: lang, files, digest, t });
   };
   const marked = new Marked({
     gfm: true,
@@ -157,10 +168,7 @@ function createRenderer(t, { parse, files: fileLinks, breaks = false, nested = f
         // What the person approves is read as it was written.
         return verbatim ? draw(token.text) : drawReferences(token.text, draw);
       },
-      codespan: ({ text }) => {
-        const hit = files && !inLink ? codePathOf(text) : undefined;
-        return keptWhole(inCell, text, hit ? files.html(hit, text.trim(), true) : `<code class="inline">${escapeHtml(text)}</code>`);
-      },
+      codespan: ({ text }) => keptWhole(inCell, text, inlineCode(text, inLink ? undefined : files)),
       code: codeBlock,
       link(token) {
         // A path inside a link stays plain text: a link never holds another link.
@@ -236,4 +244,4 @@ function fallback(text) {
   return `<p class="md-fallback">${escapeHtml(text)}</p>\n`;
 }
 
-module.exports = { createRenderer, escapeHtml, langOf, fenceClosed, tooDeep, TABLE_ROWS, MAX_NESTING };
+module.exports = { createRenderer, inlineCode, fencedCode, escapeHtml, langOf, fenceClosed, tooDeep, TABLE_ROWS, MAX_NESTING };

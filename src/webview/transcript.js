@@ -6,7 +6,8 @@
 // hidden panel's page is destroyed and rebuilt from the host's index.
 const { svg } = require('../core/panel-icons');
 const { h, markup } = require('./dom');
-const { fitQuotes, toggleQuote, repaintQuotes, flatQuoteNodes } = require('./quote');
+const { fitQuotes, toggleQuote, repaintQuotes } = require('./quote');
+const { pinnedNodes } = require('./own-words');
 const { waveSpan } = require('./wave');
 const { mountBeat } = require('./beat');
 const { mountBookmarks } = require('./bookmarks');
@@ -383,10 +384,10 @@ const WINDOW_ITEMS = 60;
     if (el.pinned.dataset.i === String(item.i) && !el.pinned.hidden) return;
     el.pinned.dataset.i = String(item.i);
     // A picture's token reads as its label, as in the bubble's chip: the bar never shows `[Image #1]`.
-    const words = item.text.slice(0, PINNED_CHARS * 4).replace(/\[Image #(\d+)\]/g, (_, n) => t('trn.attach.n', { n }));
-    const text = words.replace(/\s+/g, ' ').slice(0, PINNED_CHARS);
+    const words = item.text.replace(/\[Image #(\d+)\]/g, (_, n) => t('trn.attach.n', { n }));
+    const text = words.slice(0, PINNED_CHARS * 4).replace(/\s+/g, ' ').slice(0, PINNED_CHARS);
     const bar = h('button', { class: 'pinned-bar', type: 'button', 'aria-label': `${t('trn.pinned.aria')}: ${text}` },
-      h('span', { class: 'pinned-text', 'aria-hidden': 'true' }, flatQuoteNodes(words.slice(0, PINNED_CHARS))));
+      h('span', { class: 'pinned-text', 'aria-hidden': 'true' }, pinnedNodes(words, PINNED_CHARS)));
     bar.addEventListener('click', () => {
       list.scrollToIndex(item.i);
       el.scroller.focus({ preventScroll: true });
@@ -395,7 +396,8 @@ const WINDOW_ITEMS = 60;
     el.pinned.replaceChildren(wrap);
     el.pinned.hidden = false;
     const label = bar.querySelector('.pinned-text');
-    if (label.scrollHeight > label.clientHeight || label.children.length > PINNED_PARTS || [...label.children].some((line) => line.scrollWidth > line.clientWidth)) {
+    const lines = [...label.querySelectorAll(':scope > :is(.pinned-quote, .pinned-rest)')];
+    if (label.scrollHeight > label.clientHeight || lines.length > PINNED_PARTS || lines.some((line) => line.scrollWidth > line.clientWidth)) {
       bar.classList.add('clamped');
       wrap.append(pinnedToggle(bar));
     }
@@ -606,8 +608,10 @@ const WINDOW_ITEMS = 60;
     if (text === undefined) return;
     const box = bubble.querySelector('.bubble-text');
     if (!copyReady()) box.replaceChildren();
-    else if (itemRenderer) repaintQuotes(box, quoteLabel, () => box.replaceChildren(...itemRenderer.pendingParts(text, pendingPics.get(clientId))));
-    else box.textContent = text;
+    else if (itemRenderer) {
+      repaintQuotes(box, quoteLabel, () => box.replaceChildren(...itemRenderer.pendingParts(text, pendingPics.get(clientId))));
+      formats.enhance(box, { id: clientId });
+    } else box.textContent = text;
   }
 
   /** True once the page has its strings (`transcript.init`): before that a delivery line stays empty, because a key must never be drawn in place of its text. */

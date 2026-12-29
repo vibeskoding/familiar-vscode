@@ -6,7 +6,8 @@
 const { COPY: REPORT } = require('../core/report-copy');
 const { h, markup, hitArea } = require('./dom');
 const { glyph } = require('./glyph');
-const { quoteNodes } = require('./quote');
+const { ownNodes } = require('./own-words');
+const { outsideCode } = require('../core/own-code');
 const { svg } = require('../core/panel-icons');
 const { summarize, phrase } = require('../core/tool-summary');
 const format = require('../core/panel-format');
@@ -122,8 +123,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     const shown = viewText(split.text);
     // A picture whose thumbnail is gone (the page was rebuilt) still draws as a chip, without its picture, never as the raw token.
     const count = Math.max(0, ...Object.keys(known).map(Number), ...[...shown.matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1])));
-    const nodes = quoteNodes(shown, (piece) => messageImages.segments(piece, count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, known[part.image], undefined)])), t('trn.quote.more'));
-    return [...fileChips(split.files), ...nodes];
+    return [...fileChips(split.files), ...wordNodes(shown, count, (n) => chipNode(n, true, known[n], undefined))];
   }
 
   /** One chip for each attached file that is no picture. */
@@ -146,21 +146,21 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     return out;
   }
 
-  /** The text of a prompt as a node list: each `[Image #N]` token of a picture the message has becomes its chip in place; the rest is text. */
-  function textParts(text, item, used) {
-    return quoteNodes(text, (piece) => messageImages.segments(piece, item.images || 0).flatMap((part) => {
-      if (part.image === undefined) return mentions(part.text);
-      used.add(part.image);
-      return [attachChip(item, part.image, true)];
-    }), t('trn.quote.more'));
-  }
+  /** The user's own `text` as nodes (own-words.js): outside its code, each `[Image #N]` token of the `count` pictures becomes `chipOf(n)` in place. */
+  const wordNodes = (text, count, chipOf) => ownNodes(text, {
+    plain: (piece) => messageImages.segments(piece, count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipOf(part.image)])),
+    files: ui.files, t,
+  });
 
-  /** The numbers of the pictures `text` places in itself, among the `count` the message has. O(length). */
-  const placedImages = (text, count) => new Set([...text.matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1])).filter((n) => n >= 1 && n <= count));
+  /** The text of a sent prompt. */
+  const textParts = (text, item) => wordNodes(text, item.images || 0, (n) => attachChip(item, n, true));
+
+  /** The numbers of the pictures `text` places in itself, among the `count` the message has; a token inside code is code. O(length). */
+  const placedImages = (text, count) => new Set([...outsideCode(text).matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1])).filter((n) => n >= 1 && n <= count));
 
   function promptParts(text, item) {
-    if (!ui.long || text.length <= LONG_CHARS) return textParts(text, item, new Set());
-    return ui.long.build(text, { key: `${item.id || item.i}:text`, draw: (part) => textParts(part, item, new Set()), markdown: false, root: ui.root });
+    if (!ui.long || text.length <= LONG_CHARS) return textParts(text, item);
+    return ui.long.build(text, { key: `${item.id || item.i}:text`, draw: (part) => textParts(part, item), markdown: false, root: ui.root });
   }
 
   function user(item) {

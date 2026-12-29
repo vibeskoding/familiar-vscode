@@ -40,6 +40,7 @@ module.exports = {
   'link-gesture': require('./link-gesture'),
   'resume-copy': require('./resume-copy'),
   'text-parts': require('./text-parts'),
+  'own-code': require('./own-code'),
   'watch-all': require('./watch-all'),
   'program-safety': require('./program-safety'),
   'cli-capabilities': require('./cli-capabilities'),

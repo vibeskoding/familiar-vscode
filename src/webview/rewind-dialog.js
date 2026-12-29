@@ -5,6 +5,7 @@ const { h, markup } = require('./dom');
 const { createModal } = require('./modal');
 const { closeButton } = require('./glyph');
 const { svg } = require('../core/panel-icons');
+const { excerptNodes } = require('./own-words');
 
 /** The message is shown up to this many characters. */
 const QUOTE_CHARS = 300;
@@ -41,7 +42,7 @@ function mountRewind({ root, post, t, announce }) {
     dialog.foot.replaceChildren(...nodes);
     dialog.foot.hidden = false;
   };
-  const quoteOf = (text) => h('blockquote', { class: 'rw-quote', text: text.length > QUOTE_CHARS ? `${text.slice(0, QUOTE_CHARS)}…` : text });
+  const quoteOf = (text) => h('blockquote', { class: 'rw-quote' }, excerptNodes(text, QUOTE_CHARS));
 
   /** The reason, and the way out: the CLI's own dialog in the terminal. */
   function refused(result) {

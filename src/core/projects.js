@@ -131,14 +131,15 @@ async function scanGrowth(file, old, size, dirName, fold) {
   const chunk = await host.readRange(file, from, size);
   const titles = titlesFromChunk(chunk);
   const known = old.inherited || old.forkedFrom;
+  // Only a transcript that was still shorter than a head can get its first message, and what precedes it, by growing.
+  const headGrew = !old.firstMessage && old.scanOffset < host.HEAD_BYTES;
   return {
     cwd: old.cwd || cwdIn(chunk, dirName, fold),
     firstPrompt: old.firstPrompt || oneLine(firstPromptOf(chunk)),
     ...lineageOf(known.length ? known : forkParentsIn(chunk, path.basename(file, TRANSCRIPT_EXT)), Boolean(old.inherited) || (!old.firstMessage && isSavedFork(chunk))),
-    compactHead: old.compactHead,
-    opensCompacted: old.opensCompacted,
-    // Only a transcript that was still shorter than a head can get its first message by growing.
-    firstMessage: old.firstMessage || (old.scanOffset < host.HEAD_BYTES ? firstMessageOf(chunk) : undefined),
+    compactHead: old.compactHead || (headGrew ? compactHeadOf(chunk) : undefined),
+    opensCompacted: old.opensCompacted || (headGrew && opensCompacted(chunk)),
+    firstMessage: old.firstMessage || (headGrew ? firstMessageOf(chunk) : undefined),
     customTitle: titles.customTitle !== undefined ? titleText(titles.customTitle) : old.customTitle,
     aiTitle: titles.aiTitle !== undefined ? titleText(titles.aiTitle) : old.aiTitle,
     endState: model.endStateOf(chunk) || old.endState,

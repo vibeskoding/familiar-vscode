@@ -143,3 +143,17 @@ test('a fork listed while it is being written reads the same once it is complete
     assert.deepEqual([row.forkedFrom, row.inherited], [[], [sid(1)]], `cut at ${cut}`);
   }
 });
+
+test('a fork of a compacted chat listed before its boundary is written is still taken for a chat that opens compacted', async () => {
+  const configDir = h.tempDir('early-');
+  const cwd = path.join(configDir, 'work');
+  const file = path.join(configDir, 'projects', model.encodeProjectDir(cwd), `${sid(1)}.jsonl`);
+  const records = [RENAMED, { type: 'system', subtype: 'compact_boundary', uuid: MESSAGE, parentUuid: null, cwd }, h.user('summary', { uuid: OTHER, sessionId: sid(1), cwd })];
+  h.writeJsonl(file, records.slice(0, 1));
+  const src = new projects.ProjectsSource({ configDir });
+  await src.list([cwd]);
+  h.writeJsonl(file, records);
+  await src.list([cwd]);
+  const { compactHead, opensCompacted } = src.files.get(file);
+  assert.deepEqual({ compactHead, opensCompacted }, { compactHead: MESSAGE, opensCompacted: true });
+});

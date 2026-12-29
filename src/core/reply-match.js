@@ -79,4 +79,4 @@ class Reliability {
   }
 }
 
-module.exports = { RecordedReplies, Reliability, fold, KEPT };
+module.exports = { RecordedReplies, Reliability, fold, wordsOf, holdsWords, KEPT };

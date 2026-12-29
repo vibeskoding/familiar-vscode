@@ -4,7 +4,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { waitFor } = require('./harness');
 const { window, job, sid, FOLDER, DEAD_PID } = require('./folders-fixture');
 const { drain, drainAsync, mapSliced, STALE, slice: ownSlice } = require('../../src/vscode/slices');
 // Installing the fake `vscode` (every `window()`) clears the extension's modules from the require cache: the slice settings of a window are the
@@ -12,8 +11,14 @@ const { drain, drainAsync, mapSliced, STALE, slice: ownSlice } = require('../../
 const slicesOf = () => require('../../src/vscode/slices');
 const { stableRows } = require('../../src/vscode/stable-rows');
 
-/** A window with something in every view: two folders, a chat-panel session, an archived session. */
+/**
+ * A window with something in every view: two folders, a chat-panel session, an archived session. The process query is answered at once: on Windows
+ * each poll would ask PowerShell about these ended processes, up to 10 s every time.
+ */
 function populated() {
+  const { ProcessTable } = require('../../src/core').host;
+  const { snapshot } = ProcessTable.prototype;
+  ProcessTable.prototype.snapshot = async () => new Map();
   const t = window({ globalState: { [`familiar.archived.${sid(3)}`]: Date.now() } });
   const sub = path.join(FOLDER, 'sub-a');
   const other = t.dir('other-project');
@@ -26,7 +31,29 @@ function populated() {
     job(3, { cwd: other, pid: DEAD_PID, state: 'done' }),
     { kind: 'interactive', sessionId: sid(4), cwd: FOLDER, name: 'Panel chat', pid: DEAD_PID, inPanel: true },
   );
+  const { cleanup } = t;
+  t.cleanup = () => {
+    ProcessTable.prototype.snapshot = snapshot;
+    cleanup();
+  };
   return t;
+}
+
+const isLoading = (rows) => !rows.length || /Loading/.test(String(rows[0].label));
+
+/** Resolves once `provider` shows rows, looked at again at each of its redraws: how long a poll takes on a loaded runner does not count. */
+async function rowsShown(provider) {
+  let redrawn;
+  const subscription = provider.onDidChangeTreeData(() => redrawn());
+  try {
+    for (;;) {
+      const next = new Promise((resolve) => { redrawn = resolve; });
+      if (!isLoading(await provider.getChildren())) return;
+      await next;
+    }
+  } finally {
+    subscription.dispose();
+  }
 }
 
 const textOf = (v) => (v === undefined || v === null ? '' : (typeof v === 'string' ? v : String(v.label !== undefined ? v.label : v.value)));
@@ -86,7 +113,7 @@ test('the rows built in time slices are the rows built at once, in every view, b
   try {
     await t.command('familiar.refresh');
     const providers = ['projects', 'background', 'archived'].map((name) => t.view(name).options.treeDataProvider);
-    await waitFor(async () => (await Promise.all(providers.map((p) => p.getChildren()))).every((rows) => rows.length > 0 && !/Loading/.test(String(rows[0].label))), 'every view to show rows');
+    await Promise.all(providers.map(rowsShown));
     slice.ms = 0;
     for (const provider of providers) {
       const atOnce = await dump(drain(provider.rootItemsGen()), false);

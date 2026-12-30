@@ -6,6 +6,7 @@
 // writes nothing to the transcript. Every key is pressed only after the screen showed what it will act on, and a key other than Esc only
 // after a second look right before it is written. Driven again on 2.1.357 (2026-12-24). Another version: not driven.
 const { sessionScreen, READABLE } = require('./session-screen');
+const { WRAPPER_LINE } = require('./message-images');
 const { SIGNED_VERSIONS } = require('./dialog-signatures');
 const { ESC, KEYS, REWIND_GAP_MS } = require('./input-frames');
 
@@ -19,7 +20,6 @@ const OPTIONS = Object.freeze({ 'Restore code and conversation': 'both', 'Restor
 const OPTION_ROW = /^\s*❯?\s*(\d)\. (Restore code and conversation|Restore conversation|Restore code)\s*$/;
 const RULE_ROW = /^─{10,}/;
 const PLACEHOLDER = /^(?:Try "|Press up )/;
-const WRAPPER = /^<\/?pasted_content\b[^>]*>$/;
 
 /** How long a screen may take to show what a key did (an attach is slow on a loaded machine). */
 const SETTLE_MAX_MS = 10000;
@@ -34,7 +34,7 @@ const flat = (s) => String(s).replace(/\s+/g, ' ').trim();
 const uncut = (s) => flat(s).replace(/…$/, '').trim();
 
 /** The first line of a prompt as the CLI's list shows it (without the CLI's own paste wrapper). */
-const firstLine = (text) => flat(String(text).split('\n').find((l) => l.trim() && !WRAPPER.test(l.trim())) || '');
+const firstLine = (text) => flat(String(text).split('\n').find((l) => l.trim() && !WRAPPER_LINE.test(l.trim())) || '');
 
 /** True when the row `shown` of the dialog can be the prompt whose first line is `first`. */
 const sameLine = (shown, first) => uncut(shown) !== '' && first.startsWith(uncut(shown));

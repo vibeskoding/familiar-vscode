@@ -14,11 +14,14 @@ const MENTION_LINE = /^@(?:"([^"\n]+)"|(\S+))$/;
 /** A file Familiar wrote for a pasted or dropped picture (`panel-composer`), by the shape of its path. */
 const OWN_FILE = /[\\/]attachments[\\/](?:paste-[0-9a-f]{16}\.[a-z]+|drop-[0-9a-f]{16}[\\/][^\\/]+)$/;
 
-/** A line that only opens or closes the CLI's wrapper around a long paste, as `<pasted_content id="ac2e">` and `</pasted_content id="ac2e">`: it says nothing to the reader. */
-const WRAPPER_LINE = /^<\/?pasted_content\b[^>]*>$/;
+/**
+ * A line that only opens or closes the CLI's wrapper around a long paste, as `<pasted_content id="ac2e">` and `</pasted_content id="ac2e">`: it says nothing
+ * to the reader. In a paste that holds such lines itself the CLI writes a `\` behind their `<` (2.1.357, 2026-12-31).
+ */
+const WRAPPER_LINE = /^<\\?\/?pasted_content\b[^>]*>$/;
 
 /** The two lines the CLI's paste wrapper adds around a long paste, anywhere in a message, and the blank lines around it: not shown. */
-const PASTE_TAG = /^[ \t]*<\/?pasted_content id="[0-9A-Za-z]{1,16}">[ \t]*$/;
+const PASTE_TAG = /^[ \t]*<\\?\/?pasted_content id="[0-9A-Za-z]{1,16}">[ \t]*$/;
 const PASTE_TAG_LINE = new RegExp(PASTE_TAG.source, 'gm');
 const LEADING_BLANKS = /^(?:[ \t]*\r?\n)+/;
 
@@ -148,4 +151,4 @@ function segments(text, count) {
   return out;
 }
 
-module.exports = { TOKEN, PASTE_TAG, splitImageMentions, isOwnFile, segments, viewText };
+module.exports = { TOKEN, PASTE_TAG, WRAPPER_LINE, splitImageMentions, isOwnFile, segments, viewText };

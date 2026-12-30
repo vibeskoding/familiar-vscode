@@ -144,7 +144,7 @@ test('messages one right behind the other are all in the record; words behind an
   assert.deepEqual(match([wait('b', 'second')], [record('other'), record('firstsecond', { at: T0 + 1 })]), [], 'the prompt before it says something else');
   assert.deepEqual(match([wait('b', 'second')], [record('first'), record('firstsecond and more', { at: T0 + 1 })]), []);
   assert.deepEqual(match([wait('b', 'second')], [record('first'), record('<command-name>/x</command-name>', { at: T0 + 1 }), record('firstsecond', { at: T0 + 2 })]), [], 'a command stands between them');
-  assert.deepEqual(match([wait('b', 'again')], [record('fix the test'), record('Fix the test again', { at: T0 + 1 })]), [], 'typed on, with a space, in a terminal');
+  assert.deepEqual(match([wait('b', 'again')], [record('fix the test'), record('fix the test again', { at: T0 + 1 })]), [], 'typed on, with a space, in a terminal');
   assert.deepEqual(match([wait('b', '...')], [record('first'), record('first', { at: T0 + 1 })]), [], 'a message without a letter or digit is not guessed');
 });
 

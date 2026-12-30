@@ -5,6 +5,12 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { viewText } = require('../../src/core/message-images');
+const chatText = require('../../src/core/chat-text');
+const probe = require('../../src/core/input-probe');
+const rewindScreen = require('../../src/core/rewind-screen');
+const search = require('../../src/core/search');
+const { render } = require('../../src/core/session-export');
+const { E } = require('../../src/core/transcript-index');
 const { parseNotice } = require('../../src/core/notice');
 const reuse = require('../../src/core/reuse-message');
 const { TranscriptSession } = require('../../src/core/transcript-session');
@@ -29,6 +35,33 @@ test('viewText: blank lines at both ends and paste tag lines go, indentation and
     ['a\n\n\nb', 'a\n\n\nb'], ['a\r', 'a\r'], ['a\n\r', 'a\n\r'], ['<pasted_content id="1">\nbody\n</pasted_content id="1">', 'body'], ['é 😀\n', 'é 😀'],
   ];
   for (const [given, shown] of cases) assert.equal(viewText(given), shown, JSON.stringify(given));
+});
+
+// A long paste, taken up again with the Up key and sent (seen 2026-12-31, CLI 2.1.357): the CLI wrapped it once more and marked the lines inside.
+const TWICE = '\n\n<pasted_content id="6eb3">\n<\\pasted_content id="6eb3">\nstatus?\n- one\n<\\/pasted_content id="6eb3">\n</pasted_content id="6eb3">\n';
+const ONCE = '<pasted_content id="6eb3">\nstatus?\n- one\n</pasted_content id="6eb3">';
+
+test('no reader of a sent message gives the wrapper of a long paste, also one the CLI wrote twice', () => {
+  const shown = 'status?\n- one';
+  for (const raw of [ONCE, TWICE]) {
+    const doc = { type: 'user', uuid: 'u', timestamp: '2026-12-31T00:00:00.000Z', message: { role: 'user', content: raw } };
+    assert.equal(viewText(raw), shown, 'the bubble, and Copy');
+    assert.equal(chatText.messageOf(E.USER, doc).text, shown, 'the Up key and History');
+    assert.equal(reuse.parse(raw).text, shown, 'the box after a rewind, and a message with files');
+    assert.equal(reuse.parse(`${raw}\nand more`).text.replace(/\n+/g, '\n'), `${shown}\nand more`, 'words typed behind the paste');
+    assert.equal(search.messageOf(doc).text, shown, 'the search and the title of a session');
+    assert.equal(rewindScreen.firstLine(raw), 'status?', 'the /rewind list');
+    assert.equal(probe.matchKey(raw), 'status? - one', 'the bubble that waits for its record');
+  }
+  assert.equal(search.messageOf({ type: 'user', message: { content: '<pasted_content id="1">\n</pasted_content id="1">' } }), undefined, 'nothing but the wrapper');
+  for (const text of ['write <\\pasted_content id="1"> please', '<\\\\pasted_content id="1">', '<\\pasted_contents id="1">']) assert.equal(viewText(text), text, 'words that only name it stay');
+});
+
+test('an exported session has no wrapper of a long paste', async () => {
+  const lines = [TWICE, 'plain'].map((content) => JSON.stringify({ type: 'user', timestamp: '2026-12-31T00:00:00.000Z', message: { role: 'user', content } }));
+  const { text, markdown, count } = await render(lines);
+  assert.equal(count, 2);
+  for (const out of [text, markdown]) assert.ok(out.includes('status?\n- one') && !out.includes('pasted_content'));
 });
 
 test('viewText is linear: many blank lines in the middle of a message', () => {

@@ -5,6 +5,7 @@
 const fs = require('fs');
 const readline = require('readline');
 const { userText } = require('./input-probe');
+const { viewText } = require('./message-images');
 
 const WHO = Object.freeze({ user: 'You', assistant: 'Assistant' });
 const COMPACT_LABEL = 'Conversation compacted';
@@ -25,7 +26,7 @@ function entriesOf(record) {
   if (record.type === 'system' && record.subtype === 'compact_boundary') return [{ kind: 'compact', text: COMPACT_LABEL }];
   if (record.isMeta || (record.type !== 'user' && record.type !== 'assistant')) return [];
   if (record.type === 'user') {
-    const text = userText(record).trim();
+    const text = viewText(userText(record)).trim();
     return text && !WRAPPED.test(text) ? [{ kind: 'message', who: WHO.user, text }] : [];
   }
   const content = record.message && record.message.content;

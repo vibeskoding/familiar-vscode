@@ -21,6 +21,7 @@ Fork a session from the sidebar, a status sort that shows running sessions right
 ### Fixed
 
 - Chat panel: a message could read "Sent, waiting for the agent" for as long as the session worked, although the agent had it. When a message is stopped before the agent's first word, Claude Code puts it back into its input box, and the next message was joined to it ("first messagesecond message") while the session still counted as working. What a stop put back is now cleared first where Familiar can read that box (Linux and macOS), also when the stop came from a terminal or the phone, and a text you typed in the box yourself is still never deleted. A message that was joined to an earlier one is now recognised in the chat, also after Reload Window.
+- Chat panel: a long pasted message taken back with the Up key, or by a rewind, came with two lines that Claude Code had put around it (`<pasted_content id="…">`), and sent again it showed them in the chat too. Such lines are now left out wherever a message of yours is shown or given back: the box, the chat, History, search, session titles and the export. Messages already sent that way show clean as well.
 - Chat panel: a waiting message that a later one has passed shows as Not confirmed, with its buttons, instead of waiting until the turn ends.
 
 ## [2.5.1] - 2026-12-30

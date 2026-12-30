@@ -132,6 +132,51 @@ test('a double click makes one fork: the second one does nothing, and the item i
   }
 });
 
+test('Fork Session of a sidebar row without a tab: the copy opens in the only tab, and the original is only read', async () => {
+  const w = await open();
+  try {
+    w.panel.dispose();
+    await waitFor(() => !w.t.panels.entries.has(sid(1)), 'the tab to close');
+    const before = fs.readFileSync(w.source, 'utf8');
+    await w.t.panels.forkSession({ sessionId: sid(1), cwd: w.cwd, name: TITLE });
+    assert.deepEqual([...w.t.panels.entries.keys()], [COPY]);
+    assert.equal(w.calls[0].args.at(-1), `/rename Fork of ${TITLE}`);
+    assert.equal(fs.readFileSync(w.source, 'utf8'), before);
+    assert.deepEqual(said(w.t), []);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
+test('Fork Session of a sidebar row whose session has a tab: the tab\'s own item is off meanwhile, and both together make one fork', async () => {
+  let finish;
+  const w = await open({ run: (options, save) => new Promise((resolve) => { finish = () => resolve(save(options)); }) });
+  try {
+    const forked = w.t.panels.forkSession({ sessionId: sid(1), cwd: w.cwd, name: TITLE });
+    await waitFor(() => finish, 'the CLI call');
+    assert.equal(forkControl(w.panel), 'busy');
+    w.choose();
+    await flush();
+    finish();
+    await forked;
+    assert.equal(w.calls.length, 1);
+    assert.equal(forkControl(w.panel), 'enabled');
+  } finally {
+    w.t.cleanup();
+  }
+});
+
+test('Fork Session of a row that has no session id yet starts nothing and says why', async () => {
+  const w = await open();
+  try {
+    await w.t.panels.forkSession({ id: 'abcd1234', kind: 'background', cwd: w.cwd, name: 'New job' });
+    assert.equal(w.calls.length, 0);
+    assert.deepEqual(said(w.t), ['"New job" was not forked: it has no saved conversation yet. Send a message first.']);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
 test('a session without a title is named after its folder, as its row and its tab are', async () => {
   const w = await open({ row: { name: undefined, id: undefined, kind: 'saved' } });
   try {

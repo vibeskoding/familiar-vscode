@@ -28,9 +28,9 @@ function whenClauses() {
 const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filter((f) => f.endsWith('.js'))
   .map((f) => fs.readFileSync(path.join(REPO, 'src', 'vscode', f), 'utf8'));
 
-test('the manifest has 73 commands and 27 settings', () => {
-  assert.equal(commandIds.length, 73);
-  assert.equal(new Set(commandIds).size, 73, 'command ids are unique');
+test('the manifest has 74 commands and 27 settings', () => {
+  assert.equal(commandIds.length, 74);
+  assert.equal(new Set(commandIds).size, 74, 'command ids are unique');
   assert.equal(settingKeys.length, 27);
 });
 

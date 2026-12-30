@@ -310,6 +310,22 @@ test('Copy Title and Copy Directory put the title and the folder of a session ro
   }
 });
 
+test('Fork Session is registered and forks the session of its row: without a saved conversation it says so, in Restricted Mode it asks for trust', async () => {
+  const t = window();
+  const said = () => t.run.fake.state.messages.map((m) => m.message);
+  try {
+    const row = { session: job(1, { cwd: FOLDER, name: 'Not saved' }) };
+    await t.command('familiar.fork', row);
+    assert.deepEqual(said(), ['"Not saved" was not forked: it has no saved conversation yet. Send a message first.']);
+    t.run.fake.state.trusted = false;
+    await t.command('familiar.fork', row);
+    assert.equal(said().length, 2);
+    assert.match(said()[1], /^Fork .*Restricted Mode/);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('a title with a line break is copied as the one clean line the row shows', async () => {
   const t = window();
   const copied = recordClipboard(t);

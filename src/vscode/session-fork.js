@@ -1,6 +1,6 @@
 'use strict';
-// Fork of the session menu: a copy of the tab's conversation as a new session, opened in a tab of its own. The CLI call and what was checked of
-// it are in core/fork-session.js. The original is only read: it may run here, in a terminal or in another window, or be stopped.
+// Fork of the session menu and of a sidebar row: a copy of the conversation as a new session, opened in a tab of its own. The CLI call and what
+// was checked of it are in core/fork-session.js. The original is only read: it may run here, in a terminal or in another window, or be stopped.
 const vscode = require('vscode');
 const { host, text } = require('../core');
 const { FORK_TIMEOUT_MS, forkName, forkArgs, forkEnv, forkResult } = require('../core/fork-session');
@@ -33,14 +33,21 @@ class SessionFork {
     return this.forking.has(sessionId) ? 'busy' : 'enabled';
   }
 
-  /** Fork the session of `entry` and open the copy; a failure is one notification. A second call while the first runs does nothing. */
-  async run(entry) {
-    const { sessionId, cwd } = entry.state;
-    if (!sessionId || this.forking.has(sessionId) || !requireTrust(copy('smn.fork.trust'))) return;
+  /**
+   * Fork a session (`sessionId`, `cwd`, and the `title` of one that is not listed) and open the copy; a failure is one notification. A second call
+   * while the first runs does nothing. `entry`: the session's open tab, if any; its menu item is off meanwhile.
+   */
+  async run({ sessionId, cwd, title: given }, entry) {
+    if (this.forking.has(sessionId) || !requireTrust(copy('smn.fork.trust'))) return;
+    if (!sessionId) {
+      notify.error(copy('smn.fork.failed', { title: given, reason: copy('smn.fork.empty') }));
+      return;
+    }
     const rows = this.panels.sessionRows(sessionId);
-    const title = rows.length ? labelOf(rows) : entry.state.title;
+    const title = rows.length ? labelOf(rows) : given;
+    const sync = () => entry && !entry.disposed && this.panels.syncControls(entry);
     this.forking.add(sessionId);
-    this.panels.syncControls(entry);
+    sync();
     let made;
     try {
       made = await vscode.window.withProgress(
@@ -49,7 +56,7 @@ class SessionFork {
       );
     } finally {
       this.forking.delete(sessionId);
-      if (!entry.disposed) this.panels.syncControls(entry);
+      sync();
     }
     if (this.life.disposed) return;
     // Also after a failure: the CLI may have saved the copy before it failed or was stopped.

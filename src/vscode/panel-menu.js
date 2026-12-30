@@ -86,7 +86,7 @@ class PanelMenu {
 
   async run(entry, item) {
     if (item === 'compact') return this.panels.composer.compact(entry);
-    if (item === 'fork') return this.fork.run(entry);
+    if (item === 'fork') return this.fork.run(entry.state, entry);
     if (item === 'copyTitle' || item === 'copyId' || item === 'copyDir') return this.copy(entry, item);
     const row = this.rowOf(entry);
     if (!row) {

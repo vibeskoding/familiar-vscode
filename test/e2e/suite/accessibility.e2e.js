@@ -213,7 +213,7 @@ describe('Accessibility of the views', () => {
       }
       for (const type of ['rawKeyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: 'F10', code: 'F10', windowsVirtualKeyCode: F10, modifiers: SHIFT });
       const entries = await waitFor('the row menu', () => menuEntries(cdp).then((e) => (e.length ? e : undefined)));
-      for (const command of ['familiar.stop', 'familiar.kill', 'familiar.deletePermanently', 'familiar.open', 'familiar.rename']) assert.ok(entries.includes(titleOf(command)), `${titleOf(command)} in ${entries.join(' | ')}`);
+      for (const command of ['familiar.stop', 'familiar.kill', 'familiar.deletePermanently', 'familiar.open', 'familiar.rename', 'familiar.fork']) assert.ok(entries.includes(titleOf(command)), `${titleOf(command)} in ${entries.join(' | ')}`);
       await closeMenu(cdp);
       assert.equal(await cdp.evaluate(() => Boolean(document.activeElement && document.activeElement.closest('.part.sidebar .monaco-list'))), true, 'the focus is back in the list');
     });

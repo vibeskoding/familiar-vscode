@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-31
+
+Fork a session from the sidebar, and a status sort that shows running sessions right after those that need you. 74 commands and 27 settings in total.
+
+### Added
+
+- **Fork Session** in the right-click menu of every session in the sidebar (Projects, Background, Archived and Search) and in the Command Palette. It does the same as **Fork** in the menu of a chat: a copy of the conversation as a new session, opened in a new chat tab, while the original is only read. The session needs no open chat tab. Where a fork cannot be made, for example because the session's folder is not open in this window, a notice says why.
+
+### Changed
+
+- Sorting by status now puts running sessions second: needs input, running, killed, done, idle, archived. Killed came before running until now. The counts in a folder's tooltip follow the same order.
+
 ## [2.5.1] - 2026-12-30
 
 A message you send shows once, however and whenever the session takes it. 73 commands and 27 settings in total.

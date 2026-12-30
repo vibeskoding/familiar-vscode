@@ -14,6 +14,7 @@ const menu = require('../core/composer-menu');
 const { route } = require('../core/command-routes');
 const { classify, CLASS } = require('../core/input-commands');
 const { firstLine } = require('../core/rewind-screen');
+const { viewText } = require('../core/message-images');
 const capabilities = require('../core/cli-capabilities');
 const { copy } = require('../core/panel-copy');
 const { shortTime, fullTime } = require('../core/chat-history');
@@ -276,7 +277,7 @@ class PanelCommands {
     const { epoch } = tx ? tx.session : {};
     const now = Date.now();
     const rows = prompts.map(({ item, text, at }, k) => ({
-      label: cut(firstLine(text)), n: prompts.length - k, ...(at ? { time: shortTime(at, now), tip: fullTime(at) } : {}), run: () => this.rewinder.ask(entry, { epoch, item }),
+      label: cut(firstLine(viewText(text))), n: prompts.length - k, ...(at ? { time: shortTime(at, now), tip: fullTime(at) } : {}), run: () => this.rewinder.ask(entry, { epoch, item }),
     }));
     // The point the conversation is at: where a rewind starts from, never a target.
     const current = { label: copy('cmd.rewind.now'), hint: copy('cmd.rewind.nowHint'), current: true, chips: [{ text: copy('cmd.rewind.current'), tone: 'info' }] };

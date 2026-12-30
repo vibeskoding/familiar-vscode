@@ -4,7 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { viewText } = require('../../src/core/message-images');
+const { splitImageMentions, typedText, viewText } = require('../../src/core/message-images');
+const { boxHolds } = require('../../src/core/prompt-box');
 const chatText = require('../../src/core/chat-text');
 const probe = require('../../src/core/input-probe');
 const rewindScreen = require('../../src/core/rewind-screen');
@@ -50,11 +51,18 @@ test('no reader of a sent message gives the wrapper of a long paste, also one th
     assert.equal(reuse.parse(raw).text, shown, 'the box after a rewind, and a message with files');
     assert.equal(reuse.parse(`${raw}\nand more`).text.replace(/\n+/g, '\n'), `${shown}\nand more`, 'words typed behind the paste');
     assert.equal(search.messageOf(doc).text, shown, 'the search and the title of a session');
-    assert.equal(rewindScreen.firstLine(raw), 'status?', 'the /rewind list');
+    assert.equal(rewindScreen.firstLine(viewText(raw)), 'status?', 'the /rewind list');
+    for (const words of [raw, `look:\n${raw}`]) assert.equal(splitImageMentions(words).text.replace(/\n+/g, '\n'), words === raw ? shown : `look:\n${shown}`, 'the pinned prompt and the rewind question');
     assert.equal(probe.matchKey(raw), 'status? - one', 'the bubble that waits for its record');
   }
   assert.equal(search.messageOf({ type: 'user', message: { content: '<pasted_content id="1">\n</pasted_content id="1">' } }), undefined, 'nothing but the wrapper');
   for (const text of ['write <\\pasted_content id="1"> please', '<\\\\pasted_content id="1">', '<\\pasted_contents id="1">']) assert.equal(viewText(text), text, 'words that only name it stay');
+  const log = '<pasted_content id="6eb3">\nfrom a log:\n<\\pasted_content id="abc">\nx\n</pasted_content id="6eb3">';
+  assert.equal(viewText(log), 'from a log:\n<\\pasted_content id="abc">\nx', 'a line of another wrapper, pasted as words, stays');
+  assert.equal(probe.matchKey(log), probe.matchKey('from a log:\n<pasted_content id="abc">\nx'), 'and the message still finds its record');
+  assert.equal(typedText(TWICE), '<\\pasted_content id="6eb3">\nstatus?\n- one\n<\\/pasted_content id="6eb3">');
+  assert.equal(boxHolds('[Pasted text #8 +3 lines]', TWICE), 'ours', 'the CLI\'s box holds the lines that were typed');
+  assert.equal(boxHolds('[Pasted text #8 +1 lines]', TWICE), 'draft');
 });
 
 test('an exported session has no wrapper of a long paste', async () => {

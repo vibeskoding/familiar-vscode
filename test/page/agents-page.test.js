@@ -230,9 +230,9 @@ test('every state is its colour, with the word in the tooltip and the spoken nam
     assert.deepEqual(await text(page, '.agt-subtitle'), ['1 agent running']);
     assert.deepEqual(await text(page, '.agt-section'), ['No background tasks running']);
     const fills = await page.evaluate("[...document.querySelectorAll('.agt-row .agt-mark')].slice(2).map((m) => getComputedStyle(m).backgroundColor)");
-    assert.deepEqual(fills, ['rgb(30, 122, 50)', 'rgb(198, 40, 40)', 'rgb(198, 40, 40)', 'rgb(107, 107, 107)', 'rgb(107, 107, 107)'], 'done green, failed and stopped red, no result grey (docs/status-icons.md)');
+    assert.deepEqual(fills, ['rgb(30, 122, 50)', 'rgb(184, 0, 107)', 'rgb(184, 0, 107)', 'rgb(107, 107, 107)', 'rgb(107, 107, 107)'], 'done green, failed and stopped red, no result grey (docs/status-icons.md)');
     assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.agt-row[data-ref=b1] .agt-mark i')).backgroundColor"), 'rgb(184, 90, 0)', 'running orange');
-    for (const [state, rgb] of [['input', 'rgb(138, 109, 0)'], ['idle', 'rgb(106, 69, 217)']]) {
+    for (const [state, rgb] of [['input', 'rgb(143, 138, 0)'], ['idle', 'rgb(106, 69, 217)']]) {
       await post(page, 'agents.rows', { rev: state === 'input' ? 2 : 3, rows: [{ ...ROWS[0], state }, ...rows.slice(1)], running: 1 });
       await page.waitFor(`document.querySelector('.agt-row .agt-mark').dataset.state === '${state}'`, { what: state });
       assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.agt-row .agt-mark')).backgroundColor"), rgb, state);

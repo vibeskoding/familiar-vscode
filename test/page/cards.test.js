@@ -460,7 +460,7 @@ test('a card read from the session: buttons off while it checks, one button per 
 });
 
 test('N-54: a pending permission, question and plan card has a 1 px border in the needs-input yellow; the terminal-waiting card, the read-only original and the Needs you bar have none; a resolved card is a line', { skip }, async () => {
-  const YELLOW = 'rgb(235, 192, 0)';
+  const YELLOW = 'rgb(255, 240, 0)';
   const NEUTRAL = 'rgb(69, 69, 69)';
   const edge = (page, selector) => page.evaluate(`(() => { const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)})); return { colour: s.borderTopColor, width: s.borderTopWidth }; })()`);
   const page = await open([CARDS.edit, CARDS.question, CARDS.plan], { height: 700 });

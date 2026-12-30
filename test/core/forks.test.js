@@ -93,8 +93,16 @@ async function branched(without = []) {
     const mark = marks ? { forkedFrom: { sessionId: marks, messageUuid: MESSAGE } } : {};
     h.writeJsonl(file(n), [...before, h.user('one', { uuid: MESSAGE, sessionId: sid(n), cwd, ...mark }), h.assistant('done', { uuid: OTHER, sessionId: sid(n), cwd, ...mark }), ...after, { type: 'custom-title', customTitle: title }]);
     const { birthtimeMs } = fs.statSync(file(n));
-    // Wait for the condition the listing needs: the next file is created later than this one.
-    while (Date.now() <= birthtimeMs + 1) await new Promise((resolve) => setImmediate(resolve));
+    // Wait for the condition the listing needs: the next file is created later than this one. Asked of the file system itself, whose
+    // clock for creation times is coarser than Date.now() (a few milliseconds on Linux).
+    const probe = path.join(configDir, 'probe');
+    for (;;) {
+      fs.writeFileSync(probe, '');
+      const born = fs.statSync(probe).birthtimeMs;
+      fs.rmSync(probe);
+      if (born > birthtimeMs) break;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
   };
   await write(1, 'P');
   await write(2, 'P (Branch)', { marks: sid(1) });

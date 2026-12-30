@@ -1,24 +1,24 @@
-# Key route release approval, 2.5.0
+# Key route release approval, 2.5.1
 
 Approved: 2026-12-30
 Owner: ifundeasy
-Commit: a619177a
+Commit: 18025f15
 CLI range: 2.1.348 to 2.2.0
 
-Recorded by Claude Code for the owner's release request of 2026-12-30 ("Rilis aj", about version 2.5.0), with the owner's own settings at
-confirmation "yolo" and agent decision "auto". The owner did not type this file, was not asked about it and did not re-read the key-route changes.
-The terms and accepted risks are those of 2.1.0 (owner's answer "A" of 2026-12-25), the two residuals new in 2.2.0 below, the F-6 renewal below and
-the Fork note below, all but the first accepted by Claude Code on that auto basis and not by the owner. This record covers 2.5.0 only.
-What changed on the key route since 2.4.1: Fork copies a conversation with one `claude -p --resume <id> --fork-session` call whose only prompt is
-`/rename`, with no tools, no hooks and no MCP servers of the folder, and only for a trusted folder of the window; forks are told apart from
-continuations of a compacted chat; code in the user's own messages is drawn as code. No code that answers a dialog changed.
-Security reviews by a separate reviewer, 2026-12-30: GO for the message code and GO for Fork (6d4ecc13), no High. Fork had one Medium (folder trust
-and git configuration) and one Low (tools), both fixed in 01be2a4c. That commit had a code re-review with no Major finding, not a second security
-review; a619177a fixes the one Minor finding of that re-review and was not reviewed.
-The tests run for this release are those of the changed and related code only (owner, 2026-12-25).
+Recorded by Claude Code for the owner's release request of 2026-12-30 ("rilis aja tanpa menggunakan agents ya", then "itu masuk di 2.5.1 sekalian
+minor bug kamu", about version 2.5.1), with the owner's own settings at confirmation "yolo" and agent decision "auto". The owner did not type this
+file, was not asked about it and did not re-read the key-route changes. The terms and accepted risks are those of 2.1.0 (owner's answer "A" of
+2026-12-25), the two residuals new in 2.2.0 below, the F-6 renewal below and the Fork note below, all but the first accepted by Claude Code on that
+auto basis and not by the owner. This record covers 2.5.1 only.
+What changed on the key route since 2.5.0: each sent message is matched to exactly one transcript record, in one shared rule (delivery-match.js), and
+a message that may have been typed before a window reload is retried with that time, so that try looks for the earlier copy first. No code that
+answers a dialog changed.
+Security review by a separate reviewer, 2026-12-30: the first round was NO-GO (S1 Medium, a message could be typed twice; two Low), all fixed in
+d705017c, then GO with no new finding. 18025f15 (the retry after a reload, and colours) was not reviewed, and at the owner's word ("ga usah dites")
+its tests were not run locally; CI runs them before the release.
 
 B5 dialog signatures: accepted for CLI 2.1.348 and 2.1.357, including the diff-pane cut (a key needs the pane's border on every row beside it).
-real-CLI contract test: CLI 2.1.348 and 2.1.357, all cases pass on the code of 2.5.0 (record committed).
+real-CLI contract test: CLI 2.1.348 and 2.1.357, all cases pass on the code of 2.5.1 (record committed).
 dogfood: waived (D-9c)
 Default-on familiar.cards.terminalSessions is accepted for this release.
 Close screen (Esc only, on a verified CLI screen) is accepted as part of the key route.

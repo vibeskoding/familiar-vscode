@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const path = require('path');
 const { waitFor } = require('./harness');
 const { cleanup, tempDir } = require('../core/helpers');
 const { createClaims } = require('../../src/core/auto-compact-claims');
@@ -406,4 +407,40 @@ withPanel('a page whose message is drawn already, and only then known to be sent
   w.t.panels.composer.onDrawn(sid(1), 'm9');
   assert.deepEqual(dropped(w.panel), ['m9']);
   assert.doesNotThrow(() => w.t.panels.composer.onDrawn(sid(7), 'm9'), 'a session without a panel');
+});
+
+withPanel('a message of files only, its tab hidden and shown while it waits: it is looked for by the mention that was typed, also after a reload', async (w) => {
+  w.input.world.state = 'working';
+  let release;
+  w.input.world.gate = new Promise((resolve) => { release = resolve; });
+  const expected = [];
+  w.input.expect = (sessionId, messages) => expected.push(...messages);
+  const file = path.join(DOCS, 'report.csv');
+  w.queue.wait(w.entry, { id: 'f1', text: '', files: [{ kind: 'file', name: 'report.csv', path: file }], named: [], at: Date.now(), unsent: true });
+  const sending = w.queue.sendNow(w.entry, 'f1');
+  await waitFor(() => w.input.world.sends.length === 1, 'the send');
+  const [[typed]] = w.input.world.sends;
+  assert.ok(typed.includes('report.csv'));
+  hide(w);
+  w.panel.visible = true;
+  w.t.panels.onViewState(w.entry, true);
+  const page = { v: 1, type: 'ready', sent: [{ clientId: 'f1', text: '' }] };
+  w.panel.send(page);
+  await waitFor(() => expected.length === 1, 'the message');
+  assert.equal(expected[0].text, typed);
+  // The window is loaded again: only what was saved is known.
+  release();
+  await sending;
+  w.queue.entries = new WeakMap();
+  const asked = [];
+  w.input.delivered = async (sessionId, items) => { asked.push(...items); return new Set(); };
+  w.input.adopt = (sessionId, id, text) => w.input.world.adopted.push(text);
+  w.panel.send(page);
+  await waitFor(() => expected.length === 2 && w.input.world.adopted.length === 1, 'the message again');
+  assert.deepEqual([expected[1].text, asked[0].text, w.input.world.adopted[0]], [typed, typed, typed]);
+  w.queue.entries = new WeakMap();
+  w.queue.memento.update('familiar.none', []);
+  w.panel.send({ ...page, sent: [{ clientId: 'unknown', text: '' }] });
+  await settle(w);
+  assert.equal(expected.some((m) => m.clientId === 'unknown'), false, 'a message without any words known is not looked for');
 });

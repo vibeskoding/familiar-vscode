@@ -36,9 +36,8 @@ const { isTrusted, requireTrust } = require('./cli');
 
 const TERMINAL_NAME = 'Familiar input';
 const TAIL_BYTES = 262144;
-/** A line of a transcript that may be an input or a queue entry holds one of these; so many records of them are handed over at once. */
+/** A line of a transcript that may be an input or a queue entry holds one of these. */
 const INPUT_MARKS = ['"user"', '"queued_command"', '"local_command"', '"queue-operation"'];
-const OFFER_RECORDS = 500;
 /** How many transcripts keep a reader (each holds at most the window): enough for every open panel. */
 const TAILS_KEPT = 16;
 /** A session folder that does not answer a `stat` in this time (a dead share) is treated as gone: the terminal starts in the default folder. */
@@ -318,9 +317,14 @@ class PanelInput {
     this.channel.expect(sessionId, messages);
   }
 
-  /** The user is done with a message that was never seen: no record is given to it any more. */
-  forget(clientId) {
-    this.channel.forget(clientId);
+  /** The user changed or removed a message that was never seen: no record is given to it any more (input-channel.js `unfollow`). */
+  unfollow(clientId) {
+    this.channel.unfollow(clientId);
+  }
+
+  /** The session was deleted: what is known of its transcript goes. */
+  leave(sessionId) {
+    this.channel.leave(sessionId);
   }
 
   adopt(sessionId, clientId, text, sentAt) {
@@ -333,31 +337,25 @@ class PanelInput {
   }
 
   /**
-   * The ids of `items` (`{ id, text, sentAt }`) that a record of the session's whole transcript holds: asked once, after a reload, when the record may be far
-   * above the tail. The others are waited for from now on. A stream, O(file) time and one batch of lines of memory.
+   * The ids of `items` (`{ id, text, sentAt, unconfirmed }`; `text` as it was typed, with its mentions) that a record of the session's whole transcript took:
+   * asked once, after a reload, when the record may be far above the tail. The others are waited for from now on, unless the user changed or removed one
+   * meanwhile. A stream, O(file) time and one line of memory.
    */
   async delivered(sessionId, items) {
-    this.channel.expect(sessionId, items.map(({ id, text, sentAt }) => ({ clientId: id, text, sentAt })));
+    this.channel.expect(sessionId, items.map(({ id, text, sentAt, unconfirmed }) => ({ clientId: id, text, sentAt, lost: unconfirmed === true })));
     const row = await this.agentRow(sessionId, { maxAgeMs: FOOTER_MAX_AGE_MS }).catch(() => undefined);
     const file = await locateTranscript(sessionId, { configDir: this.configDir, hint: row && row.cwd });
     if (file) await this.offerFile(sessionId, file).catch(() => undefined);
-    return new Set(items.filter((i) => !this.channel.isWaiting(sessionId, i.id)).map((i) => i.id));
+    return new Set(items.filter((i) => this.channel.isTaken(sessionId, i.id)).map((i) => i.id));
   }
 
-  /** Hand every input of `file` to the session's ledger, in file order. */
+  /** Hand every input of `file` to the session's ledger, in file order and one line at a time (a line may hold a megabyte), until no message waits. */
   async offerFile(sessionId, file) {
     const order = new FileOrder();
-    let records = [];
-    const flush = () => {
-      this.channel.offer(sessionId, order.sources(records));
-      records = [];
-    };
     for await (const line of readLines(file)) {
-      if (!INPUT_MARKS.some((mark) => line.includes(mark))) continue;
-      records.push(...probes.parseTail(line));
-      if (records.length >= OFFER_RECORDS) flush();
+      if (!this.channel.awaits(sessionId)) return;
+      if (INPUT_MARKS.some((mark) => line.includes(mark))) this.channel.offer(sessionId, order.sources(probes.parseTail(line)));
     }
-    flush();
   }
 
   stop(sessionId) {

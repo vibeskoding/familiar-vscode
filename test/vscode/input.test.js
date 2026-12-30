@@ -153,9 +153,16 @@ test('delivered: after a reload the whole transcript is asked, far above the tai
     assert.deepEqual(t.input.drawn(SID, [{ id: 'u10', at: Date.parse(at(10)), record: typed('same words', 10) }], { fresh: true }).ids, ['a'], 'and the item that draws it names it');
     fs.appendFileSync(file, `${JSON.stringify(typed('same words', 30))}\n`);
     assert.deepEqual([...await t.input.delivered(SID, [wait('b', 6)])], ['b']);
-    t.input.forget('c');
+    const offers = [];
+    const offer = t.input.channel.offer.bind(t.input.channel);
+    t.input.channel.offer = (id, sources) => { offers.push(sources.length); offer(id, sources); };
+    t.input.unfollow('c');
     fs.appendFileSync(file, `${JSON.stringify(typed('other words', 31))}\n`);
     assert.deepEqual([...await t.input.delivered(SID, [wait('d', 25, 'other words')])], ['d'], 'one the user took out takes no record');
+    assert.ok(offers.length > 0 && offers.every((count) => count <= 1), 'one line is held at a time, however large');
+    const reading = t.input.delivered(SID, [wait('e', 40, 'words of e')]);
+    t.input.unfollow('e');
+    assert.deepEqual([...await reading], [], 'one the user changed while the file was read was not delivered');
   } finally {
     t.cleanup();
   }

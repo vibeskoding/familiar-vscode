@@ -219,7 +219,7 @@ async function open(readers) {
     const order = new FileOrder();
     channel.offer(SID, order.sources(await new RecordTail(file, { windowBytes: Infinity }).read()));
     for (const { clientId, text, sentAt } of saved) {
-      if (channel.isWaiting(SID, clientId)) channel.adopt(SID, clientId, text, sentAt);
+      if (!channel.isTaken(SID, clientId)) channel.adopt(SID, clientId, text, sentAt);
     }
     await world.pageReads();
   };
@@ -311,6 +311,19 @@ const SCENARIOS = {
       await both(w);
       w.over();
     }
+  },
+  'lost, called Not sent, and the same words sent again: the record is the second one': async (w, record) => {
+    w.send('a', 'zebra go on');
+    w.cli.t.clock += 60000;
+    w.channel.delivery.failed('a');
+    w.check('Not sent');
+    w.send('b', 'zebra go on');
+    w.cli.t.user(record('zebra go on'));
+    await both(w);
+    assert.deepEqual([[...w.page.bubbles.keys()], [...w.page.rows]], [[], ['a']], 'the new bubble went, the lost one is still offered');
+    w.cli.t.user(record('zebra go on'));
+    await both(w);
+    w.over();
   },
   'the same text that stood in the chat before the send': async (w, record) => {
     w.others.add(w.cli.t.user('zebra go on'));

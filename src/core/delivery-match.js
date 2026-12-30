@@ -7,7 +7,7 @@
 // Only a record written after the send can hold the message, and "after" is the place in the file, not the record's own stamp: the CLI stamps a message
 // when Enter is pressed but writes it when it takes it (after the UserPromptSubmit hooks, or at the next tool call of a running turn: seconds to minutes
 // later, CLI 2.1.357, 2026-12-30). What stands in the file so far tells the time of a place: the newest stamp of the inputs and queue entries up to it.
-// Among the records after the send the text decides, the oldest message first, so two equal messages are taken by two records.
+// Among the records after the send the text decides, the oldest message first (one that was called Not sent last), so two equal messages are taken by two records.
 const probes = require('./input-probe');
 
 /** Records whose messages are remembered, per session (the oldest are forgotten first; an old record is before every later send anyway). */
@@ -152,15 +152,18 @@ function take(left, source) {
   return letters ? pick((w) => !w.command && w.letters() === letters) : [];
 }
 
-/** The messages of `left` that stand in `lines` as runs of whole lines, one after the other, taken out of it. O(left * length). */
+/** The messages of `left` that stand in `lines` as runs of whole lines, no line in two of them, taken out of it. O(left * (length + left^2)); `left` is a few. */
 function joinedIn(left, lines) {
   const found = [];
-  let from = 0;
+  const runs = [];
   for (const w of [...left]) {
-    const at = w.key ? lines.indexOf(w.lines, from) : -1;
-    if (at < 0) continue;
+    if (!w.key) continue;
     // The line feed that ends one message begins the next.
-    from = at + w.lines.length - 1;
+    const length = w.lines.length - 1;
+    let at = lines.indexOf(w.lines);
+    for (let used; at >= 0 && (used = runs.find((run) => at < run.end && run.at < at + length));) at = lines.indexOf(w.lines, used.end);
+    if (at < 0) continue;
+    runs.push({ at, end: at + length });
     found.push(...left.splice(left.indexOf(w), 1));
   }
   return found;
@@ -176,15 +179,18 @@ class Deliveries {
     this.taken = new Map();
   }
 
-  /** A message is on its way (`sentAt`: before its first key). One that a record took stays taken; one that waits keeps its first time. O(waiting + length). */
-  add({ clientId, text, sentAt }) {
+  /**
+   * A message is on its way (`sentAt`: before its first key), or was and is `lost`: called Not sent, though its record may still come. One that a record took
+   * stays taken; one that waits keeps its first time. O(waiting + length).
+   */
+  add({ clientId, text, sentAt, lost = false }) {
     if (this.taken.has(clientId)) return;
     const before = this.waiting.find((w) => w.clientId === clientId);
     this.drop(clientId);
     const key = probes.matchKey(text);
     let letters;
     this.waiting.push({
-      clientId, text, sentAt: before ? Math.min(before.sentAt, sentAt) : sentAt, key, lines: linesOf(text), command: commandKey(text), back: false,
+      clientId, text, sentAt: before ? Math.min(before.sentAt, sentAt) : sentAt, key, lines: linesOf(text), command: commandKey(text), lost,
       letters: () => (letters = letters === undefined ? lettersOf(key) : letters),
     });
     this.waiting.sort((a, b) => a.sentAt - b.sentAt);
@@ -193,6 +199,15 @@ class Deliveries {
   /** No record will come for it, or nobody waits for one: it was never typed, the CLI keeps none, or the user is done with it. */
   drop(clientId) {
     this.waiting = this.waiting.filter((w) => w.clientId !== clientId);
+  }
+
+  /** The message was called Not sent: a record is given to it only when no other message says the same. */
+  lose(clientId) {
+    for (const w of this.waiting) if (w.clientId === clientId) w.lost = true;
+  }
+
+  isTaken(clientId) {
+    return this.taken.has(clientId);
   }
 
   isWaiting(clientId) {
@@ -213,9 +228,9 @@ class Deliveries {
     for (const source of sources) {
       if (!this.waiting.length) break;
       if (!source || !(source.at >= this.waiting[0].sentAt) || this.records.has(source.id)) continue;
-      // One the CLI put back into its box is looked at last: the user may have sent it again from there.
+      // A lost one is looked at last: most often its keys never arrived, or the CLI put it back into its box, and the user sent the same words again.
       // A command that left the queue is never called Not sent (a second try would run it twice), so it is not looked for among them.
-      const after = this.waiting.filter((w) => w.sentAt <= source.at && !(source.kind === 'back' && (w.back || w.command))).sort((a, b) => a.back - b.back);
+      const after = this.waiting.filter((w) => w.sentAt <= source.at && !(source.kind === 'back' && (w.lost || w.command))).sort((a, b) => a.lost - b.lost);
       const mine = take(after, source);
       if (!mine.length) continue;
       this.keep(source.id, mine, source.kind === 'back');
@@ -228,7 +243,7 @@ class Deliveries {
   keep(record, mine, back) {
     this.records.set(record, back ? [] : mine.map((w) => w.clientId));
     for (const w of mine) {
-      if (back) w.back = true;
+      if (back) w.lost = true;
       else {
         this.drop(w.clientId);
         this.taken.set(w.clientId, record);

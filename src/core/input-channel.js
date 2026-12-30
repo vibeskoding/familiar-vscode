@@ -148,7 +148,9 @@ class InputChannel {
 
   report(clientId, state) {
     const item = this.delivery.get(clientId);
-    if (item) this.deps.onDelivery(item.sessionId, clientId, state);
+    if (!item) return;
+    if (state === STATES.FAILED) this.ledgerOf(item.sessionId).lose(clientId);
+    this.deps.onDelivery(item.sessionId, clientId, state);
   }
 
   /** A sleep that `dispose` ends early (resolving false), so no timer outlives the channel. */
@@ -442,7 +444,7 @@ class InputChannel {
 
   /**
    * Send `text` to the session. Resolves `{ status }`: `sent`, `queued` (the agent was working: written once, never repeated),
-   * `failed` (not confirmed after one more try; `wrote` says whether any of it was typed, and nothing is typed after it), `replaced` (the
+   * `failed` (not confirmed after one more try; `wrote` says whether any of it was typed, by this try or an earlier one, and nothing is typed after it), `replaced` (the
    * message is being sent again: that send reports), `noLive`, or `detach` (/exit, /quit: nothing is written), or `refused` with a `reason` (`empty`, `waiting`).
    * `clientId` names the bubble in the panel; `answer: 'enter'` answers a dialog the command opens with Enter. A command that opens a dialog and is not answered reveals the terminal for that step.
    */
@@ -453,7 +455,8 @@ class InputChannel {
     if (!parts) return refused('empty');
     // The bubble is tracked from here: Sending shows at once, whatever the later steps do.
     const resend = retry && Boolean(clientId) && Boolean(this.delivery.get(clientId));
-    if (clientId && !resend) this.track(clientId, { text, queued: false, sessionId });
+    if (resend) this.ledgerOf(sessionId).add({ clientId, text, sentAt: this.delivery.get(clientId).sentAt });
+    else if (clientId) this.track(clientId, { text, queued: false, sessionId });
     const ticket = clientId && this.delivery.attempt(clientId);
     this.inflight.set(sessionId, (this.inflight.get(sessionId) || 0) + 1);
     let result;
@@ -477,10 +480,16 @@ class InputChannel {
   settle(clientId, result, resend) {
     const item = clientId && this.delivery.get(clientId);
     if (!item) return;
-    if (result.status === 'failed') this.delivery.failed(clientId);
-    else if (['refused', 'noLive', 'detach'].includes(result.status)) {
+    if (result.status === 'failed') {
+      this.delivery.failed(clientId);
+      // No try of it typed anything: a record with its words is someone else's.
+      if (item.typedAt === undefined) this.unfollow(clientId);
+    } else if (['refused', 'noLive', 'detach'].includes(result.status)) {
       if (resend || item.typedAt !== undefined) this.delivery.failed(clientId);
-      else this.forget(clientId);
+      else {
+        this.delivery.take(clientId);
+        this.unfollow(clientId);
+      }
     }
   }
 
@@ -540,7 +549,7 @@ class InputChannel {
     }, SEND_MAX_MS + 2 * drainMs(text));
     return this.using(sessionId, async () => {
       const result = await this.serial(sessionId, run);
-      if (result.status === 'failed') result.wrote = wrote;
+      if (result.status === 'failed') result.wrote = wrote || Boolean(ticket && ticket.item.typedAt !== undefined);
       // The user may take minutes over a dialog: the step is outside the send's time limit and outside the session's chain.
       if (terminal) result.step = await this.terminalStep(sessionId, terminal);
       return result;
@@ -761,20 +770,37 @@ class InputChannel {
     return { ids: sources.flatMap(({ id }) => ledger.heldBy(id)), done: () => taken.forEach(({ clientId }) => this.markSent(sessionId, clientId)) };
   }
 
-  /** Look for messages an earlier page or window sent (`[{ clientId, text, sentAt }]`) in the session's transcript from now on; nothing is typed and no state is shown for them. */
+  /**
+   * Look for messages an earlier page or window sent (`[{ clientId, text, sentAt, lost }]`) in the session's transcript from now on; nothing is typed and no
+   * state is shown for them. One that is followed already stays as it is: the channel knows what it typed.
+   */
   expect(sessionId, messages) {
-    for (const message of messages) this.ledgerOf(sessionId).add(message);
+    const ledger = this.ledgerOf(sessionId);
+    for (const message of messages) if (!ledger.isWaiting(message.clientId)) ledger.add(message);
   }
 
-  /** True while no record of the session has taken the message. */
-  isWaiting(sessionId, clientId) {
-    return this.ledgerOf(sessionId).isWaiting(clientId);
+  /** True when a record of the session has taken the message. */
+  isTaken(sessionId, clientId) {
+    return this.ledgerOf(sessionId).isTaken(clientId);
   }
 
-  /** The message is not followed any more: it was never typed, or the user took it out. */
-  forget(clientId) {
-    this.delivery.take(clientId);
+  /** True while a message of the session waits for its record. */
+  awaits(sessionId) {
+    return this.ledgerOf(sessionId).waiting.length > 0;
+  }
+
+  /**
+   * No record is this message's any more: the user changed or removed it. What is known of its earlier tries stays: the next one must still look for the copy
+   * they typed, in the transcript and in the CLI's box.
+   */
+  unfollow(clientId) {
     for (const ledger of this.ledgers.values()) ledger.drop(clientId);
+  }
+
+  /** The session is gone, or its chat goes on under another id: what its transcript held is not asked for again. */
+  leave(sessionId) {
+    this.ledgers.delete(sessionId);
+    this.given.delete(sessionId);
   }
 
   track(clientId, fields) {
@@ -795,10 +821,15 @@ class InputChannel {
     for (const { clientId } of this.waitingOf(from)) this.delivery.get(clientId).sessionId = to;
     const old = this.ledgerOf(from);
     const { waiting } = old;
-    if (!waiting.length) return;
+    if (!waiting.length) {
+      this.leave(from);
+      return;
+    }
     this.expect(to, waiting);
     const { taken } = old.match(sourcesOf(await this.records(from)));
-    for (const { clientId } of [...waiting]) old.drop(clientId);
+    for (const { clientId } of waiting) old.drop(clientId);
+    // Another tab may have sent into the old session meanwhile.
+    if (!this.awaits(from)) this.leave(from);
     for (const { clientId } of taken) {
       this.ledgerOf(to).drop(clientId);
       this.markSent(to, clientId);

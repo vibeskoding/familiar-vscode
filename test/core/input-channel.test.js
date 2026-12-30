@@ -2214,3 +2214,27 @@ test('a Stop before the first token while background agents run: the box is clea
   assert.ok(!log.deliveries.some(([id, state]) => id === 'm2' && state === 'queued'));
   channel.dispose();
 });
+
+test('expect: a message that is followed already keeps the words that were typed; a page knows only those of its box', async () => {
+  const { channel, world } = setup({ state: 'working' });
+  const full = '@/w/report.csv';
+  channel.track('m', { text: full, queued: true, sessionId: SID });
+  channel.expect(SID, [{ clientId: 'm', text: '', sentAt: T0 - 5 }]);
+  assert.deepEqual(draw(channel, SID, [typed('u1', full, T0 + 10)]), ['m']);
+  assert.equal(world.records.length, 0);
+  channel.dispose();
+});
+
+test('leave: nothing is kept of a session that is gone; `/clear` leaves the old one', async () => {
+  const { channel } = setup({ state: 'working' });
+  draw(channel, SID, [typed('u1', 'x', T0)]);
+  channel.expect(SID, [{ clientId: 'm', text: 'x', sentAt: T0 }]);
+  channel.leave(SID);
+  assert.equal(channel.ledgers.size + channel.given.size, 0);
+  draw(channel, SID, [typed('u1', 'x', T0)]);
+  channel.track('n', { text: 'y', queued: true, sessionId: SID });
+  await channel.moved(SID, 'next');
+  assert.deepEqual([[...channel.ledgers.keys()], [...channel.given.keys()]], [['next'], []]);
+  assert.equal(channel.ledgerOf('next').isWaiting('n'), true);
+  channel.dispose();
+});

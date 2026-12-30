@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Deliveries, FileOrder, sourcesOf, sourceAt, commandFate, isQueued } = require('../../src/core/delivery-match');
 const probe = require('../../src/core/input-probe');
+const { summarise } = require('../../src/core/record-tail');
 
 const T0 = Date.parse('2026-12-22T17:04:21.000Z');
 let n = 0;
@@ -70,6 +71,34 @@ test('one record takes one of two identical messages, the older, and says so eve
   book.add(wait('a', 'continue'));
   assert.equal(book.isWaiting('a'), false, 'a message that was taken is never waited for again');
   assert.deepEqual(book.heldBy('unknown'), []);
+});
+
+test('one that was called Not sent is looked at last: the same words sent again take the record, and a late first record still finds the first', () => {
+  const book = ledger(wait('lost', 'lanjut', T0), wait('again', 'lanjut', T0 + 60000));
+  book.lose('lost');
+  const second = record('lanjut', { at: T0 + 60010 });
+  assert.deepEqual(book.match(sourcesOf([second])).taken, [{ clientId: 'again', record: second.uuid }]);
+  const late = record('lanjut', { at: T0 + 61000 });
+  assert.deepEqual(book.match(sourcesOf([late])).taken, [{ clientId: 'lost', record: late.uuid }]);
+  const only = ledger({ ...wait('lost', 'lanjut', T0), lost: true });
+  assert.deepEqual(only.match(sourcesOf([record('lanjut', { at: T0 + 9 })])).taken.map((t) => t.clientId), ['lost'], 'with no other it is the message');
+  const retried = ledger({ ...wait('a', 'lanjut', T0), lost: true }, wait('b', 'lanjut', T0 + 1));
+  retried.add(wait('a', 'lanjut', T0 + 5));
+  assert.deepEqual(retried.match(sourcesOf([record('lanjut', { at: T0 + 9 })])).taken.map((t) => t.clientId), ['a'], 'sent again, it is on its way as any other');
+});
+
+test('a picture too large to read is the picture on its way, not words that were lost before it', () => {
+  const book = ledger({ ...wait('words', 'please fix the login', T0), lost: true }, wait('pic', '[Image #1]', T0 + 5000));
+  const line = JSON.stringify(record([{ type: 'text', text: '[Image #1]' }, { type: 'image', source: { data: 'A'.repeat(1500000) } }], { at: T0 + 5100 }));
+  assert.deepEqual(book.match(sourcesOf([summarise(line.slice(0, 8192), line.slice(-8192))])).taken.map((t) => t.clientId), ['pic']);
+});
+
+test('one record joined from a lost and a new message holds both, each line once', () => {
+  const lost = { ...wait('lost', 'first', T0), lost: true };
+  assert.deepEqual(match([lost, wait('new', 'second', T0 + 1)], [record('first\n\nsecond', { at: T0 + 2 })]).sort(), ['lost', 'new']);
+  assert.deepEqual(match([wait('a', 'ok', T0), wait('b', 'ok', T0 + 1), wait('c', 'yes', T0 + 1)], [record('ok\nyes', { at: T0 + 2 })]).sort(), ['a', 'c']);
+  assert.deepEqual(match([wait('a', 'ok', T0), wait('b', 'ok', T0 + 1), wait('c', 'yes', T0 + 1)], [record('ok\nyes\nok', { at: T0 + 2 })]).sort(), ['a', 'b', 'c']);
+  assert.deepEqual(match([wait('a', 'ok\nyes', T0), wait('b', 'yes\nno', T0 + 1)], [record('ok\nyes\nno', { at: T0 + 2 })]), ['a'], 'they share a line');
 });
 
 test('a message typed again keeps the time of its first try, and takes its new words', () => {

@@ -26,14 +26,15 @@ class PanelOutbox {
 
   /**
    * The page shows `messages` (`[{ clientId, text }]`) of an earlier page as on their way, and is about to be given its list: a message that may have been typed is
-   * waited for from its claim on, so the item that holds it takes its bubble away in the same step. O(messages), one small file each.
+   * waited for from its claim on, so the item that holds it takes its bubble away in the same step. The page knows the words but not the mentions of its files,
+   * which the transcript has too: those are taken from what was saved. O(messages * saved items), one small file each.
    */
   async expect(entry, messages) {
     const { sessionId } = entry.state;
     const { input } = this.composer;
     if (!sessionId || typeof input.expect !== 'function') return;
     const claims = await Promise.all(messages.map(({ clientId }) => this.queue.claimOf(clientId)));
-    input.expect(sessionId, messages.map(({ clientId, text }, i) => ({ clientId, text, sentAt: (claims[i] || {}).at })).filter((m) => Number.isFinite(m.sentAt)));
+    input.expect(sessionId, messages.map(({ clientId, text }, i) => ({ clientId, text: this.queue.typedOf(entry, clientId) || text, sentAt: (claims[i] || {}).at })).filter((m) => m.text && Number.isFinite(m.sentAt)));
   }
 
   /** Settle each of `items` (`{ clientId, chat, text, at, files }`), oldest first. The page draws them as Sending until it hears of each. O(items). */

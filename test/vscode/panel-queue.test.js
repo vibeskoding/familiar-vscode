@@ -780,7 +780,7 @@ test('an item the user removed or changed is not looked for in the transcript an
   const { t, panel, input } = await open();
   try {
     const forgotten = [];
-    input.forget = (id) => forgotten.push(id);
+    input.unfollow = (id) => forgotten.push(id);
     for (const id of ['a', 'b']) sendMsg(panel, `words ${id}`, id);
     await waitFor(() => ids(panel).length === 2, 'held');
     panel.send({ v: 1, type: 'queue.edit', id: 'a', text: 'other words' });
@@ -806,6 +806,41 @@ test('an item the transcript draws leaves with that item: the queue is not told 
     t.panels.composer.onDelivery(sid(1), 'a', 'sent');
     assert.equal(panel.got('queue.items').length, told, 'its row goes with `settled` of the transcript message');
     await waitFor(() => saved(queue).length === 0, 'it is forgotten here');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a row the user changes while the transcript is still read after a reload is kept', async () => {
+  const { t, panel, input, entry, queue } = await open();
+  try {
+    sendMsg(panel, 'old words', 'a');
+    await waitFor(() => ids(panel).length === 1, 'held');
+    panel.send({ v: 1, type: 'queue.sendNow', id: 'a' });
+    await waitFor(() => saved(queue).some((i) => i.sentAt), 'written');
+    t.panels.composer.onDelivery(sid(1), 'a', 'failed');
+    await waitFor(() => saved(queue).some((i) => i.unconfirmed), 'marked');
+    let answer;
+    input.delivered = () => new Promise((resolve) => { answer = resolve; });
+    reopen(queue, entry);
+    await waitFor(() => answer, 'the question');
+    panel.send({ v: 1, type: 'queue.edit', id: 'a', text: 'the words I typed now' });
+    await waitFor(() => lastItems(panel).some((i) => i.text === 'the words I typed now'), 'the edit');
+    answer(new Set(['a']));
+    await queue.loading(entry);
+    assert.deepEqual(lastItems(panel).map((i) => i.text), ['the words I typed now']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a session that was deleted is forgotten by the channel too', async () => {
+  const { t, input, queue } = await open();
+  try {
+    const left = [];
+    input.leave = (id) => left.push(id);
+    queue.discard(sid(1));
+    assert.deepEqual(left, [sid(1)]);
   } finally {
     t.cleanup();
   }

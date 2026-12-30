@@ -448,7 +448,7 @@ class InputChannel {
    * message is being sent again: that send reports), `noLive`, or `detach` (/exit, /quit: nothing is written), or `refused` with a `reason` (`empty`, `waiting`).
    * `clientId` names the bubble in the panel; `answer: 'enter'` answers a dialog the command opens with Enter. A command that opens a dialog and is not answered reveals the terminal for that step.
    */
-  async send(sessionId, rawText, { clientId, answer, retry = false } = {}) {
+  async send(sessionId, rawText, { clientId, answer, retry = false, typedAt } = {}) {
     // The gate and the frame look at the same string: sanitised and trimmed, so a leading space or control cannot hide a command.
     const text = logic.sanitize(rawText).trim();
     const parts = frames.pasteParts(text);
@@ -458,6 +458,8 @@ class InputChannel {
     if (resend) this.ledgerOf(sessionId).add({ clientId, text, sentAt: this.delivery.get(clientId).sentAt });
     else if (clientId) this.track(clientId, { text, queued: false, sessionId });
     const ticket = clientId && this.delivery.attempt(clientId);
+    // Typed before a reload (the saved item says when): this try looks for that copy too, and a failure keeps the message followed.
+    if (ticket && typedAt !== undefined && ticket.item.typedAt === undefined) ticket.item.typedAt = typedAt;
     this.inflight.set(sessionId, (this.inflight.get(sessionId) || 0) + 1);
     let result;
     try {

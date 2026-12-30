@@ -28,9 +28,9 @@ The tokens are the keys of `PALETTE` in `tools/status-icons/generate.js`, the on
 |---|---|---|---|---|
 | `idle` | Idle | Purple | `#8B6CF0` | `#6A45D9` |
 | `running` | Running | Orange | `#F27B21` | `#B85A00` |
-| `input` | Needs input | Yellow | `#EBC000` | `#8A6D00` |
+| `input` | Needs input | Yellow | `#FFF000` | `#8F8A00` |
 | `done` | Done | Green | `#40A34D` | `#1E7A32` |
-| `killed` | Killed | Red | `#E24C4B` | `#C62828` |
+| `killed` | Killed | Red | `#FF1F75` | `#B8006B` |
 | `archived` | Archived | Grey | `#8E8E8E` | `#6B6B6B` |
 <!-- colours:end -->
 

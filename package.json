@@ -1486,20 +1486,20 @@
         "id": "familiar.needsInput",
         "description": "No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid.",
         "defaults": {
-          "dark": "#E8C200",
-          "light": "#946B00",
-          "highContrast": "#FFD370",
-          "highContrastLight": "#895503"
+          "dark": "#FFF000",
+          "light": "#8F8A00",
+          "highContrast": "#FFF000",
+          "highContrastLight": "#5C6300"
         }
       },
       {
         "id": "familiar.failed",
         "description": "No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid.",
         "defaults": {
-          "dark": "#FF3B3B",
-          "light": "#E00000",
-          "highContrast": "#FF4D4D",
-          "highContrastLight": "#C00000"
+          "dark": "#FF1F75",
+          "light": "#B8006B",
+          "highContrast": "#FF3385",
+          "highContrastLight": "#A1005C"
         }
       }
     ],

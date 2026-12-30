@@ -10,9 +10,9 @@ The bullet colour is the status; the shape shows where the folder lies and wheth
 |---|---|---|---|---|
 | Purple | `#8B6CF0` (light `#6A45D9`) | Session bullet | Idle | `tools/status-icons/generate.js` |
 | Orange, full dot | `#F27B21` (light `#B85A00`) | Session bullet | Running | `tools/status-icons/generate.js` |
-| Yellow | `#EBC000` (light `#8A6D00`) | Session bullet | Needs input | `tools/status-icons/generate.js` |
+| Yellow | `#FFF000` (light `#8F8A00`) | Session bullet | Needs input | `tools/status-icons/generate.js` |
 | Green | `#40A34D` (light `#1E7A32`) | Session bullet | Done | `tools/status-icons/generate.js` |
-| Red | `#E24C4B` (light `#C62828`) | Session bullet | Killed | `tools/status-icons/generate.js` |
+| Red | `#FF1F75` (light `#B8006B`) | Session bullet | Killed | `tools/status-icons/generate.js` |
 | Grey | `#8E8E8E` (light `#6B6B6B`) | Session bullet | Archived | `tools/status-icons/generate.js` |
 | Blue | `#3794FF` (light `#005FB8`) | Dot on the icon of a Familiar chat panel tab | That session needs input | `media/chat-panel-needs-dark.svg` |
 
@@ -20,17 +20,17 @@ The bullet colour is the status; the shape shows where the folder lies and wheth
 
 | Colour | Dark hex | Where | Meaning | Source |
 |---|---|---|---|---|
-| Yellow dot on the mascot | `#E8C200` (light `#946B00`) | Tab icon; the title also gets a leading dot and "(needs you)" | The session needs you: a card is open, the session waits for an answer, or a digest question waits. It clears when the need is gone | `media/chat-panel-needs-dark.svg`, `media/chat-panel-needs-light.svg`, same value as `familiar.needsInput`; `src/vscode/panel-badge.js` |
+| Blue dot on the mascot | `#3794FF` (light `#005FB8`) | Tab icon; the title also gets a leading dot and "(needs you)" | The session needs you: a card is open, the session waits for an answer, or a digest question waits. It clears when the need is gone | `media/chat-panel-needs-dark.svg`, `media/chat-panel-needs-light.svg`, same value as `familiar.needsInput`; `src/vscode/panel-badge.js` |
 | Amber mascot | `#FF9A1F` | Tab icon | Familiar's own mark (no state) | `media/chat-panel-dark.svg` |
 
-A tab icon is an image, so it cannot follow your theme: the badge uses the declared dark and light values of `familiar.needsInput`. A high-contrast dark theme shows the dark icon.
+A tab icon is an image, so it cannot follow your theme: it has a dark and a light file. A high-contrast dark theme shows the dark icon.
 
 ## Chat panel page
 
 | Colour | Dark hex | Where | Meaning | Source |
 |---|---|---|---|---|
 | Amber | `#FF9A1F` (light `#BA6C00`) | Working dots, running mark and ring of a tool group, running agent disc and its halo, task in progress | Running or in progress | `src/core/panel-tokens.js:418` (`activity`); `media/panel/transcript.css:1067,1075,2118`, `media/panel/agents.css:386`, `media/panel/composer.css:367` |
-| Yellow | `#EBC000` (light `#8A6D00`) | Border of an open permission, question or plan card, the approvals button's pending dot | A request waits for you | `src/core/panel-tokens.js` (`crd-accent`); `media/panel/cards.css`, `media/panel/transcript.css`, `media/panel/panel.css` |
+| Yellow | `#FFF000` (light `#8F8A00`) | Border of an open permission, question or plan card, the approvals button's pending dot | A request waits for you | `src/core/panel-tokens.js` (`crd-accent`); `media/panel/cards.css`, `media/panel/transcript.css`, `media/panel/panel.css` |
 | Green | theme `charts.green` (default `#89D185`) | Done mark and dot, finished task | Done | `src/core/panel-tokens.js:301` (`green`); `media/panel/transcript.css:1046-1058,2122` |
 | Red | theme `errorForeground` (default `#F48771`) | Failed dot, failed agent, error text | Failed or error | `src/core/panel-tokens.js:303` (`error`); `media/panel/transcript.css:1210`, `media/panel/agents.css:410` |
 | Yellow | theme `editorWarning.foreground` (default `#CCA700`) | Blocked mark, blocked count, warning triangle of the Needs you bar and cards | Blocked, or needs your attention | `src/core/panel-tokens.js:302` (`warning`), `src/core/card-tokens.js:46` (`crd-warn`); `media/panel/transcript.css:1061,1113`, `media/panel/cards.css:547` |

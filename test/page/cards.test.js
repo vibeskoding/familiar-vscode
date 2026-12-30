@@ -465,7 +465,7 @@ test('N-54: a pending permission, question and plan card has a 1 px border in th
   const edge = (page, selector) => page.evaluate(`(() => { const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)})); return { colour: s.borderTopColor, width: s.borderTopWidth }; })()`);
   const page = await open([CARDS.edit, CARDS.question, CARDS.plan], { height: 700 });
   try {
-    assert.equal(await page.evaluate("getComputedStyle(document.body).getPropertyValue('--familiar-crd-accent').trim().toUpperCase()"), '#EBC000');
+    assert.equal(await page.evaluate("getComputedStyle(document.body).getPropertyValue('--familiar-crd-accent').trim().toUpperCase()"), '#FFF000');
     for (const kind of ['permission', 'question', 'plan']) assert.deepEqual(await edge(page, `.crd-card[data-kind="${kind}"]`), { colour: YELLOW, width: '1px' }, kind);
     const buttonBg = await page.evaluate("getComputedStyle(document.querySelector('.crd-option')).backgroundColor");
     assert.equal(buttonBg, 'rgb(0, 120, 212)', 'the primary choice keeps the button colour');

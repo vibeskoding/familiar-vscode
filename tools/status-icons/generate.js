@@ -6,8 +6,8 @@ const path = require('path');
 
 // Each colour is at least 3:1 against the sidebar backgrounds of the default themes (test/core/status-icons.test.js).
 const PALETTE = {
-  dark: { idle: '#8B6CF0', running: '#F27B21', input: '#EBC000', done: '#40A34D', killed: '#E24C4B', archived: '#8E8E8E' },
-  light: { idle: '#6A45D9', running: '#B85A00', input: '#8A6D00', done: '#1E7A32', killed: '#C62828', archived: '#6B6B6B' },
+  dark: { idle: '#8B6CF0', running: '#F27B21', input: '#FFF000', done: '#40A34D', killed: '#FF1F75', archived: '#8E8E8E' },
+  light: { idle: '#6A45D9', running: '#B85A00', input: '#8F8A00', done: '#1E7A32', killed: '#B8006B', archived: '#6B6B6B' },
 };
 
 // Geometry in a 16 x 16 box: every shape has the same centre and outer diameter. The glyph sits right of the box's

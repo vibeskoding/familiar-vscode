@@ -482,7 +482,8 @@ class PanelQueue {
     composerState.pending.set(item.id, { text: item.text, state: 'sending', files: item.files.map((f) => ({ ...f })) });
     composer.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId: item.id, state: 'sending', text: item.text.slice(0, protocol.MAX_SEND_CHARS) }] }));
     composer.sendPendingPictures(entry, item.id, item.text, item.files).catch(NOOP);
-    const sending = composer.input.send(sessionId, typedText(item), { clientId: item.id });
+    // Only a message that may have been typed carries the time: one that never was is typed afresh.
+    const sending = composer.input.send(sessionId, typedText(item), { clientId: item.id, typedAt: item.unconfirmed ? item.triedAt : undefined });
     written();
     composer.track();
     const result = await sending;

@@ -6,9 +6,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-## [2.6.0] - 2026-12-31
+## [2.5.2] - 2026-12-31
 
-Fork a session from the sidebar, and a status sort that shows running sessions right after those that need you. 74 commands and 27 settings in total.
+Fork a session from the sidebar, a status sort that shows running sessions right after those that need you, and no message that waits forever. 74 commands and 27 settings in total.
 
 ### Added
 
@@ -17,6 +17,11 @@ Fork a session from the sidebar, and a status sort that shows running sessions r
 ### Changed
 
 - Sorting by status now puts running sessions second: needs input, running, killed, done, idle, archived. Killed came before running until now. The counts in a folder's tooltip follow the same order.
+
+### Fixed
+
+- Chat panel: a message could read "Sent, waiting for the agent" for as long as the session worked, although the agent had it. When a message is stopped before the agent's first word, Claude Code puts it back into its input box, and the next message was joined to it ("first messagesecond message") while the session still counted as working. What a stop put back is now cleared first, also when the stop came from a terminal or the phone, and a text you typed in the box yourself is still never deleted. A message that was joined to an earlier one is now recognised in the chat, also after Reload Window.
+- Chat panel: a waiting message that a later one has passed shows as Not confirmed, with its buttons, instead of waiting until the turn ends.
 
 ## [2.5.1] - 2026-12-30
 

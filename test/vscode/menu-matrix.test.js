@@ -81,7 +81,7 @@ function expectedAdded(value) {
   if (value === 'archived.running') return [DELETE, KILL, STOP, OPEN, FORK, ...dirs];
   if (/^folderGroup\.archived.*\.running$/.test(value)) return [ALL_KILL, ALL_STOP];
   if (/^background\.(group|ungrouped)/.test(value)) return /\.running$/.test(value) ? [ALL_DELETE, ALL_KILL, ALL_STOP] : [ALL_DELETE];
-  // Every session row can be forked; a matched sentence, a folder and a group cannot (2.6.0).
+  // Every session row can be forked; a matched sentence, a folder and a group cannot (2.5.2).
   return isParent(value) || value === 'projects.openGroup' || value === 'search.hit' ? dirs : [FORK, ...dirs];
 }
 

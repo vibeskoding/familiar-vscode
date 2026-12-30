@@ -2215,6 +2215,53 @@ test('a Stop before the first token while background agents run: the box is clea
   channel.dispose();
 });
 
+test('a Stop before the first token while the listing goes on saying working: what the stop put back is cleared before the next message', async () => {
+  const { channel, log, world } = setup();
+  await channel.send(SID, 'one');
+  Object.assign(world.row, { state: 'working', row: { state: 'working', status: 'busy' } });
+  world.box = 'one';
+  await channel.stop(SID);
+  log.writes.length = 0;
+  assert.equal((await channel.send(SID, 'again', { clientId: 'm2' })).status, 'queued');
+  assert.deepEqual(log.writes, [frames.KEYS.clearLine, paste('again')]);
+  channel.dispose();
+});
+
+test('the same when it was stopped elsewhere (a terminal, the phone); a draft there refuses the send, and a turn that has replied is not looked at', async () => {
+  const unanswered = { type: 'user', timestamp: iso(T0 - 5000), message: { content: 'one' } };
+  for (const [box, status, writes] of [['one', 'queued', [frames.KEYS.clearLine, paste('again')]], ['', 'queued', [paste('again')]], ['my draft', 'refused', []]]) {
+    const { channel, log, world } = setup({ state: 'working', records: [unanswered] });
+    world.box = box;
+    assert.equal((await channel.send(SID, 'again', { clientId: 'm2' })).status, status, box);
+    assert.deepEqual(log.writes, writes, box);
+    channel.dispose();
+  }
+  const { channel, log } = setup({ state: 'working', records: [unanswered, { type: 'assistant', timestamp: iso(T0 - 1000), message: { model: 'm' } }] });
+  let looks = 0;
+  channel.deps.readBox = async () => { looks += 1; return 'my draft'; };
+  await channel.send(SID, 'again', { clientId: 'm2' });
+  assert.deepEqual([looks, log.writes], [0, [paste('again')]]);
+  channel.dispose();
+});
+
+test('a message that a later one passed is Not confirmed while the turn still runs, and Sent when its record comes after all', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  world.accept = () => false;
+  const last = (id) => log.deliveries.findLast(([name]) => name === id)[1];
+  await channel.send(SID, 'lost one', { clientId: 'a' });
+  clock.t += 20000;
+  await channel.poll();
+  assert.equal(last('a'), 'queued', 'a long turn alone says nothing');
+  await channel.send(SID, 'next', { clientId: 'b' });
+  world.records.push({ type: 'user', uuid: 'r1', timestamp: iso(clock.t), message: { content: 'next' } });
+  await channel.poll();
+  assert.deepEqual([last('a'), last('b')], ['failed', 'sent']);
+  world.records.push({ type: 'user', uuid: 'r2', timestamp: iso(clock.t + 1), message: { content: 'lost one' } });
+  await channel.poll();
+  assert.equal(last('a'), 'sent');
+  channel.dispose();
+});
+
 test('expect: a message that is followed already keeps the words that were typed; a page knows only those of its box', async () => {
   const { channel, world } = setup({ state: 'working' });
   const full = '@/w/report.csv';

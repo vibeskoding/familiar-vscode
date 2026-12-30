@@ -523,10 +523,10 @@ class InputChannel {
       };
       // The transcript is read before the row, so nothing slow lies between the last look at the prompt and the write.
       const typedAt = ticket && ticket.item.typedAt;
-      const clears = !turnRunning(got.row) || this.stopped.has(sessionId);
-      const records = clears || typedAt !== undefined ? await this.records(sessionId) : [];
-      // An earlier try whose Enter was lost left this very message in the box.
-      const left = clears ? [typedAt === undefined ? undefined : text, this.leftInBox(sessionId, records)].filter((typed) => typed !== undefined) : [];
+      const records = await this.records(sessionId);
+      // An earlier try whose Enter was lost left this very message in the box. The listing does not decide: after a stop it can say `working` for a long
+      // time (background work), and a message typed behind what the stop put back would be one with it.
+      const left = [typedAt === undefined ? undefined : text, this.leftInBox(sessionId, records)].filter((typed) => typed !== undefined);
       // The row read before the settle may be old: read it again before anything is written.
       const fresh = await this.row(sessionId, BEFORE_WRITE);
       if (isWaiting(fresh) || isWaiting(got.row)) return refused('waiting');
@@ -538,7 +538,7 @@ class InputChannel {
         return { status: 'sent' };
       }
       // Seen meanwhile, in the copy an earlier try typed: `deliver` says so, whatever the box holds.
-      const box = left.length && !turnRunning(got.row) && !this.alreadySeen(clientId) ? await this.emptyBox(sessionId, put, left) : 'empty';
+      const box = left.length && !this.alreadySeen(clientId) ? await this.emptyBox(sessionId, put, left) : 'empty';
       if ((box === 'waiting' || box === 'draft') && !this.alreadySeen(clientId)) return refused(box);
       const { dialogOpen, ...sent } = await this.deliver(sessionId, got, { parts, text, clientId, command, dialog }, put);
       if (box === 'unread') sent.boxUnread = true;
@@ -841,17 +841,20 @@ class InputChannel {
   /**
    * A Queued message of a session whose turn has ended cannot still be in the CLI's queue (it drains when the turn ends, background agents or not), so
    * once it is older than QUEUE_STALE_MS and its prompt was not matched it is Not sent: never dropped silently (the panel keeps it with its actions).
+   * The same holds while a turn runs once a message sent later was taken, for the queue keeps its order; a record that comes after all still makes it Sent.
    * A command left the queue too, and ran: it is Unrecorded, never Not sent, because a Retry would run it a second time. O(queued).
    */
   async settleQueued(sessionId) {
     const queued = this.delivery.queuedOf(sessionId).filter((q) => this.now() - q.sentAt >= QUEUE_STALE_MS);
     if (!queued.length) return;
     const row = await this.row(sessionId, { maxAgeMs: POLL_AGE_MS });
-    if (turnRunning(row) || isWaiting(row)) return;
-    for (const item of queued) {
+    const busy = turnRunning(row) || isWaiting(row);
+    const ledger = this.ledgerOf(sessionId);
+    // A command waits for the end of the turn, behind messages that a running turn takes.
+    for (const item of busy ? queued.filter((q) => !commandKey(q.text) && ledger.isPassed(q.sentAt)) : queued) {
       if (commandKey(item.text)) {
         this.delivery.unrecorded(item.clientId);
-        this.ledgerOf(sessionId).drop(item.clientId);
+        ledger.drop(item.clientId);
       } else this.delivery.failed(item.clientId);
     }
   }

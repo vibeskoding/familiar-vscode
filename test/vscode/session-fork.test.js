@@ -166,6 +166,18 @@ test('Fork Session of a sidebar row whose session has a tab: the tab\'s own item
   }
 });
 
+test('Fork Session of a row whose folder is not open in this window starts nothing and says why', async () => {
+  const w = await open({ folders: () => [tempDir('fork-other-')] });
+  try {
+    w.panel.dispose();
+    await w.t.panels.forkSession({ sessionId: sid(1), cwd: w.cwd, name: TITLE });
+    assert.equal(w.calls.length, 0);
+    assert.deepEqual(said(w.t), [`"${TITLE}" was not forked: its folder is not open in this window. Open the folder first.`]);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
 test('Fork Session of a row that has no session id yet starts nothing and says why', async () => {
   const w = await open();
   try {

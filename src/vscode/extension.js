@@ -991,7 +991,9 @@ function activate(context) {
     'familiar.fork': async (arg) => {
       if (!requireTrust('Fork')) return;
       const s = await pick(arg, (x) => x.sessionId && !x.empty);
-      if (s) await panels.forkSession(s);
+      if (!s) return;
+      await claim(s);
+      await panels.forkSession(s);
     },
     'familiar.moveToGroup': async (arg) => {
       const s = await pick(arg, bg);

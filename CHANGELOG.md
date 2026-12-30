@@ -12,7 +12,7 @@ Fork a session from the sidebar, and a status sort that shows running sessions r
 
 ### Added
 
-- **Fork Session** in the right-click menu of every session in the sidebar (Projects, Background, Archived and Search) and in the Command Palette. It does the same as **Fork** in the menu of a chat: a copy of the conversation as a new session, opened in a new chat tab, while the original is only read. The session needs no open chat tab. Where a fork cannot be made, for example because the session's folder is not open in this window, a notice says why.
+- **Fork Session** in the right-click menu of every session in the sidebar (Projects, Background, Archived and Search), and in the Command Palette for the sessions of Background. It does the same as **Fork** in the menu of a chat: a copy of the conversation as a new session, opened in a new chat tab, while the original is only read. The session needs no open chat tab. Where a fork cannot be made, for example because the session's folder is not open in this window, a notice says why.
 
 ### Changed
 

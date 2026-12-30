@@ -10,6 +10,8 @@ const { h, markup } = require('./dom');
 const { closeButton } = require('./glyph');
 const { svg } = require('../core/panel-icons');
 const { use } = require('../core/composer-icons');
+const { codeNodes, lineNodes } = require('./own-words');
+const { ownInParts } = require('./long-text');
 
 /** Earlier exchanges shown dimmed above the current one, and how many more each press of the older-questions button adds (FC-SQ-03, FC-CGP-06). */
 const EARLIER_SHOWN = 5;
@@ -39,10 +41,10 @@ function cleanState(msg) {
 
 /**
  * Build the popup inside `#sq`. `t(key, vars)` is the page's copy lookup, `renderMarkdown(source)` the closed-list Markdown renderer,
- * `decorate(node, key)` colours the code blocks of a drawn answer. Resolves to a small handle (`apply`, `state`) for tests, or undefined when
+ * `long` draws a long question in parts (long-text.js), `decorate(node, key)` colours the code blocks of a drawn answer. Resolves to a small handle (`apply`, `state`) for tests, or undefined when
  * the page has no mount.
  */
-function mountSideQuestion({ panel, t: lookup, copier, renderMarkdown, decorate = () => undefined }) {
+function mountSideQuestion({ panel, t: lookup, copier, renderMarkdown, long, decorate = () => undefined }) {
   const root = document.getElementById('sq');
   if (!root || !panel) return undefined;
   const { post } = panel;
@@ -137,8 +139,15 @@ function mountSideQuestion({ panel, t: lookup, copier, renderMarkdown, decorate 
     return h('div', { class: 'sq-note-row' }, h('span', { class: 'sq-note', text: ui.copied === item.id ? t('sq.copied') : t('sq.note') }), copy);
   }
 
+  /** The question as it was asked, its code drawn as in a message. */
+  function questionNode(item) {
+    const node = h('div', { class: 'sq-question' }, ownInParts(item.q, { long, key: `sq-${item.id}`, root: body, draw: (part, continues) => codeNodes(part, { t, continues }) }));
+    decorate(node, `sq-${item.id}:q`);
+    return node;
+  }
+
   function currentNode(item) {
-    const wrap = h('section', { class: 'sq-current' }, h('p', { class: 'sq-question', text: item.q }));
+    const wrap = h('section', { class: 'sq-current' }, questionNode(item));
     if (item.pending) {
       wrap.append(h('div', { class: 'sq-asking', role: 'status' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', { text: t('sq.asking') })));
     } else if (item.err !== null) {
@@ -151,7 +160,7 @@ function mountSideQuestion({ panel, t: lookup, copier, renderMarkdown, decorate 
 
   function earlierNode(item) {
     const open = ui.expanded === item.id;
-    const button = h('button', { type: 'button', class: 'sq-earlier ui-hit', 'data-act': 'earlier', 'data-id': String(item.id), 'aria-expanded': String(open), 'aria-label': t('sq.earlier.aria', { q: item.q }), text: item.q });
+    const button = h('button', { type: 'button', class: 'sq-earlier ui-hit', 'data-act': 'earlier', 'data-id': String(item.id), 'aria-expanded': String(open), 'aria-label': t('sq.earlier.aria', { q: item.q }) }, lineNodes(item.q));
     const wrap = h('div', { class: 'sq-earlier-item' }, button);
     if (open) wrap.append(h('div', { class: 'sq-earlier-answer' }, item.err !== null ? errorRow(item) : answerNode(item, `sq-${item.id}`)));
     return wrap;

@@ -5,7 +5,7 @@
 const { svg } = require('../../../core/panel-icons');
 const { pathOf } = require('../../../core/path-scan');
 const { SIZES } = require('../../../core/panel-tokens');
-const { visibleText } = require('../../../core/visible-text');
+const { visibleText, HIDDEN } = require('../../../core/visible-text');
 
 /** A block longer than this is laid out in chunks of lines, so that only those near the view cost a layout (`.code-chunk` in transcript.css). */
 const HUGE_CHARS = 40000;
@@ -27,6 +27,43 @@ function chunks(text) {
 }
 
 /**
+ * One chunk of a huge block. It shows control characters as tokens, because thousands of them drawn as themselves hold the page for seconds; the text
+ * as written stays with it for Copy (JSON: an attribute cannot hold every character). O(length).
+ */
+function chunkHtml(text, escapeHtml) {
+  const shown = visibleText(text);
+  return `<span class="code-chunk"${shown === text ? '' : ` data-typed="${escapeHtml(JSON.stringify(text))}"`}>${escapeHtml(shown)}</span>`;
+}
+
+/** The text of the drawn `code` element as written. O(length). */
+function writtenText(code) {
+  if (!code.querySelector(':scope > .code-chunk[data-typed]')) return code.textContent;
+  return [...code.childNodes].map((node) => (node.dataset && node.dataset.typed ? JSON.parse(node.dataset.typed) : node.textContent)).join('');
+}
+
+const TOKENIZED = new RegExp(`\\r\\n|${HIDDEN.source}`, 'gu');
+
+/** What the shown characters `from` to `to` of a chunk are as written: a token that starts among them is its character. O(length). */
+function writtenSlice(chunk, from, to) {
+  const typed = JSON.parse(chunk.dataset.typed);
+  const out = [];
+  let read = 0;
+  let shown = 0;
+  const plain = (text) => {
+    out.push(text.slice(Math.max(0, from - shown), Math.max(0, to - shown)));
+    shown += text.length;
+  };
+  for (const { 0: found, index } of typed.matchAll(TOKENIZED)) {
+    plain(typed.slice(read, index));
+    if (shown >= from && shown < to) out.push(found);
+    shown += visibleText(found).length;
+    read = index + found.length;
+  }
+  plain(typed.slice(read));
+  return out.join('');
+}
+
+/**
  * The HTML of the code box. `file`: the file name the fence gave, a path link when `files` (file-links.js) is there. `digest`: the block may
  * become a decision card (digest-card.js). O(length).
  */
@@ -36,8 +73,7 @@ function codeBox({ text, lang, file, files, digest, t, escapeHtml }) {
   const label = `<span class="code-lang">${hit ? files.html(hit, file, false) : escapeHtml(file || lang)}</span>`;
   const actions = button('code-copy', 'data-act="code-copy"', 'code.copy', svg('copy')) + button('code-wrap', 'data-code="wrap" aria-pressed="true"', 'code.wrap', svg('wrap'))
     + button('code-open', 'data-code="open"', 'code.open', svg('go-to-file'));
-  // A huge block shows control characters as tokens: thousands of them drawn as themselves hold the page for seconds.
-  const body = text.length > HUGE_CHARS ? chunks(visibleText(text)).map((part) => `<span class="code-chunk">${escapeHtml(part)}</span>`).join('') : escapeHtml(text);
+  const body = text.length > HUGE_CHARS ? chunks(text).map((part) => chunkHtml(part, escapeHtml)).join('') : escapeHtml(text);
   return `<figure class="code wrap"${lang ? ` data-lang="${escapeHtml(lang)}"` : ''}${digest ? ' data-digest="1"' : ''}><figcaption class="code-head">${label}`
     + `<span class="code-actions">${actions}</span></figcaption><pre class="code-body" tabindex="0"><code>${body}</code></pre></figure>\n`;
 }
@@ -46,6 +82,8 @@ module.exports = {
   name: 'code',
   trust: 'inline',
   codeBox,
+  writtenText,
+  writtenSlice,
   page: ({ colour, restoreCode }) => ({
     enhance(node, item) {
       let block = 0;

@@ -8,8 +8,8 @@ const path = require('path');
 const host = require('./host');
 const ids = require('./ids');
 const model = require('./model');
-const { ContinuationFinder, compactHeadOf } = require('./continuation');
-const { firstMessageOf, markCopies } = require('./forks');
+const { ContinuationFinder, compactHeadOf, opensCompacted } = require('./continuation');
+const { firstMessageOf, forkParentsIn, isSavedFork, lineageOf, markCopies } = require('./forks');
 const search = require('./search');
 const text = require('./text');
 const { mapLimit, mapChunked, createLimiter, SingleFlight, readLines } = require('./util');
@@ -26,7 +26,6 @@ const ROW_CHUNK = 250;
 const MAX_LINE_CHARS = 200;
 const SETTLE_MS = 2000;
 const TRANSCRIPT_EXT = '.jsonl';
-const MAX_FORK_PARENTS = 8;
 
 /** Last `customTitle` and last `aiTitle` records of a transcript chunk (undefined when absent); a cut first line is skipped. O(chunk). */
 function titlesFromChunk(chunk) {
@@ -64,28 +63,6 @@ function firstPromptOf(chunk) {
   return '';
 }
 
-/**
- * Session ids a chunk's records say they were forked from (`"forkedFrom":{"sessionId":"<id>"}`: Rewind in the chat panel, or a
- * fork, copies the earlier records into a NEW session and marks each with its origin), distinct, in order of appearance, at
- * most 8; `self` (the transcript's own id) and anything that is not a session id are left out. Only lines that mention the key
- * are parsed. O(chunk) time, O(1) extra space.
- */
-function forkParentsIn(chunk, self, found = []) {
-  for (const line of String(chunk || '').split('\n')) {
-    if (found.length >= MAX_FORK_PARENTS) break;
-    if (!line.includes('"forkedFrom"')) continue;
-    let o;
-    try {
-      o = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    const id = o && o.forkedFrom && o.forkedFrom.sessionId;
-    if (ids.isSessionId(id) && id !== self && !found.includes(id)) found.push(id);
-  }
-  return found;
-}
-
 /** The folder a transcript belongs to: a recorded `cwd` whose encoding is the project folder's name. */
 function cwdIn(chunk, dirName, fold) {
   return model.cwdForProjectDir(dirName, model.extractCwds(chunk), fold);
@@ -106,17 +83,17 @@ async function scanHead(file, dirName, size, fold) {
   const head = await host.readHead(file, host.HEAD_BYTES);
   let cwd = cwdIn(head, dirName, fold);
   let firstPrompt = firstPromptOf(head);
-  const forkedFrom = forkParentsIn(head, self);
-  const compactHead = compactHeadOf(head);
-  const firstMessage = firstMessageOf(head);
-  if ((cwd && firstPrompt) || size <= host.HEAD_BYTES) return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom, compactHead, firstMessage };
+  const marks = forkParentsIn(head, self);
+  const settled = { ...lineageOf(marks, isSavedFork(head)), compactHead: compactHeadOf(head), opensCompacted: opensCompacted(head), firstMessage: firstMessageOf(head) };
+  if ((cwd && firstPrompt) || size <= host.HEAD_BYTES) return { cwd, firstPrompt: oneLine(firstPrompt), ...settled };
   for await (const line of readLines(file, { end: STREAM_CAP_BYTES })) {
     cwd = cwd || cwdIn(line, dirName, fold);
     firstPrompt = firstPrompt || firstPromptOf(line);
-    if (!forkedFrom.length) forkParentsIn(line, self, forkedFrom);
+    // `marks` is the list that `settled` holds.
+    if (!marks.length) forkParentsIn(line, self, marks);
     if (cwd && firstPrompt) break;
   }
-  return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom, compactHead, firstMessage };
+  return { cwd, firstPrompt: oneLine(firstPrompt), ...settled };
 }
 
 /** Bytes of `chunk` that follow its last line break: the part of a line that may still be growing. */
@@ -153,13 +130,16 @@ async function scanGrowth(file, old, size, dirName, fold) {
   const from = Math.max(old.scanOffset, size - TAIL_BYTES[1]);
   const chunk = await host.readRange(file, from, size);
   const titles = titlesFromChunk(chunk);
+  const known = old.inherited || old.forkedFrom;
+  // Only a transcript that was still shorter than a head can get its first message, and what precedes it, by growing.
+  const headGrew = !old.firstMessage && old.scanOffset < host.HEAD_BYTES;
   return {
     cwd: old.cwd || cwdIn(chunk, dirName, fold),
     firstPrompt: old.firstPrompt || oneLine(firstPromptOf(chunk)),
-    forkedFrom: old.forkedFrom.length ? old.forkedFrom : forkParentsIn(chunk, path.basename(file, TRANSCRIPT_EXT)),
-    compactHead: old.compactHead,
-    // Only a transcript that was still shorter than a head can get its first message by growing.
-    firstMessage: old.firstMessage || (old.scanOffset < host.HEAD_BYTES ? firstMessageOf(chunk) : undefined),
+    ...lineageOf(known.length ? known : forkParentsIn(chunk, path.basename(file, TRANSCRIPT_EXT)), Boolean(old.inherited) || (!old.firstMessage && isSavedFork(chunk))),
+    compactHead: old.compactHead || (headGrew ? compactHeadOf(chunk) : undefined),
+    opensCompacted: old.opensCompacted || (headGrew && opensCompacted(chunk)),
+    firstMessage: old.firstMessage || (headGrew ? firstMessageOf(chunk) : undefined),
     customTitle: titles.customTitle !== undefined ? titleText(titles.customTitle) : old.customTitle,
     aiTitle: titles.aiTitle !== undefined ? titleText(titles.aiTitle) : old.aiTitle,
     endState: model.endStateOf(chunk) || old.endState,
@@ -303,7 +283,8 @@ function newest(entries, limit) {
 function toRow(file, e) {
   return {
     sessionId: path.basename(file, TRANSCRIPT_EXT), title: titleOf(e), firstPrompt: e.firstPrompt, lastActivity: e.mtimeMs, cwd: e.cwd, endState: e.endState, forkedFrom: e.forkedFrom, file,
-    ...(e.compactHead ? { compactHead: e.compactHead } : {}),
+    ...(e.compactHead ? { compactHead: e.compactHead, opensCompacted: e.opensCompacted } : {}),
+    ...(e.inherited && e.inherited.length ? { inherited: e.inherited } : {}),
     ...(e.firstMessage ? { firstMessage: e.firstMessage, bornAt: e.bornAt } : {}),
   };
 }

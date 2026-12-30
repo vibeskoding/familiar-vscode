@@ -6,6 +6,7 @@
 // Copy is block-copy.js. O(1) per click, per resize and per block entering or leaving the top of the list; O(changed nodes) per change; O(tall
 // blocks drawn) when the list or the pinned prompt changes size.
 const { SIZES } = require('../core/panel-tokens');
+const { writtenText } = require('./renderers/code');
 
 const BLOCKS = 'figure.code, figure.rnd, figure.doc';
 /** The blocks whose header can stick. */
@@ -144,7 +145,7 @@ function createCodeBlocks({ post, t, pinned, scroller, header }) {
     const figure = button.closest(BLOCKS);
     if (button.dataset.code === 'open') {
       const language = figure.dataset.lang;
-      post('code.open', { text: figure.querySelector('code').textContent, ...(language ? { language } : {}) });
+      post('code.open', { text: writtenText(figure.querySelector('code')), ...(language ? { language } : {}) });
       return;
     }
     if (button.dataset.code === 'view') {

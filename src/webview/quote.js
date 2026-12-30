@@ -27,10 +27,10 @@ function quoteBox(label) {
 
 /**
  * `text` as nodes: quoted lines inside nested `blockquote`s, everything else as `inline(part)` makes it. A line that follows a quote without a
- * `>` is outside it (no lazy continuation). `moreLabel` is the text of the "Show more" button. A quote that begins or ends the text is marked
- * `head` or `tail` (text nodes are invisible to `:first-child`), so it takes no room outside the message. O(length).
+ * `>` is outside it (no lazy continuation). `moreLabel` is the text of the "Show more" button. `lines`: the lines as `quoteLines`
+ * gives them. O(length).
  */
-function quoteNodes(text, inline, moreLabel) {
+function quoteNodes(text, inline, moreLabel, lines = quoteLines(text)) {
   const out = [];
   const open = [];
   let plain = '';
@@ -38,7 +38,7 @@ function quoteNodes(text, inline, moreLabel) {
     if (plain) out.push(...inline(plain));
     plain = '';
   };
-  for (const { depth, mark, rest } of quoteLines(text)) {
+  for (const { depth, mark, rest } of lines) {
     if (!depth) {
       open.length = 0;
       plain += rest;
@@ -57,13 +57,18 @@ function quoteNodes(text, inline, moreLabel) {
         open.push(body);
       }
     }
-    open[depth - 1].append(h('span', { class: 'quote-mark', 'aria-hidden': 'true', text: mark }), ...inline(rest));
+    open[depth - 1].append(...(mark ? [h('span', { class: 'quote-mark', 'aria-hidden': 'true', text: mark })] : []), ...inline(rest));
   }
   flush();
-  const isQuote = (node) => Boolean(node) && node.nodeName === 'BLOCKQUOTE';
-  if (isQuote(out[0])) out[0].classList.add('head');
-  if (isQuote(out[out.length - 1])) out[out.length - 1].classList.add('tail');
   return out;
+}
+
+/** Mark the box (a quote, a code block) that begins or ends a message `head` or `tail` (text nodes are invisible to `:first-child`): it takes no room outside the message. O(1). */
+function markEnds(nodes) {
+  const box = (node) => node && node.nodeType === 1 && node.matches('.user-quote, .user-code');
+  if (box(nodes[0])) nodes[0].classList.add('head');
+  if (box(nodes[nodes.length - 1])) nodes[nodes.length - 1].classList.add('tail');
+  return nodes;
 }
 
 /** Show "Show more" under each quote of `node` that is cut. All reads, then all writes: one layout for any number of quotes. O(quotes). */
@@ -89,21 +94,4 @@ function repaintQuotes(box, label, paint) {
   fitQuotes(box);
 }
 
-/**
- * `text` for the pinned prompt. With no quote it is one string of words. With one, each run of quoted lines is a `span.pinned-quote` (markers left
- * out) and each run between them a `span.pinned-rest`, one line each. O(length).
- */
-function flatQuoteNodes(text) {
-  const runs = [];
-  for (const { depth, rest } of quoteLines(text)) {
-    const quoted = depth > 0;
-    const last = runs[runs.length - 1];
-    if (last && last.quoted === quoted) last.text += rest;
-    else runs.push({ quoted, text: rest });
-  }
-  const parts = runs.map((run) => ({ quoted: run.quoted, words: run.text.replace(/\s+/g, ' ').trim() })).filter((part) => part.words);
-  if (!parts.some((part) => part.quoted)) return parts.map((part) => part.words);
-  return parts.map((part) => h('span', { class: part.quoted ? 'pinned-quote' : 'pinned-rest', text: part.words }));
-}
-
-module.exports = { quoteNodes, fitQuotes, toggleQuote, repaintQuotes, flatQuoteNodes, quoteLines, MAX_DEPTH };
+module.exports = { quoteNodes, markEnds, fitQuotes, toggleQuote, repaintQuotes, quoteLines, MAX_DEPTH };

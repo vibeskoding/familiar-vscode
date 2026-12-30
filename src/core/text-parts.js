@@ -5,10 +5,20 @@
 // Markdown a forced cut inside a table repeats its header, and a part gets the one-line link and footnote definitions it names, both only in what
 // is drawn; the parts of a cut table also name the whole table, for Copy. Pure; O(length) time and memory.
 
+const { codeParts, codeSpans } = require('./own-code');
+
 /** Characters a part aims for. */
 const PART_CHARS = 6000;
 /** A message longer than this is drawn in parts. */
 const LONG_CHARS = 40000;
+/** Pieces of code (blocks and spans) in one part of a person's own message, at most: the layout of a box grows faster than the count of its pieces. */
+const PART_CODES = 250;
+/** As much of the start of a cut line as says how it is quoted (webview/quote.js reads at most five `> `). */
+const LINE_HEAD = 10;
+/** Stands hidden where a line is cut between two parts, so that Copy joins it again. A noncharacter, so no text needs it. */
+const CUT = '\uFDD1';
+/** `text` of a selection without the line breaks the page puts around a cut. O(length). */
+const withoutCuts = (text) => (text.includes(CUT) ? text.replace(/\n?\uFDD1\n?/g, '') : text);
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const BLOCK_CONTINUES = /^(?:\s|[-*+>|]|\d{1,9}[.)]\s)/;
@@ -35,9 +45,9 @@ const linesOf = (source) => source.split(/(?<=\n)/);
 
 /**
  * The parts of `source` as `{ source, draw }`: `source` is the slice of the text, `draw` what is rendered (the same, plus a repeated table header
- * or the definitions it names when `markdown`). `head` and `tail` are the whole source of a table cut at the part's start and end.
+ * or the definitions it names). `head` and `tail` are the whole source of a table cut at the part's start and end.
  */
-function splitText(source, { markdown = true, target = PART_CHARS } = {}) {
+function splitText(source, { target = PART_CHARS } = {}) {
   const parts = [];
   const definitions = new Map();
   let held = [];
@@ -65,7 +75,7 @@ function splitText(source, { markdown = true, target = PART_CHARS } = {}) {
   };
 
   for (const whole of linesOf(source)) {
-    const mark = markdown ? FENCE.exec(whole) : null;
+    const mark = FENCE.exec(whole);
     if (fence) {
       take(whole);
       if (mark && mark[1][0] === fence[0] && mark[1].length >= fence.length && whole.trim() === mark[1]) fence = undefined;
@@ -83,7 +93,7 @@ function splitText(source, { markdown = true, target = PART_CHARS } = {}) {
     }
     for (const line of whole.length > 2 * target ? cutLine(whole, target) : [whole]) {
       const blank = previous.trim() === '' && previous !== '';
-      if (size >= target && blank && !(markdown && BLOCK_CONTINUES.test(line))) flush();
+      if (size >= target && blank && !BLOCK_CONTINUES.test(line)) flush();
       else if (size >= 2 * target) {
         flush();
         if (header && line.includes('|')) {
@@ -92,17 +102,15 @@ function splitText(source, { markdown = true, target = PART_CHARS } = {}) {
           parts[parts.length - 1].tail = table;
         }
       }
-      if (markdown) {
-        if (!line.includes('|')) {
-          header = '';
-          table = undefined;
-        } else if (!header && TABLE_RULE.test(line.trimEnd()) && previous.includes('|')) {
-          header = previous + line;
-          table = [previous, line];
-        } else if (table) table.push(line);
-        const definition = DEFINITION.exec(line);
-        if (definition) definitions.set(definition[1].toLowerCase(), line.endsWith('\n') ? line : `${line}\n`);
-      }
+      if (!line.includes('|')) {
+        header = '';
+        table = undefined;
+      } else if (!header && TABLE_RULE.test(line.trimEnd()) && previous.includes('|')) {
+        header = previous + line;
+        table = [previous, line];
+      } else if (table) table.push(line);
+      const definition = DEFINITION.exec(line);
+      if (definition) definitions.set(definition[1].toLowerCase(), line.endsWith('\n') ? line : `${line}\n`);
       take(line);
       previous = line;
     }
@@ -129,4 +137,67 @@ function definitionsFor(text, definitions) {
   return wanted.size ? `\n\n${[...wanted].join('')}` : '';
 }
 
-module.exports = { splitText, PART_CHARS, LONG_CHARS };
+/** A line of a person's own text, given as its spans (codeSpans), in pieces of about `target` characters and at most `codes` spans; no span is cut. O(length). */
+function cutOwnLine(spans, target, codes) {
+  const out = [];
+  for (const span of spans) {
+    for (const text of span.code === undefined ? cutLine(span.text, target) : [span.text]) {
+      const count = span.code === undefined ? 0 : 1;
+      const last = out[out.length - 1];
+      if (last && last.text.length + text.length <= target && last.count + count <= codes) {
+        last.text += text;
+        last.count += count;
+      } else out.push({ text, count });
+    }
+  }
+  return out;
+}
+
+/** What a person's own text is cut between: its fenced blocks whole and its lines, `{ text, count }` with the pieces of code in each. O(length). */
+const ownPieces = (source, target, codes) => codeParts(source).flatMap((part) => (part.code !== undefined ? [{ text: part.text, count: 1 }]
+  : linesOf(part.text).flatMap((line) => {
+    const spans = codeSpans(line);
+    const count = spans.filter((span) => span.code !== undefined).length;
+    return line.length > 2 * target || count > codes ? cutOwnLine(spans, target, codes).map((piece, n) => (n ? { ...piece, continues: line.slice(0, LINE_HEAD) } : piece)) : [{ text: line, count }];
+  })));
+
+/**
+ * The parts of a person's own text (own-code.js), `{ source, draw }` like splitText's: cut at a blank line when there is one, else at a line end past
+ * twice `target` or before more than `codes` pieces of code. A block or a span is never cut, and nothing is repeated. A line too long for one part
+ * is cut inside: the part before is marked `cut`, and the next one `continues` it (the start of that line). O(length).
+ */
+function splitOwn(source, { target = PART_CHARS, codes = PART_CODES } = {}) {
+  const parts = [];
+  let held = [];
+  let size = 0;
+  let count = 0;
+  let previous = '';
+  let continues;
+  const flush = () => {
+    const text = held.join('');
+    if (text) parts.push({ source: text, draw: text, continues });
+    held = [];
+    size = 0;
+    count = 0;
+  };
+  for (const piece of ownPieces(source, target, codes)) {
+    const blank = previous !== '' && previous.trim() === '';
+    if ((size >= target && blank) || size >= 2 * target || count + piece.count > codes) {
+      flush();
+      continues = piece.continues;
+      if (continues !== undefined) parts[parts.length - 1].cut = true;
+    }
+    held.push(piece.text);
+    size += piece.text.length;
+    count += piece.count;
+    previous = piece.text;
+  }
+  flush();
+  return parts;
+}
+
+/** True when a person's own text is drawn in parts: it is long, or holds more code than one part. O(length). */
+const isOwnLong = (source) => source.length > LONG_CHARS
+  || (/`|~~~/.test(source) && ownPieces(source, PART_CHARS, Infinity).reduce((sum, piece) => sum + piece.count, 0) > PART_CODES);
+
+module.exports = { splitText, splitOwn, isOwnLong, withoutCuts, CUT, PART_CHARS, PART_CODES, LONG_CHARS };

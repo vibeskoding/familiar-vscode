@@ -1662,7 +1662,8 @@ body.vscode-high-contrast .cmp-box {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  padding-inline-end: var(--familiar-qi-text-gap);
+  /* A margin, not padding: the fill of cut inline code would run on through padding. */
+  margin-inline-end: var(--familiar-qi-text-gap);
 }
 
 /* The word decides the width, so every state stands the same gap after the text. */

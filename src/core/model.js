@@ -147,7 +147,7 @@ function locationOf(s, folders, p = path) {
 
 /**
  * The session this conversation was forked from, else undefined: the last one its transcript's `forkedFrom` records name
- * (projects.js `forkParentsIn`, which drops the session's own id), else the source of an unmarked copy (`copiedFrom`,
+ * (forks.js `forkParentsIn`, which drops the session's own id), else the source of an unmarked copy (`copiedFrom`,
  * forks.js). A continuation after a compaction has neither, so it is not a fork.
  */
 function forkSourceOf(s) {

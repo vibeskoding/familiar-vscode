@@ -150,7 +150,9 @@ Both are user settings only; a workspace cannot set them.
 
 ### The session menu of the Familiar panel
 
-The **⋯** button at the end of the panel header opens the session's menu: **Open in Terminal**, **Rename Session**, **Dismiss Background** (asks first; runs `claude rm <id>`, which keeps the conversation and deletes the job's worktree only when Claude Code finds that safe; the job's `tmp/` files move to Familiar's trash first), **Change Directory**, **Add Directory**, **Manage Directory**, **Copy Title**, **Copy Session ID**, **Copy Directory** and **Delete Session** (the same question as in the sidebar). An item that cannot work now is dimmed and says why.
+The **⋯** button at the end of the panel header opens the session's menu: **Open in Terminal**, **Rename Session**, **Fork** (see below), **Dismiss Background** (asks first; runs `claude rm <id>`, which keeps the conversation and deletes the job's worktree only when Claude Code finds that safe; the job's `tmp/` files move to Familiar's trash first), **Change Directory**, **Add Directory**, **Manage Directory**, **Copy Title**, **Copy Session ID**, **Copy Directory** and **Delete Session** (the same question as in the sidebar). An item that cannot work now is dimmed and says why.
+
+**Fork** makes a copy of the conversation as a new session, named `Fork of <title>`, and opens it in a chat tab of its own. It takes a few seconds and starts no turn; the copy waits for your message. Projects lists it at once. The original is only read: it goes on as before, whether it is stopped, running here, or open in a terminal or another window. A copy of a session that is working holds what is saved up to that moment. The copy keeps the permission mode and the folder of the original, so both work on the same files; when the original runs in a worktree of its own, dismissing the original can delete the worktree under the copy. Fork needs a saved conversation, a trusted workspace and the session's folder open in this window. To make the copy, Claude Code runs without tools, hooks, MCP servers and the project's settings; they are back from your first message on. When it fails or takes longer than 120 s, the notice says so, and that a copy may be in your sessions all the same.
 
 ### Queue, agents and compaction
 
@@ -196,6 +198,7 @@ What stays in the terminal and why: [command-views.md](command-views.md). Secret
 
 - **Attach.** Files and pictures; the file open in the editor and your selection show as chips.
 - **Choose.** Model and effort from the message box; the task list and the changes count in the header.
+- **Code in your messages.** Text between backticks and blocks between ` ``` ` or `~~~` lines show as code, as in a reply. Nothing else you type is formatted, and Copy gives exactly what you typed.
 - **Act on text.** Select it for **Copy**, **Quote** or **Side question**. Bookmark replies to find them later.
 - **Follow along.** The transcript updates as the session writes, file paths are clickable, and the tab shows a badge when the session needs you. A plan from a session started in the panel arrives as a card with **Approve plan** and **Keep planning**.
 

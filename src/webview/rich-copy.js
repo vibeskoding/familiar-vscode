@@ -2,6 +2,7 @@
 // What a drawn reply, document card or table becomes on the clipboard: formatted HTML built from a closed list of tags (no class, data attribute,
 // button or style of the page), readable plain text, and a table as TSV or CSV. It reads only nodes the closed-list renderer drew. O(nodes + text).
 const { h, markup } = require('./dom');
+const { writtenText } = require('./renderers/code');
 
 const KEPT = new Set(['P', 'BR', 'STRONG', 'EM', 'B', 'I', 'DEL', 'S', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'CODE', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'HR', 'SUP', 'SUB']);
 /** Elements whose whitespace between children is layout of the markup, not text. */
@@ -65,7 +66,7 @@ function append(target, source) {
     }
     if (node.nodeType !== 1 || node.matches(SKIPPED)) continue;
     if (node.matches('figure.doc')) append(target, node.querySelector('.doc-preview'));
-    else if (node.matches('figure')) target.append(codeBlock((node.querySelector('pre > code') || node).textContent));
+    else if (node.matches('figure')) target.append(codeBlock(writtenText(node.querySelector('pre > code') || node)));
     else if (node.matches('.table')) target.append(tableOf(node));
     else if (node.matches('input.task-box')) target.append(node.checked ? '[x] ' : '[ ] ');
     else if (node.matches('a[data-url]')) {

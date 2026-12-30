@@ -101,6 +101,9 @@ module.exports = {
 | Reply | Markdown | formatted HTML, the Markdown as plain text | Markdown, plain text |
 
 `text` is a card only when it is prose; unlabeled content only when it opens with a `Subject:` line or a greeting. When unsure it stays a code box.
+A person's own message is not Markdown (`webview/own-words.js`): closed fences on lines of their own are the same code box, with no drawn format,
+document card or decision card, and backtick spans on one line are inline code; all else, and any mark without its partner, is shown as typed. The
+queue, the pinned prompt, the earlier side questions and the rewind confirmation show a block as inline code. Copy gives the typed characters.
 A document inside a document stays a code box. In every formatted, TSV, CSV and plain-text copy, a table cell that starts with `=`, `+`, `-` or `@`
 (also after blanks or quotes) and is neither a plain number nor one sign alone starts with an apostrophe, so a spreadsheet keeps it as text. Markdown and source copies
 are the text as written.

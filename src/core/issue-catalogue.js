@@ -18,6 +18,7 @@ const ENTRIES = Object.freeze({
   'restore.failed': ['manage', 'error', 'Restore a deleted session', 'The restore failed', 'Could not restore "{}": {}', 'Could not find "{}" in the trash ({}).'],
   'move.failed': ['manage', 'error', 'Move a session to another folder', 'The move failed', 'Could not move "{}": {}', 'Cannot move to that folder: {}', '"{}" has no valid session id or folder, so it cannot be moved.'],
   'move.settings': ['manage', 'warning', 'Move a session to another folder', 'The previous folder was not added to the project settings', "The previous folder was not added to the project's Claude Code settings: {}"],
+  'fork.failed': ['manage', 'error', 'Fork a session', 'The fork was not made', panelCopy.copy('smn.fork.failed', { title: '{}', reason: '{}' }), panelCopy.copy('smn.fork.unsure', { title: '{}', reason: '{}' })],
   'rename.failed': ['manage', 'error', 'Rename a session', 'The rename failed', 'Rename failed: {}'],
   'open.folder': ['open', 'error', 'Open a session', 'Its folder is not available', '"{}" cannot open: its folder {} is not available ({}). Make it available again, for example by mounting its drive.', 'Could not open the window of that folder: {}'],
   'open.failed': ['open', 'error', 'Open a session', 'The session did not open', 'Could not open "{}": {}', 'Could not open "{}" in the chat panel: {}', 'The Claude Code chat panel refused "{}". {}', 'Close the chat of "{}" first (it is not in a tab).'],

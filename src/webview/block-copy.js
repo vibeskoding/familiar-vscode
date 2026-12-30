@@ -5,6 +5,7 @@
 const { markup } = require('./dom');
 const { documentPayload, tablePayload } = require('./rich-copy');
 const { unmarked } = require('./markdown-verbatim');
+const { writtenText } = require('./renderers/code');
 
 /** The other formats of each kind: `[copy key, format]`. */
 const TABLE_FORMATS = Object.freeze([['trn.copyMarkdown', 'markdown'], ['trn.copyCsv', 'csv']]);
@@ -58,7 +59,7 @@ function createBlockCopy({ t, copier, menu, replyOf, renderMarkdown }) {
   }
 
   const actions = {
-    'code-copy': (button) => copier.plain(button, asWritten(button.closest('figure'), 'figure.code').querySelector('code').textContent),
+    'code-copy': (button) => copier.plain(button, writtenText(asWritten(button.closest('figure'), 'figure.code').querySelector('code'))),
     'table-copy': (button) => copyTable(button.closest('.table'), 'rich'),
     'doc-copy': (button) => copyDocument(button.closest('figure.doc'), 'rich'),
     'copy-menu': (button) => {

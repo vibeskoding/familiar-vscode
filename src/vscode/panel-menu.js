@@ -36,10 +36,11 @@ async function worktreeOf(cwd) {
 class PanelMenu {
   /**
    * `panels`: ChatPanels (post, sessionRows, controlsOf, syncControls, transcriptOf, pickFolder). `jobs`: `{ run(verb, jobId, cwd), claim(row), refresh() }`
-   * of the extension, or undefined (Dismiss then says it is not available). `life`: the Lifecycle of the confirm prompt.
+   * of the extension, or undefined (Dismiss then says it is not available). `fork`: SessionFork. `life`: the Lifecycle of the confirm prompt.
    */
-  constructor({ panels, jobs, life, configDir }) {
+  constructor({ panels, jobs, fork, life, configDir }) {
     this.panels = panels;
+    this.fork = fork;
     this.jobs = jobs;
     this.life = life;
     this.configDir = configDir;
@@ -62,7 +63,7 @@ class PanelMenu {
     return rows.find((r) => r.kind === 'background' && r.id === jobId) || rows.find((r) => r.kind) || rows[0];
   }
 
-  /** Which items can work now (the `controls` message): `dismiss`, `terminal`, `move` and `session` (rename and delete). */
+  /** Which items can work now (the `controls` message): `dismiss`, `terminal`, `move`, `compact`, `fork` and `session` (rename and delete). */
   controls(entry) {
     const row = this.rowOf(entry);
     const elsewhere = Boolean(row && (row.inPanel || row.inOtherWindow));
@@ -73,6 +74,7 @@ class PanelMenu {
       terminal: !switches.isAttachOn() ? 'off' : row && !elsewhere && isTrusted() ? 'enabled' : 'none',
       move: row && row.cwd && !elsewhere ? 'enabled' : 'none',
       compact: this.compactable(entry) ? 'enabled' : 'none',
+      fork: this.fork.stateOf(entry, this.panels.sessionRows(entry.state.sessionId)),
     };
   }
 
@@ -84,6 +86,7 @@ class PanelMenu {
 
   async run(entry, item) {
     if (item === 'compact') return this.panels.composer.compact(entry);
+    if (item === 'fork') return this.fork.run(entry);
     if (item === 'copyTitle' || item === 'copyId' || item === 'copyDir') return this.copy(entry, item);
     const row = this.rowOf(entry);
     if (!row) {

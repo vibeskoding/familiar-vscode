@@ -10,6 +10,17 @@ const CHUNK_BYTES = 1024 * 1024;
 const SEARCH_CAP_BYTES = 32 * 1024 * 1024;
 const MAX_CANDIDATES = 4;
 
+/** The JSON value of a transcript line, undefined for a cut or broken one. */
+function parsed(line) {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+}
+
+const isBoundary = (o) => Boolean(o) && o.subtype === 'compact_boundary' && o.parentUuid === null && ids.isSessionId(o.uuid);
+
 /**
  * The `uuid` of the first `compact_boundary` record with no parent in a transcript head, else undefined: the record a
  * continued session opens with. Only lines that mention the subtype are parsed. O(head).
@@ -17,15 +28,24 @@ const MAX_CANDIDATES = 4;
 function compactHeadOf(head) {
   for (const line of String(head || '').split('\n')) {
     if (!line.includes('"compact_boundary"')) continue;
-    let o;
-    try {
-      o = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (o && o.subtype === 'compact_boundary' && o.parentUuid === null && ids.isSessionId(o.uuid)) return o.uuid;
+    const o = parsed(line);
+    if (isBoundary(o)) return o.uuid;
   }
   return undefined;
+}
+
+/**
+ * True when a transcript head holds that record before its first message: the conversation began with the compaction (a continuation, or a
+ * copy of a compacted chat). A chat that was compacted on the way has messages before it. O(head).
+ */
+function opensCompacted(head) {
+  for (const line of String(head || '').split('\n')) {
+    if (!line.includes('"compact_boundary"') && !line.includes('"type":"user"') && !line.includes('"type":"assistant"')) continue;
+    const o = parsed(line);
+    if (isBoundary(o)) return true;
+    if (o && (o.type === 'user' || o.type === 'assistant')) return false;
+  }
+  return false;
 }
 
 /**
@@ -52,8 +72,9 @@ class ContinuationFinder {
 
   /**
    * `rows` with `continuedFrom` (the old session id) on each row whose transcript opens with a compaction copied from another
-   * listed row of the same folder and title that was active before it. Rows need `{ sessionId, cwd, title, lastActivity, file }`,
-   * plus `compactHead` on a row that may continue another. Candidates per row are capped at 4, so the first look costs O(4 x 32 MiB) reads at most, later looks
+   * listed row of the same folder and title that was active before it. A row that itself opens with that compaction is its twin (two forks of
+   * one compacted chat, seen on CLI 2.1.357, 2026-12-30), never the old session. Rows need `{ sessionId, cwd, title, lastActivity, file }`,
+   * plus `compactHead` on a row that may continue another and `opensCompacted`. Candidates per row are capped at 4, so the first look costs O(4 x 32 MiB) reads at most, later looks
    * O(1) per pair. O(rows) space for the index.
    */
   async link(rows) {
@@ -68,7 +89,7 @@ class ContinuationFinder {
     const links = new Map();
     for (const child of continued) {
       const candidates = (byKey.get(`${child.cwd}\0${child.title}`) || [])
-        .filter((r) => r !== child && r.sessionId !== child.sessionId && r.lastActivity < child.lastActivity)
+        .filter((r) => r !== child && r.sessionId !== child.sessionId && r.lastActivity < child.lastActivity && !(r.opensCompacted && r.compactHead === child.compactHead))
         .sort((a, b) => b.lastActivity - a.lastActivity)
         .slice(0, MAX_CANDIDATES);
       for (const parent of candidates) {
@@ -107,4 +128,4 @@ class ContinuationFinder {
   }
 }
 
-module.exports = { ContinuationFinder, compactHeadOf, holdsRecord };
+module.exports = { ContinuationFinder, compactHeadOf, opensCompacted, holdsRecord };

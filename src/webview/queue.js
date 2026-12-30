@@ -7,6 +7,7 @@
 const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
 const { createModal } = require('./modal');
+const { lineNodes } = require('./own-words');
 
 const UNDO_MS = 5000;
 const IMAGE_TOKEN = /\[Image #(\d+)\]/g;
@@ -48,8 +49,8 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
 
   const keepEdit = (draft) => panel.remember?.({ queueDraft: draft });
 
-  /** The text of an item as one line of words: a picture token reads "Image 1", never `[Image #1]`. */
-  const shown = (text) => text.replace(IMAGE_TOKEN, (whole, n) => t('queue.image', { n })).replace(/\s*\n\s*/g, ' ').trim();
+  /** The text of an item with its picture tokens as words: "Image 1", never `[Image #1]`. */
+  const named = (text) => text.replace(IMAGE_TOKEN, (whole, n) => t('queue.image', { n }));
 
   const buttons = (item) => [...item.querySelectorAll('.qi-btn')];
 
@@ -82,7 +83,8 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
   }
 
   function buildItem(entry) {
-    const text = shown(entry.text);
+    const words = named(entry.text);
+    const text = words.replace(/\s*\n\s*/g, ' ').trim();
     // Waits for the reader: its fate is unknown, or it was never typed and must not go by itself.
     const mark = entry.unconfirmed ? 'queue.unconfirmed' : entry.unsent ? 'queue.unsent' : undefined;
     const node = h('div', { class: 'qi', role: 'listitem', 'data-id': entry.id, tabindex: '0', 'aria-label': mark ? `${text}, ${t(mark)}` : text, title: mark ? `${t(`${mark}.tip`)}\n${entry.text}` : entry.text });
@@ -93,7 +95,7 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
         markup(button, svg(icon));
         return button;
       })));
-    node.append(h('span', { class: 'qi-text', text }), group);
+    node.append(h('span', { class: 'qi-text' }, lineNodes(words)), group);
     node.addEventListener('keydown', onKey);
     return node;
   }

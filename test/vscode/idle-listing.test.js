@@ -159,8 +159,8 @@ test('a transcript or job file that is written, a killed process and Refresh eac
     w.doing(process.pid, sid(1), 'busy');
     await waitFor(() => w.listings() > n + 1, 'the start of work', SHOWN_MS);
     const working = w.listings();
-    await delay(TURNS_MS);
-    assert.ok(w.listings() >= working + 2, 'polled while it works');
+    // Two more turns of the poll, waited for and not timed: on a slow runner a listing takes longer than the turns it was given.
+    await waitFor(() => w.listings() >= working + 2, 'polled while it works', 4 * TURNS_MS);
   } finally {
     child.kill('SIGKILL');
     w.cleanup();

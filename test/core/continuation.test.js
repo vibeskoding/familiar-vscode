@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { ContinuationFinder, compactHeadOf, holdsRecord } = require('../../src/core/continuation');
+const { ContinuationFinder, compactHeadOf, opensCompacted, holdsRecord } = require('../../src/core/continuation');
 const { markRewound } = require('../../src/core/projects');
 const model = require('../../src/core/model');
 
@@ -52,6 +52,22 @@ test('link: the old row of a continued conversation is marked superseded; look-a
   assert.equal(model.stateWord(by.get('old')), 'continued');
   // Cached: a second look gives the same answer without the files.
   assert.equal((await finder.link([old, other, elsewhere, child])).find((r) => r.sessionId === 'new').continuedFrom, 'old');
+});
+
+test('opensCompacted: true only when the compaction comes before the first message', () => {
+  const message = (type) => JSON.stringify({ type, uuid: OTHER, message: { content: 'x' } });
+  assert.equal(opensCompacted([JSON.stringify({ type: 'custom-title' }), boundary(B), message('user')].join('\n')), true);
+  assert.equal(opensCompacted(boundary(B)), true);
+  for (const type of ['user', 'assistant']) assert.equal(opensCompacted([message(type), boundary(B)].join('\n')), false, type);
+  for (const head of [boundary(B, 'aaaa'), message('user'), '{"subtype":"compact_boundary", broken', '', undefined]) assert.equal(opensCompacted(head), false, String(head));
+});
+
+test('link: two forks of one compacted chat are twins; the chat itself, compacted on the way, is still the old one of a continuation', async () => {
+  const twin = (name, lastActivity) => ({ ...write(`${name}.jsonl`, [boundary(B)]), sessionId: name, cwd: '/w', title: 'Fork of T', lastActivity, compactHead: B, opensCompacted: true });
+  const chat = { ...write('chat.jsonl', [JSON.stringify({ type: 'user' }), boundary(B)]), sessionId: 'chat', cwd: '/w', title: 'T', lastActivity: 1, compactHead: B, opensCompacted: false };
+  const next = { ...twin('next', 9), title: 'T' };
+  const rows = markRewound(await new ContinuationFinder().link([chat, twin('one', 3), twin('two', 5), next]));
+  assert.deepEqual(rows.map((r) => [r.sessionId, r.continuedFrom, r.rewoundTo]), [['chat', undefined, 'next'], ['one', undefined, undefined], ['two', undefined, undefined], ['next', 'chat', undefined]]);
 });
 
 test('link: no link when the old row is newer, named differently, or the record is missing', async () => {

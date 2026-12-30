@@ -144,6 +144,7 @@ test('messages one right behind the other are all in the record; words behind an
   assert.deepEqual(match([wait('b', 'second')], [record('other'), record('firstsecond', { at: T0 + 1 })]), [], 'the prompt before it says something else');
   assert.deepEqual(match([wait('b', 'second')], [record('first'), record('firstsecond and more', { at: T0 + 1 })]), []);
   assert.deepEqual(match([wait('b', 'second')], [record('first'), record('<command-name>/x</command-name>', { at: T0 + 1 }), record('firstsecond', { at: T0 + 2 })]), [], 'a command stands between them');
+  assert.deepEqual(match([wait('b', 'again')], [record('fix the test'), record('Fix the test again', { at: T0 + 1 })]), [], 'typed on, with a space, in a terminal');
   assert.deepEqual(match([wait('b', '...')], [record('first'), record('first', { at: T0 + 1 })]), [], 'a message without a letter or digit is not guessed');
 });
 
@@ -152,6 +153,9 @@ test('a message is passed once one sent after it was taken', () => {
   assert.equal(book.isPassed(T0 - 100), false);
   book.match(sourcesOf([record('next')]));
   assert.deepEqual([book.isPassed(T0 - 100), book.isPassed(T0 - 50), book.isPassed(T0)], [true, false, false]);
+  const other = ledger(wait('a', 'still queued', T0 - 100), wait('c', '/rename x', T0 - 50));
+  assert.equal(other.match(sourcesOf([record('<command-name>/rename</command-name>\n<command-args>x</command-args>')])).taken.length, 1);
+  assert.equal(other.isPassed(T0 - 100), false, 'the CLI runs some commands ahead of its queue');
 });
 
 test('a text whose marks, spaces or letters the CLI wrote otherwise is still the message', () => {

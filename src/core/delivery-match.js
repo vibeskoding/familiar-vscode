@@ -151,16 +151,17 @@ function take(left, source, before) {
   if (begun.length) return begun;
   const joined = joinedIn(left, linesOf(source.text));
   if (joined.length) return joined;
-  const letters = lettersOf(says);
-  const alone = runOf(left, letters, '');
-  return alone.length ? alone : runOf(left, letters, lettersOf(before));
+  const alone = runOf(left, lettersOf(says));
+  if (alone.length || !before || !says.startsWith(before)) return alone;
+  // Somebody who goes on from the earlier words types a space; what was glued to them has none.
+  const behind = says.slice(before.length);
+  return /^\s/.test(behind) ? [] : runOf(left, lettersOf(behind));
 }
 
-/** The messages of `left` that, one right behind the other after `start`, are all of `letters`, taken out of it; else none. O(left^2 * length); `left` is a few. */
-function runOf(left, letters, start) {
-  if (!letters.startsWith(start)) return [];
+/** The messages of `left` that, one right behind the other, are all of `letters`, taken out of it; else none. O(left^2 * length); `left` is a few. */
+function runOf(left, letters) {
   const found = [];
-  let at = start.length;
+  let at = 0;
   const next = () => left.find((w) => !w.command && w.letters() && !found.includes(w) && letters.startsWith(w.letters(), at));
   for (let w = next(); w; w = next()) {
     found.push(w);
@@ -204,7 +205,7 @@ class Deliveries {
     this.taken = new Map();
     /** The newest source a reader has shown so far. */
     this.newest = undefined;
-    /** When the last sent of the messages that were taken was sent. */
+    /** When the last sent of the messages that were taken was sent. A command does not count: the CLI runs some ahead of its queue. */
     this.takenUpTo = 0;
   }
 
@@ -284,7 +285,7 @@ class Deliveries {
       else {
         this.drop(w.clientId);
         this.taken.set(w.clientId, record);
-        this.takenUpTo = Math.max(this.takenUpTo, w.sentAt);
+        if (!w.command) this.takenUpTo = Math.max(this.takenUpTo, w.sentAt);
       }
     }
     if (this.records.size <= RECORDS_KEPT) return;

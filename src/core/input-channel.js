@@ -540,8 +540,10 @@ class InputChannel {
       // Seen meanwhile, in the copy an earlier try typed: `deliver` says so, whatever the box holds.
       const box = left.length && !this.alreadySeen(clientId) ? await this.emptyBox(sessionId, put, left) : 'empty';
       if ((box === 'waiting' || box === 'draft') && !this.alreadySeen(clientId)) return refused(box);
+      const stoppedHere = this.stopped.has(sessionId);
       const { dialogOpen, ...sent } = await this.deliver(sessionId, got, { parts, text, clientId, command, dialog }, put);
-      if (box === 'unread') sent.boxUnread = true;
+      // During a turn nothing is left there as a rule: a look that failed is worth a word only after a Stop from here.
+      if (box === 'unread' && (stoppedHere || !turnRunning(got.row))) sent.boxUnread = true;
       // Any command that was seen to open a dialog, and a dialog-class command (or /add-dir) whose dialog may still be coming.
       if (dialogOpen || ((dialog || addDir) && sent.status === 'sent')) {
         sent.step = await this.openedDialog(sessionId, got.entry, { answer, put, seen: dialogOpen });

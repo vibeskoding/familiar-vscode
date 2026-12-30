@@ -2237,6 +2237,10 @@ test('the same when it was stopped elsewhere (a terminal, the phone); a draft th
     channel.dispose();
   }
   const { channel, log } = setup({ state: 'working', records: [unanswered, { type: 'assistant', timestamp: iso(T0 - 1000), message: { model: 'm' } }] });
+  const blind = setup({ state: 'working', records: [unanswered] });
+  blind.world.box = undefined;
+  assert.deepEqual(await blind.channel.send(SID, 'again', { clientId: 'm2' }), { status: 'queued' }, 'a box that cannot be read (Windows) is no warning for an ordinary send during a turn');
+  blind.channel.dispose();
   let looks = 0;
   channel.deps.readBox = async () => { looks += 1; return 'my draft'; };
   await channel.send(SID, 'again', { clientId: 'm2' });

@@ -238,6 +238,7 @@ function activate(context) {
   const panelInput = new PanelInput({
     life, claudePath, agents, folders, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined),
     onDelivery: (sessionId, clientId, state) => panels.composer.onDelivery(sessionId, clientId, state),
+    onDrawn: (sessionId, clientId) => panels.composer.onDrawn(sessionId, clientId),
     onStep: (sessionId, what, command) => panels.composer.onStep(sessionId, what, command),
     // Open terminal shows the user's own attach (the one Open in Terminal of the list shows too), at the size of the editor's terminal. It opens in
     // the terminal panel, so the chat tab stays in view beside it: a command's screen step says there to close it here or press Esc there.

@@ -669,7 +669,7 @@ const FIXED = Object.freeze({
     // Activity role: the mascot's own fill (media/chat-panel-dark.svg). 8.8:1 on #121314, dE00 19.9 and 23 degrees of CIELAB hue from the reference's brand orange.
     // The owner may swap the hue by changing this one value and the light one below; panel-brand.test.js keeps both away from the terracotta.
     activity: '#FF9A1F',
-    'crd-accent': '#EBC000',
+    'crd-accent': '#FFF000',
     // Agents popup (contract LC-336, sampled from the owner's captures 2026-12-22); each keeps its theme variable in agents-tokens COLOURS.
     'agt-surface': '#1D1E1F',
     'agt-border': '#373839',
@@ -686,9 +686,9 @@ const FIXED = Object.freeze({
     'cmp-busy': '#F27B21',
     'agt-idle': '#8B6CF0',
     'agt-running': '#F27B21',
-    'agt-input': '#EBC000',
+    'agt-input': '#FFF000',
     'agt-done': '#40A34D',
-    'agt-killed': '#E24C4B',
+    'agt-killed': '#FF1F75',
     'agt-archived': '#8E8E8E',
     'agt-box-fill': '#171819',
     'agt-box-border': '#323334',
@@ -729,10 +729,10 @@ const FIXED = Object.freeze({
     // Activity role in light: the mascot's light fill #E86A00 reaches only 3.2:1 on white and 2.9:1 on #F3F3F3, so a darker amber: 4.0:1 on white,
     // 3.6:1 on #F3F3F3, dE00 17.0 from the terracotta.
     activity: '#BA6C00',
-    'crd-accent': '#8A6D00',
+    'crd-accent': '#8F8A00',
     'cmp-pie': '#6A45D9',
     'cmp-busy': '#B85A00',
-    'agt-idle': '#6A45D9', 'agt-running': '#B85A00', 'agt-input': '#8A6D00', 'agt-done': '#1E7A32', 'agt-killed': '#C62828', 'agt-archived': '#6B6B6B',
+    'agt-idle': '#6A45D9', 'agt-running': '#B85A00', 'agt-input': '#8F8A00', 'agt-done': '#1E7A32', 'agt-killed': '#B8006B', 'agt-archived': '#6B6B6B',
     'inline-code-text': '#880E4F', // Material pink 900: over 7:1 on the chip tint
     'path-ink': '#004D40', // Material teal 900: over 7:1 on the chip tint
     'url-ink': '#0D47A1', // Material blue 900

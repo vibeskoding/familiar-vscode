@@ -39,6 +39,16 @@ const inits = (panel) => panel.got('transcript.init').filter((m) => m.status !==
 const init = (panel) => inits(panel)[0];
 const ready = (panel) => panel.send({ v: 1, type: 'ready' });
 
+/** The channel of a panel that waits for one message, `text`: `told` counts the updates the page had when the channel heard that it is drawn. */
+function waitingFor(panel, text, clientId) {
+  const told = [];
+  const drawn = (_id, inputs) => {
+    const ids = inputs.filter(({ record }) => JSON.stringify(record.message.content).includes(text)).map(() => clientId);
+    return { ids, done: () => { if (ids.length) told.push(panel.got('transcript.append').length); } };
+  };
+  return { told, drawn };
+}
+
 test('ready: the page gets the list: epoch, every height, the last window and the saved position, and the strings lie in the page; every message fits its schema', async () => {
   const t = setup();
   try {
@@ -672,7 +682,8 @@ test('a message the panel is waiting for travels with the transcript that draws 
     const file = writeSession(t, 1, tr);
     const panel = await t.open(1);
     await waitFor(() => inits(panel).length, 'transcript.init');
-    t.panels.composer.input.drawn = (_id, items) => items.filter((i) => i.k === 'user' && i.text === 'Question three').map(() => 'c1');
+    const { told, drawn } = waitingFor(panel, 'Question three', 'c1');
+    t.panels.composer.input.drawn = drawn;
     const more = new Transcript();
     more.leaf = tr.leaf;
     more.n = 100;
@@ -680,6 +691,41 @@ test('a message the panel is waiting for travels with the transcript that draws 
     fs.appendFileSync(file, more.text_());
     await waitFor(() => panel.got('transcript.append').length, 'transcript.append');
     assert.deepEqual(panel.got('transcript.append')[0].settled, ['c1']);
+    assert.deepEqual(told, [1], 'and it counts as Sent only once the page has been told');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a message that lies outside the items of an update is named with the items that hold it, when the page asks for them (bug of 2026-12-30)', async () => {
+  const t = setup();
+  try {
+    const tr = new Transcript();
+    tr.user('Question one');
+    const { id } = tr.tool('Bash', { command: 'watch', run_in_background: true });
+    tr.result(id, 'started', { extra: { toolUseResult: { backgroundTaskId: 'bg1', stdout: '' } } });
+    for (let i = 0; i < 50; i += 1) {
+      tr.text(`step ${i}`);
+      tr.result(tr.tool('Read', { file_path: `${i}.md` }).id, 'ok');
+    }
+    const file = writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    t.panels.composer.input.drawn = waitingFor(panel, 'Question two', 'c1').drawn;
+    const before = tr.text_().length;
+    tr.raw({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date(tr.clock).toISOString(), sessionId: sid(1), content: '<task-notification>\n<task-id>bg1</task-id>\n<status>completed</status>\n</task-notification>' });
+    tr.user('Question two');
+    fs.appendFileSync(file, tr.text_().slice(before));
+    await waitFor(() => panel.got('transcript.append').length, 'transcript.append');
+    const [append] = panel.got('transcript.append');
+    const end = append.from + append.items.length;
+    assert.ok(end < append.n, 'the update stops before the new message');
+    assert.deepEqual(append.settled, []);
+    panel.send({ v: 1, type: 'transcript.want', epoch: append.epoch, from: end, to: append.n });
+    await waitFor(() => panel.got('transcript.items').length, 'transcript.items');
+    const given = panel.got('transcript.items').at(-1);
+    assert.equal(given.items.at(-1).text, 'Question two');
+    assert.deepEqual(given.settled, ['c1']);
   } finally {
     t.cleanup();
   }

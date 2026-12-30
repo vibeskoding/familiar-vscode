@@ -11,7 +11,6 @@ const { host, ids, model, sources } = require('../core');
 const { CommandRegistry, check } = require('../core/input-commands');
 const { commandStamp } = require('../core/command-stamp');
 const { InputChannel } = require('../core/input-channel');
-const { heldBy } = require('../core/delivery-match');
 const { AnswerGateway } = require('../core/answer-gateway');
 const { OpenCalls } = require('../core/open-calls');
 const { dialogReader } = require('../core/dialog-reader');
@@ -22,6 +21,7 @@ const { boxText } = require('../core/prompt-box');
 const { closableScreen } = require('../core/cli-screens');
 const probes = require('../core/input-probe');
 const { sessionScreen } = require('../core/session-screen');
+const { FileOrder } = require('../core/delivery-match');
 const { waitingPlan } = require('../core/waiting-plan');
 const attachGroup = require('../core/attach-group');
 const { attachLaunch } = require('../core/attach-plan');
@@ -36,6 +36,8 @@ const { isTrusted, requireTrust } = require('./cli');
 
 const TERMINAL_NAME = 'Familiar input';
 const TAIL_BYTES = 262144;
+/** A line of a transcript that may be an input or a queue entry holds one of these. */
+const INPUT_MARKS = ['"user"', '"queued_command"', '"local_command"', '"queue-operation"'];
 /** How many transcripts keep a reader (each holds at most the window): enough for every open panel. */
 const TAILS_KEPT = 16;
 /** A session folder that does not answer a `stat` in this time (a dead share) is treated as gone: the terminal starts in the default folder. */
@@ -133,7 +135,7 @@ class PanelInput {
    * `claudePath()` returns the program; `agents` is the `AgentsSource`; `configDir` the CLI's config folder; `onDelivery(sessionId, clientId,
    * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels; `showAttach(target)` opens the user's own attach terminal (core/input-channel.js). `runner`, `openTerminal`, `platform`, `sizeOf` and `sizeWatchMs` are test seams.
    */
-  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onStep, showAttach, runner = host.run, openTerminal, platform = process.platform, sizeOf = sessionSize, sizeWatchMs = SIZE_WATCH_MS }) {
+  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onDrawn, onStep, showAttach, runner = host.run, openTerminal, platform = process.platform, sizeOf = sessionSize, sizeWatchMs = SIZE_WATCH_MS }) {
     this.life = life;
     this.claudePath = claudePath;
     this.agents = agents;
@@ -163,6 +165,7 @@ class PanelInput {
       checkText: async (sessionId, text) => this.checkText(sessionId, text),
       readBox: (sessionId) => this.boxScreen(sessionId, () => boxText),
       onDelivery,
+      onDrawn,
       onStep,
       showAttach,
     });
@@ -304,8 +307,24 @@ class PanelInput {
     return result;
   }
 
-  drawn(sessionId, items) {
-    return this.channel.drawn(sessionId, items);
+  /** What the page is about to be given of the session's inputs, and which waiting messages they hold (input-channel.js `drawn`). */
+  drawn(sessionId, inputs, options) {
+    return this.channel.drawn(sessionId, inputs, options);
+  }
+
+  /** Messages an earlier page of the chat left, from now on taken by the records that hold them. */
+  expect(sessionId, messages) {
+    this.channel.expect(sessionId, messages);
+  }
+
+  /** The user changed or removed a message that was never seen: no record is given to it any more (input-channel.js `unfollow`). */
+  unfollow(clientId) {
+    this.channel.unfollow(clientId);
+  }
+
+  /** The session was deleted: what is known of its transcript goes. */
+  leave(sessionId) {
+    this.channel.leave(sessionId);
   }
 
   adopt(sessionId, clientId, text, sentAt) {
@@ -318,25 +337,25 @@ class PanelInput {
   }
 
   /**
-   * The ids of `items` (`{ id, text, sentAt }`) whose prompt or command record the whole transcript shows (delivery-match.heldBy): used once,
-   * after a reload, when the record may be far above the tail. A stream, O(file) time and one line of memory.
+   * The ids of `items` (`{ id, text, sentAt, unconfirmed }`; `text` as it was typed, with its mentions) that a record of the session's whole transcript took:
+   * asked once, after a reload, when the record may be far above the tail. The others are waited for from now on, unless the user changed or removed one
+   * meanwhile. A stream, O(file) time and one line of memory.
    */
   async delivered(sessionId, items) {
-    const found = new Set();
+    this.channel.expect(sessionId, items.map(({ id, text, sentAt, unconfirmed }) => ({ clientId: id, text, sentAt, lost: unconfirmed === true })));
     const row = await this.agentRow(sessionId, { maxAgeMs: FOOTER_MAX_AGE_MS }).catch(() => undefined);
     const file = await locateTranscript(sessionId, { configDir: this.configDir, hint: row && row.cwd });
-    if (!file) return found;
-    const waiting = [...items];
-    try {
-      for await (const line of readLines(file)) {
-        if (!waiting.length) break;
-        if (!line.includes('"user"') && !line.includes('"queued_command"') && !line.includes('"local_command"')) continue;
-        for (const record of probes.parseTail(line)) for (const item of heldBy(record, waiting)) found.add(item.id);
-      }
-    } catch {
-      return found;
+    if (file) await this.offerFile(sessionId, file).catch(() => undefined);
+    return new Set(items.filter((i) => this.channel.isTaken(sessionId, i.id)).map((i) => i.id));
+  }
+
+  /** Hand every input of `file` to the session's ledger, in file order and one line at a time (a line may hold a megabyte), until no message waits. */
+  async offerFile(sessionId, file) {
+    const order = new FileOrder();
+    for await (const line of readLines(file)) {
+      if (!this.channel.awaits(sessionId)) return;
+      if (INPUT_MARKS.some((mark) => line.includes(mark))) this.channel.offer(sessionId, order.sources(probes.parseTail(line)));
     }
-    return found;
   }
 
   stop(sessionId) {

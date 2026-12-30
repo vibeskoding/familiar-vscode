@@ -45,6 +45,9 @@ const RECORD = `(() => {
   return true;
 })()`;
 
+/** The CLI's queue entry of a message typed while a turn runs. */
+const enqueue = (t, content) => t.raw({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date(t.clock).toISOString(), sessionId: SID, content });
+
 /** A message taken mid-turn, with the keys in the CLI's order (the index reads the attachment's own type first). */
 function midTurn(t, prompt, at) {
   const uuid = t.uuid();
@@ -64,15 +67,16 @@ async function open() {
   save();
   const page = await browser.openPage(chrome, server, { width: 400, height: 600 });
   const channel = new InputChannel({ openTerminal: async () => undefined, probe: async () => [], agentRow: async () => undefined, now: () => t.clock });
-  const stand = new StandIn({ file, settle: (items) => channel.drawn(SID, items) });
+  const stand = new StandIn({ file, settle: (inputs, options) => channel.drawn(SID, inputs, options) });
   page.onMessage = stand.attach(page);
   await browser.load(page);
   await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 0");
   await page.frames();
   await page.evaluate(RECORD);
   /** What Enter does: the bubble at once, and the host tracks the message. */
+  const track = (id, text, queued = false) => channel.track(id, { text, queued, sessionId: SID });
   const send = async (id, text, state = 'sending', pics) => {
-    channel.track(id, { text, queued: state === 'queued', sessionId: SID });
+    track(id, text, state === 'queued');
     await page.evaluate(`window.familiarTranscript.setDelivery(${JSON.stringify(id)}, ${JSON.stringify(state)}, ${JSON.stringify(text)}, ${JSON.stringify(pics || null)}), true`);
     await page.frames();
   };
@@ -87,7 +91,7 @@ async function open() {
     assert.deepEqual(seen, counts, `visible copies over time: ${seen}`);
     assert.equal(await page.evaluate("document.querySelectorAll('.tx-item.pending').length"), 0, 'no bubble is left');
   };
-  return { t, page, send, sent, grow, check, done: () => { channel.dispose(); return page.close(); } };
+  return { t, stand, page, track, send, sent, grow, check, done: () => { channel.dispose(); return page.close(); } };
 }
 
 const scenarios = {
@@ -101,8 +105,32 @@ const scenarios = {
   },
   'a working session: the transcript draws it and the poll never says Sent; the record is stamped before the send': async ({ t, send, grow, check }) => {
     await send('a', 'zebra stuck', 'queued');
+    enqueue(t, 'zebra stuck');
     midTurn(t, 'zebra stuck', t.clock - 164);
     await grow();
+    await check([0, 1]);
+  },
+  'a background task begun long ago ends in the same update: the message is not among the items of that update, and comes when the page asks (bug of 2026-12-30)': async ({ t, stand, page, send, sent, grow, check }) => {
+    const { id } = t.tool('Bash', { command: 'watch', run_in_background: true });
+    t.result(id, 'started', { extra: { toolUseResult: { backgroundTaskId: 'bg1', stdout: '' } } });
+    for (let i = 0; i < 50; i += 1) {
+      t.text(`step ${i}`);
+      t.result(t.tool('Bash', { command: `c${i}` }).id, 'ok');
+    }
+    const running = t.tool('Bash', { command: 'long' });
+    await grow();
+    await send('a', 'zebra logged in?', 'queued');
+    enqueue(t, 'zebra logged in?');
+    const at = t.clock;
+    t.clock += 57000;
+    t.raw({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date(t.clock).toISOString(), sessionId: SID, content: '<task-notification>\n<task-id>bg1</task-id>\n<status>completed</status>\n</task-notification>' });
+    t.result(running.id, 'ok');
+    midTurn(t, 'zebra logged in?', at);
+    const asked = stand.received.length;
+    await grow();
+    await sent('a');
+    await page.waitFor("document.querySelectorAll('.tx-item.pending').length === 0", { ms: 5000, what: 'the bubble to go with its item' });
+    assert.ok(stand.received.slice(asked).some((m) => m.type === 'transcript.want'), 'the message was not in the update itself');
     await check([0, 1]);
   },
   'the transcript draws it before the poll says Sent': async ({ t, send, sent, grow, check }) => {
@@ -153,6 +181,38 @@ test('a command the CLI keeps no record of: its bubble says so instead of waitin
     await world.page.evaluate("window.familiarTranscript.setDelivery('r', 'unrecorded'), true");
     assert.equal(await world.page.evaluate(line), 'Ran. The CLI keeps no record of it');
     await world.page.waitFor("document.querySelectorAll('.tx-item.pending').length === 0", { ms: 9000, what: 'the bubble to go' });
+  } finally {
+    await world.done();
+  }
+});
+
+test('a message kept above the box as not confirmed: its row and its item are swapped in one step', { skip }, async () => {
+  const world = await open();
+  const { t, page, grow } = world;
+  const both = "[...document.querySelectorAll('#cmp-queue-items, .tx-item.user .bubble-text')].reduce((n, each) => n + each.textContent.split('zebra row').length - 1, 0)";
+  try {
+    world.track('q', 'zebra row');
+    await page.post({ type: 'queue.items', items: [{ id: 'q', text: 'zebra row', files: [], unconfirmed: true }] });
+    await page.waitFor(`${both} === 1`, { what: 'the row' });
+    await page.evaluate(`(() => { window.both = []; const note = () => { const n = ${both}; if (window.both.at(-1) !== n) window.both.push(n); }; const tick = () => { note(); requestAnimationFrame(tick); }; tick(); return true; })()`);
+    midTurn(t, 'zebra row');
+    await grow();
+    await page.waitFor("[...document.querySelectorAll('.tx-item.user .bubble-text')].some((n) => n.textContent.includes('zebra row'))", { what: 'the item' });
+    assert.deepEqual(await page.evaluate('window.both'), [1], 'one copy in every frame');
+  } finally {
+    await world.done();
+  }
+});
+
+test('a bubble asked for after the list drew the message is not drawn (an earlier page left it and its store answered late)', { skip }, async () => {
+  const world = await open();
+  try {
+    world.track('late', 'zebra late');
+    world.t.user('zebra late');
+    await world.grow();
+    for (const state of ['sending', 'queued', 'failed']) await world.page.evaluate(`window.familiarTranscript.setDelivery('late', '${state}', 'zebra late'), true`);
+    await world.page.frames();
+    await world.check([0, 1]);
   } finally {
     await world.done();
   }

@@ -138,6 +138,36 @@ test('records: the transcript tail of the session, found by session id in the fo
   }
 });
 
+test('delivered: after a reload the whole transcript is asked, far above the tail; each message by its own record; what is left is followed until its record comes', async () => {
+  const cwd = path.resolve('work-docs');
+  const t = setup({ rows: [row({ cwd })] });
+  const at = (s) => new Date(Date.UTC(2026, 11, 30, 5, 0, s)).toISOString();
+  const typed = (content, s) => ({ type: 'user', uuid: `u${s}`, timestamp: at(s), message: { role: 'user', content } });
+  try {
+    const file = path.join(t.configDir, 'projects', model.encodeProjectDir(cwd), `${SID}.jsonl`);
+    const filler = Array.from({ length: 700 }, (_, i) => ({ type: 'user', uuid: `r${i}`, timestamp: at(20), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: 'x'.repeat(1000) }] } }));
+    writeJsonl(file, [typed('same words', 1), typed('same words', 10), ...filler]);
+    const wait = (id, s, text = 'same words') => ({ id, text, sentAt: Date.parse(at(s)) });
+    assert.deepEqual([...await t.input.delivered(SID, [wait('a', 5), wait('b', 6), wait('c', 0, 'other words')])], ['a'], 'one record after the sends: one message, the oldest');
+    assert.deepEqual([...await t.input.delivered(SID, [wait('b', 6)])], [], 'the record stays with the message it took');
+    assert.deepEqual(t.input.drawn(SID, [{ id: 'u10', at: Date.parse(at(10)), record: typed('same words', 10) }], { fresh: true }).ids, ['a'], 'and the item that draws it names it');
+    fs.appendFileSync(file, `${JSON.stringify(typed('same words', 30))}\n`);
+    assert.deepEqual([...await t.input.delivered(SID, [wait('b', 6)])], ['b']);
+    const offers = [];
+    const offer = t.input.channel.offer.bind(t.input.channel);
+    t.input.channel.offer = (id, sources) => { offers.push(sources.length); offer(id, sources); };
+    t.input.unfollow('c');
+    fs.appendFileSync(file, `${JSON.stringify(typed('other words', 31))}\n`);
+    assert.deepEqual([...await t.input.delivered(SID, [wait('d', 25, 'other words')])], ['d'], 'one the user took out takes no record');
+    assert.ok(offers.length > 0 && offers.every((count) => count <= 1), 'one line is held at a time, however large');
+    const reading = t.input.delivered(SID, [wait('e', 40, 'words of e')]);
+    t.input.unfollow('e');
+    assert.deepEqual([...await reading], [], 'one the user changed while the file was read was not delivered');
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('commands: the list comes from the CLI run in the session folder (it feeds the slash menu); checkText refuses nothing', async () => {
   const calls = [];
   const runner = async (file, args, options) => {

@@ -55,7 +55,10 @@ function openStore(win, { chat, draft, form, since, name, version, stores, readM
     return { copy: copy && copy.form === form && copy.at >= since ? copy : null, sent: sent.filter((entry) => fresh(entry) && [chat, draft].includes(entry.chat)) };
   }).catch(() => nothing);
   const start = Promise.race([read, new Promise((resolve) => { win.setTimeout(() => resolve(nothing), readMs); })]);
-  const ready = start.then(({ copy }) => (copy ? { have: [...copy.items, ...copy.facts].map((held) => held.h), ...(copy.estMark ? { est: copy.estMark } : {}) } : {}));
+  const ready = start.then(({ copy, sent }) => ({
+    ...(copy ? { have: [...copy.items, ...copy.facts].map((held) => held.h), ...(copy.estMark ? { est: copy.estMark } : {}) } : {}),
+    ...(sent.length ? { sent: sent.map((entry) => ({ clientId: entry.id, text: entry.text })) } : {}),
+  }));
   return { chat, draft, form, since, db, start, ready };
 }
 

@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const path = require('path');
 const { waitFor } = require('./harness');
 const { cleanup, tempDir } = require('../core/helpers');
 const { createClaims } = require('../../src/core/auto-compact-claims');
@@ -361,7 +362,7 @@ withPanel('what was typed is looked for from the claim on, however late the page
   w.input.delivered = async (sessionId, items) => { asked = items; return new Set(['p1']); };
   back(w, [kept('p1')], Date.now() - 60000);
   await waitFor(() => dropped(w.panel).includes('p1'), 'the word');
-  assert.ok(asked[0].sentAt <= at && asked[0].sentAt >= at - 5000);
+  assert.equal(asked[0].sentAt, at);
 });
 
 withPanel('a claims folder that cannot take a claim leaves it unknown: nothing goes by itself', { skip: process.platform === 'win32' || process.getuid() === 0 ? 'needs file modes' : false }, async (w) => {
@@ -387,4 +388,59 @@ withPanel('an item taken out and put back can be sent', async (w) => {
   w.panel.send({ v: 1, type: 'queue.undo', id: 'q1' });
   w.panel.send({ v: 1, type: 'queue.sendNow', id: 'q1' });
   await waitFor(() => texts(w.input).includes('held'), 'the send');
+});
+
+withPanel('a new page that still shows a message of the page before it: its list names it, from the claim on, before the page hands anything over', async (w) => {
+  await w.queue.claim('m1');
+  const { at } = await w.queue.claimOf('m1');
+  const order = [];
+  w.input.expect = (sessionId, messages) => order.push(['expect', sessionId, messages]);
+  w.input.drawn = () => { order.push(['drawn']); return { ids: ['m1'], done: () => {} }; };
+  const before = w.panel.got('transcript.init').length;
+  w.panel.send({ v: 1, type: 'ready', sent: [{ clientId: 'm1', text: 'on its way' }, { clientId: 'm2', text: 'never typed' }] });
+  await waitFor(() => w.panel.got('transcript.init').slice(before).some((m) => (m.settled || []).includes('m1')), 'the list');
+  assert.deepEqual(order[0], ['expect', sid(1), [{ clientId: 'm1', text: 'on its way', sentAt: at }]], 'one that was never claimed was never typed: no record is looked for');
+  assert.equal(order[1][0], 'drawn');
+});
+
+withPanel('a page whose message is drawn already, and only then known to be sent from here, is told to take the bubble away', async (w) => {
+  w.t.panels.composer.onDrawn(sid(1), 'm9');
+  assert.deepEqual(dropped(w.panel), ['m9']);
+  assert.doesNotThrow(() => w.t.panels.composer.onDrawn(sid(7), 'm9'), 'a session without a panel');
+});
+
+withPanel('a message of files only, its tab hidden and shown while it waits: it is looked for by the mention that was typed, also after a reload', async (w) => {
+  w.input.world.state = 'working';
+  let release;
+  w.input.world.gate = new Promise((resolve) => { release = resolve; });
+  const expected = [];
+  w.input.expect = (sessionId, messages) => expected.push(...messages);
+  const file = path.join(DOCS, 'report.csv');
+  w.queue.wait(w.entry, { id: 'f1', text: '', files: [{ kind: 'file', name: 'report.csv', path: file }], named: [], at: Date.now(), unsent: true });
+  const sending = w.queue.sendNow(w.entry, 'f1');
+  await waitFor(() => w.input.world.sends.length === 1, 'the send');
+  const [[typed]] = w.input.world.sends;
+  assert.ok(typed.includes('report.csv'));
+  hide(w);
+  w.panel.visible = true;
+  w.t.panels.onViewState(w.entry, true);
+  const page = { v: 1, type: 'ready', sent: [{ clientId: 'f1', text: '' }] };
+  w.panel.send(page);
+  await waitFor(() => expected.length === 1, 'the message');
+  assert.equal(expected[0].text, typed);
+  // The window is loaded again: only what was saved is known.
+  release();
+  await sending;
+  w.queue.entries = new WeakMap();
+  const asked = [];
+  w.input.delivered = async (sessionId, items) => { asked.push(...items); return new Set(); };
+  w.input.adopt = (sessionId, id, text) => w.input.world.adopted.push(text);
+  w.panel.send(page);
+  await waitFor(() => expected.length === 2 && w.input.world.adopted.length === 1, 'the message again');
+  assert.deepEqual([expected[1].text, asked[0].text, w.input.world.adopted[0]], [typed, typed, typed]);
+  w.queue.entries = new WeakMap();
+  w.queue.memento.update('familiar.none', []);
+  w.panel.send({ ...page, sent: [{ clientId: 'unknown', text: '' }] });
+  await settle(w);
+  assert.equal(expected.some((m) => m.clientId === 'unknown'), false, 'a message without any words known is not looked for');
 });

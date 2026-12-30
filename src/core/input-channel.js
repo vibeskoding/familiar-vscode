@@ -30,7 +30,7 @@ const probes = require('./input-probe');
 const { boxHolds } = require('./prompt-box');
 const { isAnswerFrame } = require('./answer-keys');
 const { DeliveryTracker, STATES, drainMs } = require('./input-delivery');
-const { Claims, fromRecord, fromItem, commandKey, commandFate, showsCopy } = require('./delivery-match');
+const { Deliveries, sourcesOf, sourceAt, commandKey, commandFate, isQueued, showsCopy } = require('./delivery-match');
 
 /**
  * How long a new attach settles before the first byte. Measured 2026-12-22 (Linux, CLI 2.1.348, 20 trials per value, pty harness): a paste is lost
@@ -109,16 +109,17 @@ class InputChannel {
    * resolves `{ jobId, cwd, state, waitingFor }` from a fresh `claude agents --json`, or undefined when no live job exists;
    * `checkText(sessionId, text)` resolves `{ ok, name?, cls? }` (input-commands.check against the session's own list);
    * `readBox(sessionId)` resolves the text in the CLI's prompt box ('' when empty), or undefined when it cannot be read;
-   * `onDelivery(sessionId, clientId, state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panel.
+   * `onDelivery(sessionId, clientId, state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panel; `onDrawn(sessionId, clientId)` says
+   * that the page was already given the record of a message it still shows as waiting (normally the page hears it with the record: `drawn`).
    * `keepWhileWorking`: keep a terminal that cannot change another client (POSIX: it has the session's size and closes itself when that changes) while its session runs a turn, so Stop writes Esc
    * at once instead of opening one (audit R2); it goes when the turn has ended. Off, the terminal goes with the last operation.
    * `showAttach({ sessionId, jobId, cwd, row })` shows the user's own attach of the job (a terminal at the size of the editor's terminal, which
    * follows it) and resolves `{ isClosed() }`, or undefined when none opened; without it the hidden attach itself is shown.
    * `sleep(ms)`, `now()` and `timers` are test seams.
    */
-  constructor({ openTerminal, probe, agentRow, jobNeeds, checkText = async () => ({ ok: true }), readBox = async () => undefined, onDelivery = () => {}, onStep = () => {}, showAttach, now = Date.now,
+  constructor({ openTerminal, probe, agentRow, jobNeeds, checkText = async () => ({ ok: true }), readBox = async () => undefined, onDelivery = () => {}, onDrawn = () => {}, onStep = () => {}, showAttach, now = Date.now,
     keepWhileWorking = false, sleep, timers = { set: setTimeout, clear: clearTimeout } }) {
-    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, readBox, onDelivery, onStep, showAttach };
+    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, readBox, onDelivery, onDrawn, onStep, showAttach };
     this.now = now;
     this.timers = timers;
     this.sleeping = new Set();
@@ -130,13 +131,12 @@ class InputChannel {
     this.opening = new Map();
     this.holds = new Map();
     this.rewinding = new Set();
-    // Records used per session, by the poll and by the page's transcript; `undrawn` holds the messages whose bubble the page still shows.
-    this.claimed = new Map();
+    /** What each session's transcript holds of the messages sent from here (delivery-match.js), and the ids of the inputs its page was given. */
+    this.ledgers = new Map();
+    this.given = new Map();
     /** The command a session was last sent, when its last send was one; and the sessions a Stop was written to, with that command (cleared by the next send). */
     this.commanded = new Map();
     this.stopped = new Map();
-    this.shown = new Map();
-    this.undrawn = new Map();
     this.limits = new Map();
     this.keepWhileWorking = keepWhileWorking;
     this.watching = new Map();
@@ -148,7 +148,9 @@ class InputChannel {
 
   report(clientId, state) {
     const item = this.delivery.get(clientId);
-    if (item) this.deps.onDelivery(item.sessionId, clientId, state);
+    if (!item) return;
+    if (state === STATES.FAILED) this.ledgerOf(item.sessionId).lose(clientId);
+    this.deps.onDelivery(item.sessionId, clientId, state);
   }
 
   /** A sleep that `dispose` ends early (resolving false), so no timer outlives the channel. */
@@ -400,7 +402,7 @@ class InputChannel {
       entry.command = undefined;
       if (clientId) {
         this.delivery.seen(clientId);
-        this.undrawn.delete(clientId);
+        this.ledgerOf(sessionId).drop(clientId);
       }
       await this.using(sessionId, async () => {
         const got = await this.ensure(sessionId);
@@ -433,26 +435,31 @@ class InputChannel {
     }
   }
 
-  /** True when a message written at `sentAt` shows in the transcript (a prompt, a command record or the CLI's queue entry). */
+  /** True when anything typed at or after `sentAt` shows in the transcript (a prompt, a command record or the CLI's queue entry): then nothing is written a second time. */
   async arrived(sessionId, sentAt) {
-    return probes.inputsSince(await this.records(sessionId), sentAt) > 0;
+    const records = await this.records(sessionId);
+    this.offer(sessionId, sourcesOf(records));
+    return probes.inputsSince(records, sentAt) > 0;
   }
 
   /**
    * Send `text` to the session. Resolves `{ status }`: `sent`, `queued` (the agent was working: written once, never repeated),
-   * `failed` (not confirmed after one more try; `wrote` says whether any of it was typed, and nothing is typed after it), `replaced` (the
+   * `failed` (not confirmed after one more try; `wrote` says whether any of it was typed, by this try or an earlier one, and nothing is typed after it), `replaced` (the
    * message is being sent again: that send reports), `noLive`, or `detach` (/exit, /quit: nothing is written), or `refused` with a `reason` (`empty`, `waiting`).
    * `clientId` names the bubble in the panel; `answer: 'enter'` answers a dialog the command opens with Enter. A command that opens a dialog and is not answered reveals the terminal for that step.
    */
-  async send(sessionId, rawText, { clientId, answer, retry = false } = {}) {
+  async send(sessionId, rawText, { clientId, answer, retry = false, typedAt } = {}) {
     // The gate and the frame look at the same string: sanitised and trimmed, so a leading space or control cannot hide a command.
     const text = logic.sanitize(rawText).trim();
     const parts = frames.pasteParts(text);
     if (!parts) return refused('empty');
     // The bubble is tracked from here: Sending shows at once, whatever the later steps do.
     const resend = retry && Boolean(clientId) && Boolean(this.delivery.get(clientId));
-    if (clientId && !resend) this.track(clientId, { text, queued: false, sessionId });
+    if (resend) this.ledgerOf(sessionId).add({ clientId, text, sentAt: this.delivery.get(clientId).sentAt });
+    else if (clientId) this.track(clientId, { text, queued: false, sessionId });
     const ticket = clientId && this.delivery.attempt(clientId);
+    // Typed before a reload (the saved item says when): this try looks for that copy too, and a failure keeps the message followed.
+    if (ticket && typedAt !== undefined && ticket.item.typedAt === undefined) ticket.item.typedAt = typedAt;
     this.inflight.set(sessionId, (this.inflight.get(sessionId) || 0) + 1);
     let result;
     try {
@@ -475,12 +482,15 @@ class InputChannel {
   settle(clientId, result, resend) {
     const item = clientId && this.delivery.get(clientId);
     if (!item) return;
-    if (result.status === 'failed') this.delivery.failed(clientId);
-    else if (['refused', 'noLive', 'detach'].includes(result.status)) {
+    if (result.status === 'failed') {
+      this.delivery.failed(clientId);
+      // No try of it typed anything: a record with its words is someone else's.
+      if (item.typedAt === undefined) this.unfollow(clientId);
+    } else if (['refused', 'noLive', 'detach'].includes(result.status)) {
       if (resend || item.typedAt !== undefined) this.delivery.failed(clientId);
       else {
         this.delivery.take(clientId);
-        this.undrawn.delete(clientId);
+        this.unfollow(clientId);
       }
     }
   }
@@ -541,7 +551,7 @@ class InputChannel {
     }, SEND_MAX_MS + 2 * drainMs(text));
     return this.using(sessionId, async () => {
       const result = await this.serial(sessionId, run);
-      if (result.status === 'failed') result.wrote = wrote;
+      if (result.status === 'failed') result.wrote = wrote || Boolean(ticket && ticket.item.typedAt !== undefined);
       // The user may take minutes over a dialog: the step is outside the send's time limit and outside the session's chain.
       if (terminal) result.step = await this.terminalStep(sessionId, terminal);
       return result;
@@ -564,9 +574,17 @@ class InputChannel {
     }
   }
 
+  /** How the CLI took message `clientId` typed at `sentAt`: 'record' (its own, not another client's), 'queued' (its queue entry; the record follows), or false. */
+  async messageTaken(sessionId, { text, clientId }, sentAt) {
+    const records = await this.records(sessionId);
+    this.offer(sessionId, sourcesOf(records));
+    if (this.alreadySeen(clientId)) return 'record';
+    return isQueued(records, text, sentAt) ? 'queued' : false;
+  }
+
   /**
    * How the CLI took a command: its record, or the dialog it opened (a command with a dialog writes NO record until the dialog closes, and some write
-   * none at all, seen on CLI 2.1.348). Resolves 'record', 'dialog' or false. Text is only ever a record.
+   * none at all, seen on CLI 2.1.348). Resolves 'record', 'dialog' or false. Text that no bubble waits for is only ever a record.
    */
   async taken(sessionId, sentAt, command) {
     if (await this.arrived(sessionId, sentAt)) return 'record';
@@ -627,16 +645,24 @@ class InputChannel {
     for (const part of parts) put(part);
     let how = false;
     const taken = async () => {
-      how = await this.taken(sessionId, sentAt, command);
+      how = await (clientId && !command ? this.messageTaken(sessionId, { text, clientId }, sentAt) : this.taken(sessionId, sentAt, command));
       return how;
     };
     const sent = () => {
       if (clientId) this.delivery.seen(clientId);
       // A command seen by its screen may never have a record, so no drawn item may ever claim it.
-      if (how === 'dialog') this.undrawn.delete(clientId);
+      if (how === 'dialog') this.ledgerOf(sessionId).drop(clientId);
       entry.expectWorking = true;
       return how === 'dialog' ? { status: 'sent', dialogOpen: true } : { status: 'sent' };
     };
+    // The CLI has it, or something was typed that may be it: it is Queued until the transcript shows it, and never written again.
+    const inQueue = () => {
+      if (clientId) this.delivery.queued(clientId);
+      entry.expectWorking = true;
+      return { status: 'queued' };
+    };
+    /** Something was typed since: this message when its own record shows; else nobody can say yet (another client may have typed). */
+    const landed = () => (command || !clientId || this.alreadySeen(clientId) ? sent() : inQueue());
     if (queued) {
       // Written once, never repeated; the terminal is kept until the CLI has taken it (or the window passes), then disposed by the caller.
       // Some commands run at once while a turn works (/mcp, /rename); the others are queued and run when it ends, and their dialog is shown then.
@@ -648,7 +674,7 @@ class InputChannel {
         // Neither its record nor its queue entry: the CLI ran it at once and keeps no record of it, so no transcript item will ever settle it.
         if (clientId) {
           this.delivery.unrecorded(clientId);
-          this.undrawn.delete(clientId);
+          this.ledgerOf(sessionId).drop(clientId);
         }
         return { status: 'sent' };
       }
@@ -661,7 +687,7 @@ class InputChannel {
     const attempts = command ? 1 : 2;
     const windowMs = dialog ? DIALOG_WAIT_MS : CONFIRM_MS * (command ? 2 : 1);
     for (let attempt = 0; attempt < attempts; attempt += 1) {
-      if (await this.until(taken, windowMs + drainMs(text), POLL_MS, sessionId)) return sent();
+      if (await this.until(taken, windowMs + drainMs(text), POLL_MS, sessionId)) return how === 'queued' ? inQueue() : sent();
       if (attempt === 0) {
         // Before a second write: look again. A message that arrived late, a turn that started, or a prompt that now waits is not written twice.
         const row = await this.row(sessionId, BEFORE_WRITE);
@@ -671,18 +697,15 @@ class InputChannel {
         }
         if (isWaiting(row)) break;
         // A command typed at an idle prompt is what started a turn; /clear moves the job to a new session id, so the old one is no longer listed.
-        if ((command && (!row || row.state === 'working')) || await this.arrived(sessionId, sentAt)) return sent();
-        // A turn that started is no proof that it took this message: it is Queued until the transcript shows it.
-        if (row && row.state === 'working') {
-          if (clientId) this.delivery.queued(clientId);
-          entry.expectWorking = true;
-          return { status: 'queued' };
-        }
+        if (command && (!row || row.state === 'working')) return sent();
+        if (await this.arrived(sessionId, sentAt)) return landed();
+        // A turn that started is no proof that it took this message.
+        if (row && row.state === 'working') return inQueue();
         if (command) break;
         // Over a draft, or a box that cannot be read, nothing is written again: it is Not sent, with Retry.
         if (!['ours', 'empty'].includes(await this.emptyBox(sessionId, put, [text]))) break;
         // The first write may have been taken meanwhile.
-        if (await this.arrived(sessionId, sentAt)) return sent();
+        if (await this.arrived(sessionId, sentAt)) return landed();
         sentAt = this.now();
         for (const part of parts) put(part);
       }
@@ -703,39 +726,88 @@ class InputChannel {
 
   /** Match what the session's transcript tail shows against the messages still waiting (Sending, Queued, Not sent); see delivery-match.js. */
   async reconcile(sessionId) {
-    if (!this.waitingOf(sessionId).length) return;
-    const records = await this.records(sessionId);
-    // The list is taken after the read: a message the page's transcript settled meanwhile is no longer waiting.
-    for (const item of this.claimsOf(this.claimed, sessionId).match(this.waitingOf(sessionId), records.map(fromRecord))) this.delivery.seen(item.clientId);
+    if (this.waitingOf(sessionId).length) this.offer(sessionId, sourcesOf(await this.records(sessionId)));
   }
 
+  /** The messages of the session whose delivery is not known yet, oldest first. */
   waitingOf(sessionId) {
-    return this.delivery.pending().map((p) => this.delivery.get(p.clientId)).filter((i) => i.sessionId === sessionId)
-      .sort((a, b) => a.sentAt - b.sentAt).map((i) => ({ clientId: i.clientId, text: i.text, sentAt: i.sentAt, failed: i.state === STATES.FAILED }));
+    return this.delivery.pending().map((p) => this.delivery.get(p.clientId)).filter((i) => i.sessionId === sessionId).sort((a, b) => a.sentAt - b.sentAt);
   }
 
-  claimsOf(ledger, sessionId) {
-    if (!ledger.has(sessionId)) ledger.set(sessionId, new Claims());
-    return ledger.get(sessionId);
+  ledgerOf(sessionId) {
+    if (!this.ledgers.has(sessionId)) this.ledgers.set(sessionId, new Deliveries());
+    return this.ledgers.get(sessionId);
+  }
+
+  /** The session's transcript was read apart from its page: the messages that `sources` (delivery-match.js) hold are Sent. */
+  offer(sessionId, sources) {
+    const { taken, back } = this.ledgerOf(sessionId).match(sources);
+    const given = this.given.get(sessionId);
+    for (const { clientId, record } of taken) {
+      this.markSent(sessionId, clientId);
+      // The page drew it before the message was followed here (a window that was reloaded): no later item will name this bubble.
+      if (given && given.has(record)) this.deps.onDrawn(sessionId, clientId);
+    }
+    // The CLI put it back into its input box: it is not on its way any more, and no record of it follows.
+    for (const clientId of back) this.delivery.failed(clientId);
+  }
+
+  /** The transcript holds `clientId`: Sent, whoever followed it until now. */
+  markSent(sessionId, clientId) {
+    if (this.delivery.get(clientId)) this.delivery.seen(clientId);
+    else this.deps.onDelivery(sessionId, clientId, STATES.SENT);
   }
 
   /**
-   * The page's transcript is about to draw `items`: the ids of the waiting messages they hold, so that the page takes those bubbles away in the
-   * same step. They count as Sent. Its own ledger, apart from the poll's: a message the poll saw first still has its bubble to take away.
+   * The page is about to be given `inputs` (transcript-session.js `inputsOf`): `{ ids, done }`, the messages they hold, so that the page takes their
+   * bubbles away in the step that draws them, and what to call once the page has been told: they count as Sent. The answer for a record never
+   * changes, so a page that lost one is told again with the next. `fresh`: a new list, the page holds nothing of the old one. O(inputs * waiting).
    */
-  drawn(sessionId, items) {
-    const waiting = [...this.undrawn.values()].filter((i) => i.sessionId === sessionId).sort((a, b) => a.sentAt - b.sentAt)
-      .map((i) => ({ ...i, failed: this.delivery.get(i.clientId) && this.delivery.get(i.clientId).state === STATES.FAILED }));
-    return this.claimsOf(this.shown, sessionId).match(waiting, items.map(fromItem)).map(({ clientId }) => {
-      this.undrawn.delete(clientId);
-      this.delivery.seen(clientId);
-      return clientId;
-    });
+  drawn(sessionId, inputs, { fresh = false } = {}) {
+    const ledger = this.ledgerOf(sessionId);
+    const sources = inputs.map(sourceAt).filter(Boolean);
+    const { taken } = ledger.match(sources);
+    if (fresh || !this.given.has(sessionId)) this.given.set(sessionId, new Set());
+    for (const { id } of sources) this.given.get(sessionId).add(id);
+    return { ids: sources.flatMap(({ id }) => ledger.heldBy(id)), done: () => taken.forEach(({ clientId }) => this.markSent(sessionId, clientId)) };
+  }
+
+  /**
+   * Look for messages an earlier page or window sent (`[{ clientId, text, sentAt, lost }]`) in the session's transcript from now on; nothing is typed and no
+   * state is shown for them. One that is followed already stays as it is: the channel knows what it typed.
+   */
+  expect(sessionId, messages) {
+    const ledger = this.ledgerOf(sessionId);
+    for (const message of messages) if (!ledger.isWaiting(message.clientId)) ledger.add(message);
+  }
+
+  /** True when a record of the session has taken the message. */
+  isTaken(sessionId, clientId) {
+    return this.ledgerOf(sessionId).isTaken(clientId);
+  }
+
+  /** True while a message of the session waits for its record. */
+  awaits(sessionId) {
+    return this.ledgerOf(sessionId).waiting.length > 0;
+  }
+
+  /**
+   * No record is this message's any more: the user changed or removed it. What is known of its earlier tries stays: the next one must still look for the copy
+   * they typed, in the transcript and in the CLI's box.
+   */
+  unfollow(clientId) {
+    for (const ledger of this.ledgers.values()) ledger.drop(clientId);
+  }
+
+  /** The session is gone, or its chat goes on under another id: what its transcript held is not asked for again. */
+  leave(sessionId) {
+    this.ledgers.delete(sessionId);
+    this.given.delete(sessionId);
   }
 
   track(clientId, fields) {
-    this.undrawn.set(clientId, { clientId, text: fields.text, sessionId: fields.sessionId, sentAt: fields.sentAt === undefined ? this.now() : fields.sentAt });
-    this.delivery.start(clientId, fields);
+    const { sentAt } = this.delivery.start(clientId, fields);
+    this.ledgerOf(fields.sessionId).add({ clientId, text: fields.text, sentAt });
   }
 
   /** A message written before a reload and not yet seen: tracked again, so the transcript settles it (Sent, or Not confirmed once the session is idle). */
@@ -748,14 +820,21 @@ class InputChannel {
    * the command runs in the new session. One that the old transcript already shows is Sent, and no item of the new one will come for it. O(waiting + records).
    */
   async moved(from, to) {
-    const waiting = this.waitingOf(from);
-    for (const { clientId } of waiting) this.delivery.get(clientId).sessionId = to;
-    for (const item of this.undrawn.values()) if (item.sessionId === from) item.sessionId = to;
-    if (!waiting.length) return;
-    const records = await this.records(from);
-    for (const { clientId } of this.claimsOf(this.claimed, from).match(waiting, records.map(fromRecord))) {
-      this.undrawn.delete(clientId);
-      this.delivery.seen(clientId);
+    for (const { clientId } of this.waitingOf(from)) this.delivery.get(clientId).sessionId = to;
+    const old = this.ledgerOf(from);
+    const { waiting } = old;
+    if (!waiting.length) {
+      this.leave(from);
+      return;
+    }
+    this.expect(to, waiting);
+    const { taken } = old.match(sourcesOf(await this.records(from)));
+    for (const { clientId } of waiting) old.drop(clientId);
+    // Another tab may have sent into the old session meanwhile.
+    if (!this.awaits(from)) this.leave(from);
+    for (const { clientId } of taken) {
+      this.ledgerOf(to).drop(clientId);
+      this.markSent(to, clientId);
     }
   }
 
@@ -772,7 +851,7 @@ class InputChannel {
     for (const item of queued) {
       if (commandKey(item.text)) {
         this.delivery.unrecorded(item.clientId);
-        this.undrawn.delete(item.clientId);
+        this.ledgerOf(sessionId).drop(item.clientId);
       } else this.delivery.failed(item.clientId);
     }
   }

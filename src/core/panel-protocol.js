@@ -173,7 +173,9 @@ const REPORT_PROBLEM = Object.freeze({
 const INBOUND = Object.freeze({
   ...composer.INBOUND,
   // What the page holds from the client's own copy (chat-wire.js): the hashes of its items and facts and the mark of its height estimates.
-  ready: { have: { optional: { array: { string: 24 }, max: 2000 } }, est: { optional: { shape: { n: { int: [1, MAX_INDEX] }, h: { string: 24 } } } } },
+  ready: { have: { optional: { array: { string: 24 }, max: 2000 } }, est: { optional: { shape: { n: { int: [1, MAX_INDEX] }, h: { string: 24 } } } },
+    // The messages an earlier page left, which this one shows as on their way: the first list says which of them it holds.
+    sent: { optional: { array: { shape: { clientId: { string: composer.MAX_CLIENT_ID_CHARS }, text: { string: composer.MAX_SEND_CHARS } } }, max: composer.MAX_LIST } } },
   // The names of the copies the client keeps, asked about now and then: the host answers with those whose session is gone.
   'copies.check': { keys: { array: { string: 24 }, max: 100000 } },
   'diff.open': {},
@@ -291,7 +293,7 @@ const OUTBOUND = Object.freeze({
     history: { optional: { int: [0, MAX_INDEX] } },
     settled: { optional: SETTLED }, preview: { optional: { string: MAX_TEXT_CHARS } }, previewHeld: { optional: 'boolean' },
   },
-  'transcript.items': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE } },
+  'transcript.items': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, settled: { optional: SETTLED } },
   'transcript.append': {
     epoch: EPOCH, seq: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] },
     est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, settled: { optional: SETTLED },

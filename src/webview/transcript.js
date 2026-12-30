@@ -592,6 +592,8 @@ const WINDOW_ITEMS = 60;
 
   /** The pending removal of each bubble that is Sent and waits for its transcript message. */
   const sentTimers = new Map();
+  /** The messages an item of the list holds: none of them gets a bubble again, whatever still speaks of it (the store of an earlier page answers after the list came). O(messages sent). */
+  const recorded = new Set();
 
   /** The thumbnails the box held for each waiting message (picture number to data URL), kept for the later delivery updates that carry no pictures. */
   const pendingPics = new Map();
@@ -660,6 +662,7 @@ const WINDOW_ITEMS = 60;
       }
       return;
     }
+    if (recorded.has(clientId)) return;
     const created = !bubble;
     if (created) {
       bubble = h('div', { class: 'tx-item user pending', 'data-client': clientId }, h('div', { class: 'bubble' }, h('div', { class: 'bubble-text' })), h('div', { class: 'delivery' }));
@@ -684,9 +687,12 @@ const WINDOW_ITEMS = 60;
     });
   }
 
-  /** The items just given hold these waiting messages: they are drawn now and the bubbles go in the same task, so no frame shows both or neither. */
+  /** The items just given hold these waiting messages: they are drawn now and the bubbles, or the rows above the box, go in the same task, so no frame shows both or neither. */
   function settleDeliveries(ids) {
-    if (!Array.isArray(ids) || !ids.some((id) => ui.delivery.has(id))) return;
+    if (!Array.isArray(ids) || !ids.length) return;
+    for (const id of ids) recorded.add(id);
+    if (queueView) queueView.settle(ids);
+    if (!ids.some((id) => ui.delivery.has(id))) return;
     list.syncNow();
     for (const id of ids) removeDelivery(id);
     if (list.stick) list.scrollToEnd();
@@ -957,6 +963,7 @@ const WINDOW_ITEMS = 60;
     'transcript.items'(msg) {
       if (msg.epoch !== epoch) return;
       list.setItems(msg.from, chatCopy.readItems(msg).items);
+      settleDeliveries(msg.settled);
       recheckRest(msg.from, msg.items.length);
     },
     'transcript.append'(raw) {

@@ -295,6 +295,9 @@ class TranscriptIndex {
     this.branched = false;
     /** The records `cutBefore` took off the chain, until the next one shows whether the CLI really left them: `{ at, recs, set }`. */
     this.cut = undefined;
+    /** The newest stamp of the inputs and queue entries read so far, and for each input that stamp at its place: the time of a place in the file (delivery-match.js). */
+    this.placeTime = 0;
+    this.places = new Map();
     /** The first record was typed and has no parent, and nothing was compacted since: a later one like it starts over. */
     this.rooted = false;
     /** The typed records that say they have no parent. */
@@ -521,6 +524,9 @@ class TranscriptIndex {
     const parentAt = c.parent !== undefined && this.byUuid.has(c.parent) ? this.byUuid.get(c.parent) : -1;
     this.parent.push(parentAt);
     this.chainPos.push(-1);
+    const input = c.typed || c.kind === K.MIDTURN;
+    if (input || c.type === 'queue-operation') this.placeTime = Math.max(this.placeTime, this.time[at]);
+    if (input) this.places.set(at, this.placeTime);
     if (c.kind === K.UNSUPPORTED) this.typeName.set(at, c.type.slice(0, MAX_NAME));
     if (c.prompt !== undefined) this.shellPrompt.set(at, c.prompt);
     if (c.tool) this.toolMeta.set(at, c.tool);

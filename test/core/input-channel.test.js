@@ -16,6 +16,13 @@ const T0 = Date.parse('2026-12-22T10:00:00.000Z');
 const { ESC, CR } = frames;
 const paste = (text) => frames.pasteFrame(text);
 const iso = (t) => new Date(t).toISOString();
+/** What the page's transcript tells the channel when it is about to draw `records`: the ids of the messages they hold; what follows is done, as after the post. */
+const draw = (channel, sessionId, records) => {
+  const { ids, done } = channel.drawn(sessionId, records.map((record) => ({ id: record.uuid, at: Date.parse(record.timestamp), record })));
+  done();
+  return ids;
+};
+const typed = (uuid, content, t) => ({ type: 'user', uuid, timestamp: iso(t), message: { content } });
 
 /** A channel on fakes. `world` holds the pretend CLI: what a write does to the transcript and to the agent row. */
 function setup({ state = 'done', records = [], registry = new Set(['context', 'status', 'add-dir', 'compact', 'model']), keep = false, ready, started } = {}) {
@@ -24,6 +31,8 @@ function setup({ state = 'done', records = [], registry = new Set(['context', 's
   const log = { writes: [], opened: [], shown: 0, hidden: 0, disposed: 0, steps: [], screens: [], deliveries: [], at: [] };
   const timers = { handles: new Map(), n: 0, set(fn, ms) { this.n += 1; const id = this.n; this.handles.set(id, { fn: () => { this.handles.delete(id); fn(); }, ms }); return id; }, clear(h) { this.handles.delete(h); } };
   let closed = false;
+  /** The bracketed paste being received: a long one comes in pieces, and the CLI takes it when it ends. */
+  let frame;
   const terminal = {
     write(bytes) {
       log.writes.push(bytes);
@@ -31,8 +40,11 @@ function setup({ state = 'done', records = [], registry = new Set(['context', 's
       if (frames.isClear(bytes) && world.box) world.box = '';
       if (bytes === ESC && world.onEsc) world.onEsc();
       if (bytes === frames.KEYS.enter) world.row.waitingFor = undefined;
-      if (bytes.startsWith(`${ESC}[200~`)) {
-        const text = bytes.slice(6, -(6 + 1));
+      if (bytes.startsWith(`${ESC}[200~`)) frame = '';
+      if (frame !== undefined) frame += bytes;
+      if (frame !== undefined && frame.endsWith(`${ESC}[201~${CR}`)) {
+        const text = frame.slice(6, -(6 + 1));
+        frame = undefined;
         // During a turn the CLI holds a typed command in its queue and writes a queue entry for it; one it runs at once (/rename) writes only records
         // without a time stamp (CLI 2.1.357). Either way the command's own record comes later, if ever.
         const midTurn = /^[/!]/.test(text) && world.row && world.row.state === 'working';
@@ -1722,13 +1734,17 @@ test('a message of several lines that is not confirmed is cleared whole before i
   channel.dispose();
 });
 
-test('a mid-turn record stamped before the send settles the message: the poll says Sent, the page is told to take the bubble, once', async () => {
+test('the page is told which message an item holds every time it is given the item, and the message is Sent once, after the page was told', async () => {
   const { channel, log, clock } = setup({ state: 'working' });
   channel.track('k1', { text: 'hello', queued: true, sessionId: SID });
-  const item = { k: 'user', id: 'a1', i: 3, text: 'hello', ts: clock.t - 164 };
-  assert.deepEqual(channel.drawn(SID, [item]), ['k1']);
+  const inputs = [{ id: 'a1', at: clock.t + 3, record: typed('a1', 'hello', clock.t - 164) }];
+  const { ids, done } = channel.drawn(SID, inputs);
+  assert.deepEqual(ids, ['k1']);
+  assert.deepEqual(log.deliveries, [['k1', 'queued']], 'nothing is said before the page has the item');
+  done();
   assert.deepEqual(log.deliveries, [['k1', 'queued'], ['k1', 'sent']]);
-  assert.deepEqual(channel.drawn(SID, [item]), []);
+  assert.deepEqual(channel.drawn(SID, inputs, { fresh: true }).ids, ['k1'], 'a page that lost the message hears it again');
+  assert.equal(log.deliveries.length, 2);
   channel.dispose();
 });
 
@@ -1738,7 +1754,7 @@ test('a message the poll saw first still has its bubble taken when the transcrip
   world.records.push({ type: 'user', uuid: 'u1', timestamp: iso(clock.t), message: { content: 'hello' } });
   await channel.reconcile(SID);
   assert.equal(channel.tracking, false);
-  assert.deepEqual(channel.drawn(SID, [{ k: 'user', id: 'u1', i: 0, text: 'hello', ts: clock.t }]), ['k1']);
+  assert.deepEqual(draw(channel, SID, [typed('u1', 'hello', clock.t)]), ['k1']);
   channel.dispose();
 });
 
@@ -1971,7 +1987,7 @@ test('a command the CLI runs at once during a turn (/rename, /color, /effort, /m
     // The reminder the CLI writes at the end of the turn is no item of the user: nothing settles twice.
     world.records.push({ type: 'user', isMeta: true, rowSource: 'local', timestamp: iso(clock.t), message: { content: '<system-reminder>named</system-reminder>' } });
     await channel.poll();
-    assert.deepEqual(channel.drawn(SID, [{ k: 'notice', variant: 'command', name: text.split(' ')[0], detail: text.split(' ').slice(1).join(' '), id: 'n1', i: 0, ts: clock.t }]), [], `${text}: no drawn item claims it`);
+    assert.deepEqual(draw(channel, SID, [typed('n1', `<command-name>${text.split(' ')[0]}</command-name><command-args>${text.split(' ').slice(1).join(' ')}</command-args>`, clock.t)]), [], `${text}: no drawn item claims it`);
     assert.equal(log.deliveries.length, 3, text);
     channel.dispose();
   }
@@ -2093,15 +2109,15 @@ test('messages still waiting when the session id changes go along: what the old 
   channel.deps.probe = async (sessionId) => records[sessionId] || [];
   await channel.moved(SID, NEXT);
   assert.deepEqual(reports, [['new', 'm1', 'sent']]);
-  records[NEXT].push({ type: 'user', timestamp: iso(clock.t), message: { content: 'in the new one' } });
+  records[NEXT].push(typed('n0', 'in the new one', clock.t));
   await channel.poll();
   assert.deepEqual(reports.slice(1), [['new', 'm2', 'sent']]);
   clock.t += 15000;
   world.row.state = 'done';
   await channel.poll();
   assert.ok(reports.some((r) => r.join() === 'new,m3,failed'), 'never seen: the user hears of it');
-  assert.deepEqual(channel.drawn(NEXT, [{ k: 'user', id: 'n0', i: 0, text: 'in the new one', ts: clock.t }]), ['m2'], 'and its bubble goes when it is drawn');
-  assert.deepEqual(channel.drawn(NEXT, [{ k: 'user', id: 'n1', i: 1, text: 'in the old one', ts: clock.t }]), [], 'what was in the old one waits for no item of the new one');
+  assert.deepEqual(draw(channel, NEXT, records[NEXT]), ['m2'], 'and its bubble goes when it is drawn');
+  assert.deepEqual(draw(channel, NEXT, [typed('n1', 'in the old one', clock.t)]), [], 'what was in the old one waits for no item of the new one');
   assert.deepEqual(log.writes, [], 'nothing is typed again');
   channel.dispose();
 });
@@ -2196,5 +2212,29 @@ test('a Stop before the first token while background agents run: the box is clea
   assert.equal((await channel.send(SID, 'again', { clientId: 'm2' })).status, 'sent');
   assert.deepEqual(log.writes, [frames.clearFrame('one\ntwo'), paste('again')]);
   assert.ok(!log.deliveries.some(([id, state]) => id === 'm2' && state === 'queued'));
+  channel.dispose();
+});
+
+test('expect: a message that is followed already keeps the words that were typed; a page knows only those of its box', async () => {
+  const { channel, world } = setup({ state: 'working' });
+  const full = '@/w/report.csv';
+  channel.track('m', { text: full, queued: true, sessionId: SID });
+  channel.expect(SID, [{ clientId: 'm', text: '', sentAt: T0 - 5 }]);
+  assert.deepEqual(draw(channel, SID, [typed('u1', full, T0 + 10)]), ['m']);
+  assert.equal(world.records.length, 0);
+  channel.dispose();
+});
+
+test('leave: nothing is kept of a session that is gone; `/clear` leaves the old one', async () => {
+  const { channel } = setup({ state: 'working' });
+  draw(channel, SID, [typed('u1', 'x', T0)]);
+  channel.expect(SID, [{ clientId: 'm', text: 'x', sentAt: T0 }]);
+  channel.leave(SID);
+  assert.equal(channel.ledgers.size + channel.given.size, 0);
+  draw(channel, SID, [typed('u1', 'x', T0)]);
+  channel.track('n', { text: 'y', queued: true, sessionId: SID });
+  await channel.moved(SID, 'next');
+  assert.deepEqual([[...channel.ledgers.keys()], [...channel.given.keys()]], [['next'], []]);
+  assert.equal(channel.ledgerOf('next').isWaiting('n'), true);
   channel.dispose();
 });

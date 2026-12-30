@@ -41,6 +41,9 @@ const CHECK_AGE_MS = 500;
 
 const isCommand = (text) => text.trim().startsWith('/');
 
+/** The words of `item` as they are typed, with the mentions of its files: what the transcript will say. */
+const typedText = (item) => attachments.withMentions(logic.sanitize(item.text), [...item.files.map((f) => f.path), ...item.named]);
+
 class PanelQueue {
   /** `composer` is the PanelComposer; `timers` and `clock` are test seams. */
   constructor({ composer, memento, clock = Date.now, timers = { set: setInterval, clear: clearInterval } }) {
@@ -150,6 +153,8 @@ class PanelQueue {
 
   /** The session was deleted or dismissed: what was held for it is dropped, with the files the queue made for it. O(items). */
   discard(sessionId) {
+    const { input } = this.composer;
+    if (typeof input.leave === 'function') input.leave(sessionId);
     if (!this.memento) return;
     const items = this.savedOf(sessionId);
     if (!items.length) return;
@@ -235,7 +240,33 @@ class PanelQueue {
     for (const item of saved.filter((i) => i.sentAt === undefined)) held.queue.add(item.unconfirmed || goesByItself(item, now) ? item : { ...item, unsent: true });
     // The machine that waited for the compaction is gone with the window that had it.
     held.queue.compactionFailed();
-    await this.resume(entry, written);
+    const tried = held.queue.list().filter((i) => i.triedAt !== undefined).map((i) => ({ ...i, sentAt: i.triedAt }));
+    await Promise.all([this.resume(entry, written), this.recheck(entry, tried)]);
+  }
+
+  /** Items kept as not confirmed: one that the transcript holds after all goes, the others go when their record shows. O(items) and one read of the transcript. */
+  async recheck(entry, tried) {
+    if (!tried.length || !entry.state.sessionId) return;
+    const found = await this.lookUp(entry, tried);
+    const { queue } = this.of(entry);
+    // One the user changed meanwhile is another message now.
+    for (const { id, triedAt } of queue.list()) if (found.has(id) && triedAt !== undefined) queue.remove(id);
+    if (found.size) this.changed(entry);
+  }
+
+  /** The ids of `items` (each with its `sentAt`) that the session's transcript holds; the others are taken by their records from now on. */
+  lookUp(entry, items) {
+    const { input } = this.composer;
+    if (typeof input.delivered !== 'function') return Promise.resolve(new Set());
+    return input.delivered(entry.state.sessionId, items.map((item) => ({ ...item, text: typedText(item) }))).catch(() => new Set());
+  }
+
+  /** Message `id` as it was typed, when it is held here or was saved before its first key; else undefined. O(items). */
+  typedOf(entry, id) {
+    const held = this.of(entry);
+    const saved = this.memento ? this.savedOf(this.keyOf(entry)) : [];
+    const item = held.outbox.get(id) || [...held.queue.list(), ...new SendQueue(saved).list()].find((i) => i.id === id);
+    return item && typedText(item);
   }
 
   /**
@@ -249,7 +280,7 @@ class PanelQueue {
     if (!written.length) return;
     const { composer } = this;
     const sessionId = entry.state.sessionId;
-    const found = typeof composer.input.delivered === 'function' ? await composer.input.delivered(sessionId, written).catch(() => new Set()) : new Set();
+    const found = await this.lookUp(entry, written);
     for (const item of written) {
       if (found.has(item.id)) {
         held.outbox.delete(item.id);
@@ -258,7 +289,7 @@ class PanelQueue {
       } else if (typeof composer.input.adopt === 'function') {
         composer.state(entry).pending.set(item.id, { text: item.text, state: 'queued', files: item.files });
         composer.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId: item.id, state: 'queued', text: item.text.slice(0, protocol.MAX_SEND_CHARS) }] }));
-        composer.input.adopt(sessionId, item.id, item.text, item.sentAt);
+        composer.input.adopt(sessionId, item.id, typedText(item), item.sentAt);
         composer.sendPendingPictures(entry, item.id, item.text, item.files).catch(NOOP);
       } else this.unconfirmed(entry, item.id);
     }
@@ -300,6 +331,12 @@ class PanelQueue {
     return this.claims.read(MESSAGE, id);
   }
 
+  /** No record of the transcript is this message's any more: the user changed its words or took it out. */
+  unfollow(id) {
+    const { input } = this.composer;
+    if (typeof input.unfollow === 'function') input.unfollow(id);
+  }
+
   /** Put `item` at the end of the queue as it is marked; the caller tells the page (`changed`). */
   wait(entry, item) {
     this.of(entry).queue.add(item);
@@ -317,9 +354,9 @@ class PanelQueue {
     return true;
   }
 
-  /** Keep `item` (`{ id, text, files, named }`) saved from before it is written until the transcript shows it. */
-  sending(entry, item) {
-    this.of(entry).outbox.set(item.id, { ...item, unconfirmed: false, sentAt: this.clock() });
+  /** Keep `item` (`{ id, text, files, named }`) saved from before it is written until the transcript shows it; the copy of an earlier try counts too. */
+  sending(entry, { triedAt, ...item }) {
+    this.of(entry).outbox.set(item.id, { ...item, unconfirmed: false, sentAt: triedAt === undefined ? this.clock() : triedAt });
     this.save(entry).catch(NOOP);
   }
 
@@ -333,7 +370,12 @@ class PanelQueue {
     const held = this.of(entry);
     this.forget(entry, id);
     const kept = held.queue.list().find((i) => i.id === id);
-    if (kept && kept.unconfirmed && held.queue.remove(id)) this.changed(entry);
+    if (!kept || !kept.unconfirmed) return;
+    held.queue.remove(id);
+    this.save(entry).catch(NOOP);
+    this.watch(entry);
+    // A page with a list takes the row away in the step that draws the message (`settled`): told now, it would show neither for a moment.
+    if (!(entry.tx && entry.tx.inited)) this.post(entry);
   }
 
   /** `id` was written or tried and is not in the transcript: it goes back above the box, marked, with its actions. True when it did. */
@@ -343,7 +385,7 @@ class PanelQueue {
     if (!item) return false;
     held.outbox.delete(id);
     const { sentAt, ...rest } = item;
-    held.queue.add({ ...rest, unconfirmed: true }, 0);
+    held.queue.add({ ...rest, unconfirmed: true, triedAt: sentAt }, 0);
     this.composer.state(entry).pending.delete(id);
     this.changed(entry);
     return true;
@@ -437,11 +479,11 @@ class PanelQueue {
     this.sending(entry, item);
     this.changed(entry);
     const composerState = composer.state(entry);
-    const full = attachments.withMentions(logic.sanitize(item.text), [...item.files.map((f) => f.path), ...item.named]);
     composerState.pending.set(item.id, { text: item.text, state: 'sending', files: item.files.map((f) => ({ ...f })) });
     composer.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId: item.id, state: 'sending', text: item.text.slice(0, protocol.MAX_SEND_CHARS) }] }));
     composer.sendPendingPictures(entry, item.id, item.text, item.files).catch(NOOP);
-    const sending = composer.input.send(sessionId, full, { clientId: item.id });
+    // Only a message that may have been typed carries the time: one that never was is typed afresh.
+    const sending = composer.input.send(sessionId, typedText(item), { clientId: item.id, typedAt: item.unconfirmed ? item.triedAt : undefined });
     written();
     composer.track();
     const result = await sending;
@@ -492,7 +534,9 @@ class PanelQueue {
     const held = this.of(entry);
     const item = held.queue.list().find((i) => i.id === id);
     if (!item || (!text.trim() && !item.files.length)) return;
-    if (held.queue.edit(id, text)) this.changed(entry);
+    if (!held.queue.edit(id, text)) return;
+    this.unfollow(id);
+    this.changed(entry);
   }
 
   remove(entry, id) {
@@ -503,6 +547,7 @@ class PanelQueue {
     held.removed = [{ ...gone, at: now }, ...held.removed.filter((r) => now - r.at < UNDO_KEEP_MS)];
     for (const old of held.removed.splice(UNDO_KEEP)) this.composer.removeFiles(old.item.files);
     this.finish(id);
+    this.unfollow(id);
     this.changed(entry);
   }
 
@@ -528,6 +573,8 @@ class PanelQueue {
     this.unclaim(id);
     held.queue.add({ ...back.item, restored: this.clock() }, back.index);
     this.changed(entry);
+    // Its record may have come while it was gone.
+    if (back.item.triedAt !== undefined) this.recheck(entry, [{ ...back.item, sentAt: back.item.triedAt }]).catch(NOOP);
   }
 
   // ---------- holding a message sent during a turn ----------

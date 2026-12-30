@@ -26,7 +26,7 @@ function cleanItems(msg) {
     .map((i) => ({ id: i.id, text: i.text, unconfirmed: i.unconfirmed === true, unsent: i.unsent === true, files: Array.isArray(i.files) ? i.files.filter((f) => isObject(f) && typeof f.name === 'string').map((f) => ({ kind: f.kind === 'image' ? 'image' : 'file', name: f.name })) : [] }));
 }
 
-/** `{ onItems(msg), refresh(), count() }`; `lookup` is the page's copy lookup, `ready()` says the strings have arrived. */
+/** `{ onItems(msg), settle(ids), refresh(), count() }`; `lookup` is the page's copy lookup, `ready()` says the strings have arrived. */
 function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} }) {
   const root = document.getElementById('panel');
   const list = document.getElementById('cmp-queue-items');
@@ -232,6 +232,12 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
       if (!next) return;
       items = next;
       received = true;
+      render();
+    },
+    /** The transcript now shows these messages: their rows go. O(items). */
+    settle(ids) {
+      if (!items.some((i) => ids.includes(i.id))) return;
+      items = items.filter((i) => !ids.includes(i.id));
       render();
     },
     /** The strings arrived after the items did: draw them now. */

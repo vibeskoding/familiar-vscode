@@ -993,10 +993,25 @@ class PanelComposer {
     this.track();
   }
 
-  /** The page is about to be given `items`: the ids of the waiting bubbles they replace. */
-  settle(entry, items) {
+  /** The page is about to be given `inputs`: `{ ids, done }`, the waiting messages they replace and what to call once the page has been told. */
+  settle(entry, inputs, options) {
     const sessionId = entry.state.sessionId;
-    return sessionId && typeof this.input.drawn === 'function' ? this.input.drawn(sessionId, items) : [];
+    return sessionId && typeof this.input.drawn === 'function' ? this.input.drawn(sessionId, inputs, options) : { ids: [], done: NOOP };
+  }
+
+  /** The page shows the transcript's record of `clientId` already: what still waits for it goes. */
+  onDrawn(sessionId, clientId) {
+    const entry = this.panels.entries.get(sessionId);
+    if (!entry) return;
+    this.panels.post(entry, panelProtocol.message('input.dropped', { clientId }));
+    this.queue.post(entry);
+  }
+
+  /** Before the page of `entry` gets its list: the messages an earlier page left on it are followed, so the list names those it holds. */
+  async beforeInit(entry) {
+    const { handed = [] } = entry;
+    entry.handed = undefined;
+    if (handed.length && this.active) await this.outbox.expect(entry, handed);
   }
 
   /** A terminal step began (the terminal is in front; `command` is the slash command whose screen it shows) or ended (back to the panel, which is shown again). */

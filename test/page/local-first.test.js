@@ -83,9 +83,9 @@ function chat(transcript) {
   write();
   return {
     file, name, write,
-    async open(channel = {}, { working = null, since = 0, form = '1' } = {}) {
+    async open(channel = {}, { working = null, since = 0, form = '1', settle } = {}) {
       facts = { chat: name, form, since };
-      const host = new Host({ file, channel, working });
+      const host = new Host({ file, channel, working, settle });
       host.chatName = name;
       const page = await browser.openPage(chrome, server, { width: 800, height: 600, theme: 'vscode-dark' });
       page.onMessage = host.attach(page);
@@ -338,6 +338,35 @@ test('a message sent into a dead channel outlives its page: the next one shows i
     await sleep(200);
     assert.deepEqual(await mine(next, c), []);
     assert.equal(await next.evaluate("document.body.innerText.includes('Do not lose me')"), false);
+    assert.deepEqual(await errors(next), []);
+  } finally {
+    await next.close();
+  }
+});
+
+test('a message that was recorded while no page was open: the next page shows it once from the first frame of its list, and stores it no longer', { skip }, async () => {
+  const t = conversation();
+  const c = chat(t);
+  const first = await c.open();
+  first.host.silent = true;
+  await say(first, 'Only one of me');
+  await first.waitFor("document.body.innerText.includes('Only one of me')", { what: 'the bubble' });
+  for (const end = Date.now() + 5000; !(await mine(first, c)).length && Date.now() < end;) await sleep(20);
+  const [{ id }] = await mine(first, c);
+  await first.close();
+  t.user('Only one of me');
+  t.text('Here I am');
+  c.write();
+
+  const holds = (inputs) => inputs.filter(({ record }) => JSON.stringify(record.message.content).includes('Only one of me')).map(() => id);
+  const next = await c.open({}, { settle: (inputs) => ({ ids: holds(inputs), done: () => {} }) });
+  try {
+    assert.deepEqual(next.host.sent('ready')[0].sent, [{ clientId: id, text: 'Only one of me' }], 'the host is told which message the page still shows');
+    await next.waitFor("document.body.innerText.includes('Here I am')", { what: 'the list' });
+    for (const end = Date.now() + 5000; (await mine(next, c)).length && Date.now() < end;) await sleep(20);
+    assert.deepEqual(await mine(next, c), []);
+    assert.equal(await next.evaluate("document.querySelectorAll('.tx-item.pending').length"), 0);
+    assert.equal(await next.evaluate("[...document.querySelectorAll('.tx-item.user .bubble-text')].filter((n) => n.textContent.includes('Only one of me')).length"), 1);
     assert.deepEqual(await errors(next), []);
   } finally {
     await next.close();

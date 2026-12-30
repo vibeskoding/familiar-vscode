@@ -2275,11 +2275,23 @@
     post('outbox.back', { now: Date.now(), items: entries.map(({ id, chat, text, at, files }) => ({ clientId: id, chat: String(chat || ''), text, at, files: files.map((f) => ({ id: String(f.id || ''), name: String(f.name || '') })) })) });
   }
 
+  /** The items of a transcript message hold these messages (`settled`): they are Sent, and leave the client's own storage with that. */
+  function delivered(msg) {
+    for (const id of Array.isArray(msg.settled) ? msg.settled : []) {
+      held.delete(id);
+      if (pending.has(id)) showDelivery(id, 'sent', pending.get(id));
+      else settled(id);
+    }
+  }
+
   const handlers = {
     // The tab's chat has another name (a new session got its id, `/clear`): what is sent from now on is filed under it.
     'transcript.init': (msg) => {
       if (stored && typeof msg.chat === 'string') outbox.moveTo(msg.chat);
+      delivered(msg);
     },
+    'transcript.append': delivered,
+    'transcript.items': delivered,
     init(msg) {
       saveDraft();
       if (isObject(msg.state) && !msg.state.sessionId) el.text.focus();

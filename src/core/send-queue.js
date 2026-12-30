@@ -29,8 +29,8 @@ function cleanItem(raw) {
   const named = (Array.isArray(raw.named) ? raw.named : []).filter((n) => typeof n === 'string' && !logic.carriesMention(n));
   // Held until a compaction ends (the failed message queued again): the flag is kept with the item, so a reload does not send it early.
   // `at`: when the user sent it. `unsent`: never written, and not to be written without a click (see `goesByItself`).
-  // `sentAt`: written and not yet seen in the transcript. `unconfirmed`: written or tried, never seen; it waits for the user and is never sent by itself.
-  const marks = { ...(raw.afterCompaction === true ? { afterCompaction: true } : {}), ...(raw.manual === true ? { manual: true } : {}), ...(Number.isFinite(raw.sentAt) ? { sentAt: raw.sentAt } : {}), ...(raw.unconfirmed === true ? { unconfirmed: true } : {}), ...(raw.unsent === true ? { unsent: true } : {}), ...(Number.isFinite(raw.at) ? { at: raw.at } : {}), ...(Number.isFinite(raw.restored) ? { restored: raw.restored } : {}) };
+  // `sentAt`: written and not yet seen in the transcript. `triedAt`: the same of an unconfirmed one, whose record may still come. `unconfirmed`: written or tried, never seen; it waits for the user and is never sent by itself.
+  const marks = { ...(raw.afterCompaction === true ? { afterCompaction: true } : {}), ...(raw.manual === true ? { manual: true } : {}), ...(Number.isFinite(raw.sentAt) ? { sentAt: raw.sentAt } : {}), ...(raw.unconfirmed === true && Number.isFinite(raw.triedAt) ? { triedAt: raw.triedAt } : {}), ...(raw.unconfirmed === true ? { unconfirmed: true } : {}), ...(raw.unsent === true ? { unsent: true } : {}), ...(Number.isFinite(raw.at) ? { at: raw.at } : {}), ...(Number.isFinite(raw.restored) ? { restored: raw.restored } : {}) };
   return { id: raw.id, text: raw.text, files, named, ...marks };
 }
 
@@ -81,6 +81,8 @@ class SendQueue {
     const item = this.items.find((i) => i.id === id);
     if (!item || typeof text !== 'string' || text.length > MAX_TEXT) return false;
     item.text = text;
+    // The record of the words it had is no longer this message's.
+    delete item.triedAt;
     return true;
   }
 

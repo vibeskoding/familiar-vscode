@@ -361,7 +361,7 @@ withPanel('what was typed is looked for from the claim on, however late the page
   w.input.delivered = async (sessionId, items) => { asked = items; return new Set(['p1']); };
   back(w, [kept('p1')], Date.now() - 60000);
   await waitFor(() => dropped(w.panel).includes('p1'), 'the word');
-  assert.ok(asked[0].sentAt <= at && asked[0].sentAt >= at - 5000);
+  assert.equal(asked[0].sentAt, at);
 });
 
 withPanel('a claims folder that cannot take a claim leaves it unknown: nothing goes by itself', { skip: process.platform === 'win32' || process.getuid() === 0 ? 'needs file modes' : false }, async (w) => {
@@ -387,4 +387,23 @@ withPanel('an item taken out and put back can be sent', async (w) => {
   w.panel.send({ v: 1, type: 'queue.undo', id: 'q1' });
   w.panel.send({ v: 1, type: 'queue.sendNow', id: 'q1' });
   await waitFor(() => texts(w.input).includes('held'), 'the send');
+});
+
+withPanel('a new page that still shows a message of the page before it: its list names it, from the claim on, before the page hands anything over', async (w) => {
+  await w.queue.claim('m1');
+  const { at } = await w.queue.claimOf('m1');
+  const order = [];
+  w.input.expect = (sessionId, messages) => order.push(['expect', sessionId, messages]);
+  w.input.drawn = () => { order.push(['drawn']); return { ids: ['m1'], done: () => {} }; };
+  const before = w.panel.got('transcript.init').length;
+  w.panel.send({ v: 1, type: 'ready', sent: [{ clientId: 'm1', text: 'on its way' }, { clientId: 'm2', text: 'never typed' }] });
+  await waitFor(() => w.panel.got('transcript.init').slice(before).some((m) => (m.settled || []).includes('m1')), 'the list');
+  assert.deepEqual(order[0], ['expect', sid(1), [{ clientId: 'm1', text: 'on its way', sentAt: at }]], 'one that was never claimed was never typed: no record is looked for');
+  assert.equal(order[1][0], 'drawn');
+});
+
+withPanel('a page whose message is drawn already, and only then known to be sent from here, is told to take the bubble away', async (w) => {
+  w.t.panels.composer.onDrawn(sid(1), 'm9');
+  assert.deepEqual(dropped(w.panel), ['m9']);
+  assert.doesNotThrow(() => w.t.panels.composer.onDrawn(sid(7), 'm9'), 'a session without a panel');
 });

@@ -235,7 +235,17 @@ class PanelQueue {
     for (const item of saved.filter((i) => i.sentAt === undefined)) held.queue.add(item.unconfirmed || goesByItself(item, now) ? item : { ...item, unsent: true });
     // The machine that waited for the compaction is gone with the window that had it.
     held.queue.compactionFailed();
-    await this.resume(entry, written);
+    const tried = held.queue.list().filter((i) => i.triedAt !== undefined).map((i) => ({ ...i, sentAt: i.triedAt }));
+    await Promise.all([this.resume(entry, written), this.recheck(entry, tried)]);
+  }
+
+  /** Items kept as not confirmed: one that the transcript holds after all goes, the others go when their record shows. O(items) and one read of the transcript. */
+  async recheck(entry, tried) {
+    const { input } = this.composer;
+    if (!tried.length || !entry.state.sessionId || typeof input.delivered !== 'function') return;
+    const found = await input.delivered(entry.state.sessionId, tried).catch(() => new Set());
+    for (const id of found) this.of(entry).queue.remove(id);
+    if (found.size) this.changed(entry);
   }
 
   /**
@@ -300,6 +310,12 @@ class PanelQueue {
     return this.claims.read(MESSAGE, id);
   }
 
+  /** No record of the transcript is this message's any more: its words changed, or it was never typed or taken out. */
+  unfollow(id) {
+    const { input } = this.composer;
+    if (typeof input.forget === 'function') input.forget(id);
+  }
+
   /** Put `item` at the end of the queue as it is marked; the caller tells the page (`changed`). */
   wait(entry, item) {
     this.of(entry).queue.add(item);
@@ -307,6 +323,7 @@ class PanelQueue {
 
   /** A send of `id` ended without a key typed, and none will follow: it is Not sent, and a later try is a first one. True when it is held here. */
   async neverTyped(entry, id) {
+    this.unfollow(id);
     await this.unclaim(id);
     const held = this.of(entry);
     const at = held.queue.list().findIndex((i) => i.id === id && i.unconfirmed);
@@ -333,7 +350,12 @@ class PanelQueue {
     const held = this.of(entry);
     this.forget(entry, id);
     const kept = held.queue.list().find((i) => i.id === id);
-    if (kept && kept.unconfirmed && held.queue.remove(id)) this.changed(entry);
+    if (!kept || !kept.unconfirmed) return;
+    held.queue.remove(id);
+    this.save(entry).catch(NOOP);
+    this.watch(entry);
+    // A page with a list takes the row away in the step that draws the message (`settled`): told now, it would show neither for a moment.
+    if (!(entry.tx && entry.tx.inited)) this.post(entry);
   }
 
   /** `id` was written or tried and is not in the transcript: it goes back above the box, marked, with its actions. True when it did. */
@@ -343,7 +365,7 @@ class PanelQueue {
     if (!item) return false;
     held.outbox.delete(id);
     const { sentAt, ...rest } = item;
-    held.queue.add({ ...rest, unconfirmed: true }, 0);
+    held.queue.add({ ...rest, unconfirmed: true, triedAt: sentAt }, 0);
     this.composer.state(entry).pending.delete(id);
     this.changed(entry);
     return true;
@@ -492,7 +514,9 @@ class PanelQueue {
     const held = this.of(entry);
     const item = held.queue.list().find((i) => i.id === id);
     if (!item || (!text.trim() && !item.files.length)) return;
-    if (held.queue.edit(id, text)) this.changed(entry);
+    if (!held.queue.edit(id, text)) return;
+    this.unfollow(id);
+    this.changed(entry);
   }
 
   remove(entry, id) {
@@ -503,6 +527,7 @@ class PanelQueue {
     held.removed = [{ ...gone, at: now }, ...held.removed.filter((r) => now - r.at < UNDO_KEEP_MS)];
     for (const old of held.removed.splice(UNDO_KEEP)) this.composer.removeFiles(old.item.files);
     this.finish(id);
+    this.unfollow(id);
     this.changed(entry);
   }
 

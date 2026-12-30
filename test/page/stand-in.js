@@ -60,7 +60,7 @@ class StandIn {
     } else if (msg.type === 'transcript.want') {
       if (msg.epoch !== session.epoch) return;
       const { from, items } = await session.window(msg.from, msg.to);
-      await this.page.post(protocol.message('transcript.items', { epoch: msg.epoch, from, items }));
+      await this.give('transcript.items', { epoch: msg.epoch, from, items });
     } else if (msg.type === 'transcript.scroll') {
       this.scroll = msg.scroll;
     } else if (msg.type === 'transcript.link') {
@@ -106,9 +106,9 @@ class StandIn {
     const { session } = this;
     const body = await session.initPayload(this.scroll);
     this.seq = 0;
-    await this.page.post(protocol.message('transcript.init', {
-      ...body, ...this.settled(body.items), status: body.n > 0 ? 'ready' : 'empty', copy: panelCopy.transcriptCopy(), bookmarks: [...this.bookmarks], scroll: this.scroll, working: this.working, live: this.live, todos: await session.todoList(),
-    }));
+    await this.give('transcript.init', {
+      ...body, status: body.n > 0 ? 'ready' : 'empty', copy: panelCopy.transcriptCopy(), bookmarks: [...this.bookmarks], scroll: this.scroll, working: this.working, live: this.live, todos: await session.todoList(),
+    }, { fresh: true });
   }
 
   /** The file grew: read it and send the changed tail as the host does. Resolves the update result. */
@@ -121,14 +121,16 @@ class StandIn {
     }
     this.seq += 1;
     const body = await this.session.appendPayload(result.from, this.seq);
-    await this.page.post(protocol.message('transcript.append', { ...body, ...this.settled(body.items) }));
+    await this.give('transcript.append', body);
     this.chat.onText(this.chatEntry, result);
     return result;
   }
 
-  /** `settled` of a transcript message, when the test gives the host's matcher. */
-  settled(items) {
-    return this.settle ? { settled: this.settle(items) } : {};
+  /** Post a message that carries items with the messages they hold (`settled`), when the test gives the host's matcher (panel-transcript.js `give`). */
+  async give(type, body, options) {
+    const { ids, done } = this.settle ? this.settle(this.session.inputsOf(body.items), options) : {};
+    await this.page.post(protocol.message(type, { ...body, ...(ids ? { settled: ids } : {}) }));
+    if (done) done();
   }
 
   async idle() {

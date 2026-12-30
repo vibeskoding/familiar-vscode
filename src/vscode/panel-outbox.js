@@ -6,8 +6,6 @@
 const panelProtocol = require('../core/panel-protocol');
 const { goesByItself, isCommandLine } = require('../core/send-queue');
 
-/** A record of the transcript may be stamped this much before the claim that was made right before its first key. */
-const CLOCK_SLACK_MS = 5000;
 /** Of the files that are gone, a note names this many characters: it has one line under the box. */
 const NAMES_CHARS = 120;
 
@@ -24,6 +22,18 @@ class PanelOutbox {
       const ahead = this.clock() - msg.now;
       return this.back(entry, msg.items.map((item) => ({ ...item, at: Math.min(item.at + ahead, this.clock()) })));
     });
+  }
+
+  /**
+   * The page shows `messages` (`[{ clientId, text }]`) of an earlier page as on their way, and is about to be given its list: a message that may have been typed is
+   * waited for from its claim on, so the item that holds it takes its bubble away in the same step. O(messages), one small file each.
+   */
+  async expect(entry, messages) {
+    const { sessionId } = entry.state;
+    const { input } = this.composer;
+    if (!sessionId || typeof input.expect !== 'function') return;
+    const claims = await Promise.all(messages.map(({ clientId }) => this.queue.claimOf(clientId)));
+    input.expect(sessionId, messages.map(({ clientId, text }, i) => ({ clientId, text, sentAt: (claims[i] || {}).at })).filter((m) => Number.isFinite(m.sentAt)));
   }
 
   /** Settle each of `items` (`{ clientId, chat, text, at, files }`), oldest first. The page draws them as Sending until it hears of each. O(items). */
@@ -65,7 +75,7 @@ class PanelOutbox {
     }
     if (claim) {
       const typedAt = Number.isFinite(claim.at) ? claim.at : at;
-      await this.queue.resume(entry, [{ id, text, files, named: [], at, sentAt: typedAt - CLOCK_SLACK_MS, unconfirmed: false }], (found) => this.dropped(entry, found));
+      await this.queue.resume(entry, [{ id, text, files, named: [], at, sentAt: typedAt, unconfirmed: false }], (found) => this.dropped(entry, found));
       return;
     }
     const whole = files.length === item.files.length;
@@ -81,4 +91,4 @@ class PanelOutbox {
   }
 }
 
-module.exports = { PanelOutbox, CLOCK_SLACK_MS };
+module.exports = { PanelOutbox };

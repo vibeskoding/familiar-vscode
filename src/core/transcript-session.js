@@ -13,6 +13,7 @@ const images = require('./transcript-images');
 const { visibleInput } = require('./visible-text');
 const chatText = require('./chat-text');
 const { readRecord } = require('./chat-read');
+const { summarise, HEAD_BYTES: ENDS_BYTES } = require('./record-tail');
 
 /** Items of one window at most (render spike: a window of 200 held the shared extension host 10 to 25 ms, so a few dozen). */
 const MAX_WINDOW = 60;
@@ -131,6 +132,8 @@ class TranscriptSession {
     this.cwd = cwd;
     this.index = new TranscriptIndex();
     this.queue = Promise.resolve();
+    /** What each item of an input was made from (inputsOf), as long as the item lives. */
+    this.inputs = new WeakMap();
   }
 
   /** Run `fn` after every earlier locked call ended: a refresh never changes the index while a window is being read. */
@@ -252,7 +255,11 @@ class TranscriptSession {
       await this.readBigResults(this.readable(i), docs);
     }
     const out = [];
-    for (let i = start; i < end; i += 1) out.push(this.itemOf(i, docs));
+    for (let i = start; i < end; i += 1) {
+      const item = this.itemOf(i, docs);
+      out.push(item);
+      await this.noteInput(i, item, docs);
+    }
     return { from: start, items: out };
   }
 
@@ -306,6 +313,38 @@ class TranscriptSession {
     const from = ix.uuid[ix.recordsOf(i)[0]];
     if (from) item.from = from;
     return item;
+  }
+
+  /** Remember what `item` (entry `i`) was made from when someone typed it; of a record too large to parse, what its two ends tell. O(1), or two short reads. */
+  async noteInput(i, item, docs) {
+    const ix = this.index;
+    const [rec] = ix.recordsOf(i);
+    if (ix.places.has(rec)) this.inputs.set(item, { id: ix.uuid[rec], at: ix.places.get(rec), record: docs.get(rec) || await this.endsOf(rec) });
+  }
+
+  /** The record `rec` as its first and last bytes tell it (record-tail.js `summarise`), or undefined when they cannot be read. */
+  async endsOf(rec) {
+    const { off: { [rec]: from }, len: { [rec]: length } } = this.index;
+    try {
+      const handle = await openRegular(this.file);
+      try {
+        const read = async (at) => {
+          const buf = Buffer.alloc(Math.min(ENDS_BYTES, length));
+          const { bytesRead } = await handle.read(buf, 0, buf.length, at);
+          return buf.toString('utf8', 0, bytesRead);
+        };
+        return summarise(await read(from), await read(from + Math.max(0, length - ENDS_BYTES)));
+      } finally {
+        await handle.close();
+      }
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The records behind those of `list` (items of this session) that someone typed, for the messages they hold (delivery-match.js `sourceAt`): `[{ id, at, record }]`. O(items). */
+  inputsOf(list) {
+    return list.map((item) => this.inputs.get(item)).filter(Boolean);
   }
 
   /** `{ rec, doc, size, big, time, nextTime }` for each record of `recs`, from the parsed `docs` (a Map). */

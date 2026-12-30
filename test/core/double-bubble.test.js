@@ -60,6 +60,7 @@ test('RecordTail: an owner-shaped record (pictures first, the text last, the tim
   assert.equal(records[0].oversize, true);
   assert.equal(probe.inputKind(records[0]), 'prompt');
   assert.equal(Date.parse(records[0].timestamp), T0 + 1000);
+  assert.equal(records[0].uuid, 'u', 'the same id as the item the panel draws of it');
 });
 
 test('RecordTail: small lines parse as usual; a damaged line and a line cut by the window are skipped; appended lines come on the next read; a shorter file starts again', async () => {

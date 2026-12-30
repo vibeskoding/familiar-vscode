@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-30
+
+A message you send shows once, however and whenever the session takes it. 73 commands and 27 settings in total.
+
+### Fixed
+
+- Chat panel: a message sent while the agent worked could show twice for up to ten seconds, once in the chat and once more, dimmed, above the working line. It happened when a background task that was started long before ended at the same moment. Now each sent message is matched once with the place in the conversation that holds it, and its waiting copy goes in the same step, also when you send the same words twice, close and reopen the chat, or reload the window.
+- Chat panel: a waiting message no longer disappears, or turns to Sent, because of an earlier message with the same words, or because something else was typed into the session at the same moment.
+- Chat panel: a message marked Not confirmed leaves the list above the message box when the conversation shows it after all, also after Reload Window. A waiting message that you take back into the input box of the terminal shows as Not confirmed at once.
+
 ## [2.5.0] - 2026-12-30
 
 Fork a chat from its menu, and code in your own messages now shows as code. 73 commands and 27 settings in total.

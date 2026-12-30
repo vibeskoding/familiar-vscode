@@ -52,10 +52,10 @@ const NO_STREAM = Object.freeze({ sync() {}, drop() {}, record: () => '', curren
 class Transcripts {
   /**
    * `post(entry, message)` and `update(entry, patch)` of the container, `rowsOf(entry)` (rows of the entry's session), `configDir`, `store`
-   * (a Memento for the bookmarks), `beforeInit(entry, tx)` (awaited before a list is read for the page), `onInit(entry)` (called each time a page has been given its list), `chatKey(entry)` (the name of the chat's copy on the client), `onGrow(entry)` (called after new records were sent), `settle(entry, items)` (the waiting bubbles those items replace), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
+   * (a Memento for the bookmarks), `beforeInit(entry, tx)` (awaited before a list is read for the page), `onInit(entry)` (called each time a page has been given its list), `chatKey(entry)` (the name of the chat's copy on the client), `onGrow(entry)` (called after new records were sent), `settle(entry, inputs, options)` (gives the waiting messages those inputs hold: panel-composer.js), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
    * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
-  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), beforeInit = NOOP, onInit = NOOP, chatKey = () => undefined, onGrow = NOOP, onText = NOOP, settle = () => [], open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS, attachmentsDir }) {
+  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), beforeInit = NOOP, onInit = NOOP, chatKey = () => undefined, onGrow = NOOP, onText = NOOP, settle = () => ({ ids: [], done: NOOP }), open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS, attachmentsDir }) {
     this.loadTimeoutMs = loadTimeoutMs;
     this.home = home;
     this.stats = stats;
@@ -275,13 +275,23 @@ class Transcripts {
     if (entry.stream) this.stream.record(entry, await session.replyTexts(session.size - KEPT));
     // A session that is running has no file for a moment after it starts: that is empty, not gone (FC-SES-08 is for a session that is neither).
     const status = body.n > 0 ? 'ready' : tx.missing && !entry.live && !entry.unnamed ? 'missing' : 'empty';
-    this.post(entry, panelProtocol.message('transcript.init', {
+    this.give(entry, tx, 'transcript.init', {
       ...body, status, chat: this.chatKey(entry), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working, live: tx.live, todos: tx.todos,
-      ...(history === undefined ? {} : { history }), settled: this.settle(entry, body.items), preview: this.stream.current(entry),
+      ...(history === undefined ? {} : { history }), preview: this.stream.current(entry),
       ...(this.stream.held(entry) ? { previewHeld: true } : {}),
-    }));
+    }, { fresh: true });
     this.stream.sync(entry);
     if (!partial) this.onInit(entry);
+  }
+
+  /**
+   * Post a message that carries items of the list, with the waiting messages those items hold (`settled`): the ONE way an item reaches the page, so that none
+   * is ever drawn beside its bubble. An update names only the items it carries (60 at most); the rest follow when the page asks, and name theirs then.
+   */
+  give(entry, tx, type, body, options) {
+    const { ids, done } = this.settle(entry, tx.session.inputsOf(body.items), options);
+    this.post(entry, panelProtocol.message(type, { ...body, settled: ids }));
+    done();
   }
 
   /** The tail saw new records (or a rewrite): send the changed tail of the list, or the whole init again after a reset. */
@@ -298,7 +308,7 @@ class Transcripts {
     tx.seq = body.seq;
     // In one message: the record is drawn and the preview it replaces is removed in the same step, never both and never neither.
     const preview = this.stream.record(entry, texts);
-    this.post(entry, panelProtocol.message('transcript.append', { ...body, settled: this.settle(entry, body.items), preview, ...(this.stream.held(entry) ? { previewHeld: true } : {}) }));
+    this.give(entry, tx, 'transcript.append', { ...body, preview, ...(this.stream.held(entry) ? { previewHeld: true } : {}) });
     this.syncWorking(entry);
     this.onText(entry, result);
     // Before the task list is read: what waits on the growth (a send's confirmation, the live state) must not wait for it.
@@ -369,7 +379,7 @@ class Transcripts {
     if (msg.whole && entry.wire) entry.wire.forget();
     const { from, items } = await tx.session.window(msg.from, msg.to);
     if (entry.disposed || !items.length || msg.epoch !== tx.session.epoch) return;
-    this.post(entry, panelProtocol.message('transcript.items', { epoch: msg.epoch, from, items }));
+    this.give(entry, tx, 'transcript.items', { epoch: msg.epoch, from, items });
   }
 
   async onFull(entry, msg) {

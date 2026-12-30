@@ -754,3 +754,59 @@ test('a refused message whose box has a draft by then stays above it as Not sent
     t.cleanup();
   }
 });
+
+test('a message kept as not confirmed is looked for again after a reload, from when it was typed; found, it goes', async () => {
+  const { t, panel, input, entry, queue } = await open();
+  try {
+    for (const id of ['a', 'b']) sendMsg(panel, `words ${id}`, id);
+    await waitFor(() => ids(panel).length === 2, 'held');
+    for (const id of ['a', 'b']) panel.send({ v: 1, type: 'queue.sendNow', id });
+    await waitFor(() => saved(queue).filter((i) => i.sentAt).length === 2, 'both written');
+    const typedAt = Object.fromEntries(saved(queue).map((i) => [i.id, i.sentAt]));
+    for (const id of ['a', 'b']) t.panels.composer.onDelivery(sid(1), id, 'failed');
+    await waitFor(() => saved(queue).filter((i) => i.unconfirmed).length === 2, 'both marked');
+    const asked = [];
+    input.delivered = async (_id, items) => { asked.push(...items); return new Set(['a']); };
+    reopen(queue, entry);
+    await waitFor(() => ids(panel).join() === 'b', 'only the one no record holds');
+    assert.deepEqual(asked.map((i) => [i.id, i.sentAt]).sort(), [['a', typedAt.a], ['b', typedAt.b]]);
+    await waitFor(() => saved(queue).length === 1, 'and saved so');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('an item the user removed or changed is not looked for in the transcript any more', async () => {
+  const { t, panel, input } = await open();
+  try {
+    const forgotten = [];
+    input.forget = (id) => forgotten.push(id);
+    for (const id of ['a', 'b']) sendMsg(panel, `words ${id}`, id);
+    await waitFor(() => ids(panel).length === 2, 'held');
+    panel.send({ v: 1, type: 'queue.edit', id: 'a', text: 'other words' });
+    panel.send({ v: 1, type: 'queue.remove', id: 'b' });
+    await waitFor(() => ids(panel).length === 1, 'removed');
+    assert.deepEqual(forgotten, ['a', 'b']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('an item the transcript draws leaves with that item: the queue is not told ahead of it to a page that has a list', async () => {
+  const { t, panel, entry, queue } = await open();
+  try {
+    sendMsg(panel, 'found after all', 'a');
+    await waitFor(() => ids(panel).length === 1, 'held');
+    panel.send({ v: 1, type: 'queue.sendNow', id: 'a' });
+    await waitFor(() => saved(queue).some((i) => i.sentAt), 'written');
+    t.panels.composer.onDelivery(sid(1), 'a', 'failed');
+    await waitFor(() => lastItems(panel).some((i) => i.unconfirmed), 'marked');
+    entry.tx.inited = true;
+    const told = panel.got('queue.items').length;
+    t.panels.composer.onDelivery(sid(1), 'a', 'sent');
+    assert.equal(panel.got('queue.items').length, told, 'its row goes with `settled` of the transcript message');
+    await waitFor(() => saved(queue).length === 0, 'it is forgotten here');
+  } finally {
+    t.cleanup();
+  }
+});

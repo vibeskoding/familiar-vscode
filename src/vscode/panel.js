@@ -187,7 +187,7 @@ class ChatPanels {
       configDir,
       store: context.globalState,
       bookmarks: this.bookmarks,
-      beforeInit: (entry, tx) => this.rewound.beforeInit(entry, tx),
+      beforeInit: (entry, tx) => Promise.all([this.rewound.beforeInit(entry, tx), this.composer.beforeInit(entry)]),
       onInit: (entry) => {
         this.rewound.check(entry).catch(NOOP);
         this.followFolder(entry).catch(NOOP);
@@ -197,7 +197,7 @@ class ChatPanels {
       },
       chatKey: (entry) => this.copies.keyOf(entry.state.sessionId),
       onText: (entry, result) => this.chat.onText(entry, result),
-      settle: (entry, items) => this.composer.settle(entry, items),
+      settle: (entry, inputs, options) => this.composer.settle(entry, inputs, options),
       onGrow: (entry) => {
         this.followFolder(entry).catch(NOOP);
         entry.poller.trigger().catch(NOOP);
@@ -888,6 +888,7 @@ class ChatPanels {
   onReady(entry, held) {
     entry.ready = true;
     entry.wire = new ChatWire(held);
+    entry.handed = held && held.sent;
     this.sendInit(entry);
     // A page starts as one that is looked at; `state` is not there in every test editor.
     if (vscode.window.state && !vscode.window.state.focused) this.post(entry, panelProtocol.message('window.focus', { focused: false }));

@@ -29,8 +29,10 @@ const decode = (raw) => {
 function summarise(head, tail) {
   const type = /"type":"(user|assistant|system|queue-operation|summary)"/.exec(head);
   const stamp = /"timestamp":"([^"]+)"/.exec(tail) || /"timestamp":"([^"]+)"/.exec(head);
+  const uuid = /"uuid":"([0-9A-Za-z-]{1,64})"/.exec(tail) || /"uuid":"([0-9A-Za-z-]{1,64})"/.exec(head);
   const flag = (name) => new RegExp(`"${name}":true`).test(head) || new RegExp(`"${name}":true`).test(tail);
   const record = { type: type ? type[1] : undefined, timestamp: stamp ? stamp[1] : undefined, oversize: true };
+  if (uuid) record.uuid = uuid[1];
   if (flag('isSidechain')) record.isSidechain = true;
   if (flag('isMeta')) record.isMeta = true;
   if (/"rowSource":"harness"/.test(head) || /"rowSource":"harness"/.test(tail)) record.rowSource = 'harness';

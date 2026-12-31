@@ -40,8 +40,8 @@ const LOCATIONS = {
   inside: { label: 'Below this window\'s folder' },
   outside: { label: 'Outside this window\'s folders' },
 };
-// Statuses as the status sort and a folder's tooltip order them: what needs you first.
-const STATUS_ORDER = ['input', 'killed', 'running', 'done', 'idle', 'archived'];
+// Statuses as the status sort and a folder's tooltip order them: what waits for you, what is at work, then what ended (failures first), then what rests.
+const STATUS_ORDER = ['input', 'running', 'killed', 'done', 'idle', 'archived'];
 const STATUS_OF_STATE = { waiting: 'input', done: 'done', stopped: 'killed' };
 const TOOLTIP_VALUE_CHARS = 120;
 const ELLIPSIS = '…';
@@ -683,10 +683,13 @@ function byLastActive(a, b) {
   return (lastActive(b) - lastActive(a)) || byName(a, b);
 }
 
-/** By status (needs input, killed, running, done, idle, archived: `STATUS_ORDER`), then by name. */
+/** By status (`STATUS_ORDER`), then by name. */
 function byStatus(a, b) {
   return (STATUS_ORDER.indexOf(statusOf(a)) - STATUS_ORDER.indexOf(statusOf(b))) || byName(a, b);
 }
+
+/** The statuses `keys` in words, as the sort menu shows an order. */
+const orderWords = (keys) => keys.map((key) => STATUSES[key].label.toLowerCase()).join(' → ');
 
 // Sort modes of setting `sortBy`; `name` and `lastActive` are the values of versions before 2.0.
 const SORTS = {
@@ -694,8 +697,8 @@ const SORTS = {
   nameDesc: { label: 'Name Z → A', compare: (a, b) => byName(b, a) },
   timeDesc: { label: 'Last active, newest first', compare: byLastActive },
   timeAsc: { label: 'Last active, oldest first', compare: (a, b) => byLastActive(b, a) },
-  statusAsc: { label: 'Status: needs input → killed → running → done → idle → archived', compare: byStatus },
-  statusDesc: { label: 'Status: archived → idle → done → running → killed → needs input', compare: (a, b) => byStatus(b, a) },
+  statusAsc: { label: `Status: ${orderWords(STATUS_ORDER)}`, compare: byStatus },
+  statusDesc: { label: `Status: ${orderWords([...STATUS_ORDER].reverse())}`, compare: (a, b) => byStatus(b, a) },
 };
 const SORT_ALIASES = { name: 'nameAsc', lastActive: 'timeDesc' };
 

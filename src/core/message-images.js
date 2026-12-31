@@ -17,9 +17,12 @@ const OWN_FILE = /[\\/]attachments[\\/](?:paste-[0-9a-f]{16}\.[a-z]+|drop-[0-9a-
 /** A line that only opens or closes the CLI's wrapper around a long paste, as `<pasted_content id="ac2e">` and `</pasted_content id="ac2e">`: it says nothing to the reader. */
 const WRAPPER_LINE = /^<\/?pasted_content\b[^>]*>$/;
 
-/** The two lines the CLI's paste wrapper adds around a long paste, anywhere in a message, and the blank lines around it: not shown. */
-const PASTE_TAG = /^[ \t]*<\/?pasted_content id="[0-9A-Za-z]{1,16}">[ \t]*$/;
-const PASTE_TAG_LINE = new RegExp(PASTE_TAG.source, 'gm');
+/**
+ * The two lines the CLI's paste wrapper adds around a long paste, anywhere in a message: not shown. In a paste that holds such lines itself the CLI
+ * writes a `\` behind their `<` (2.1.357, 2026-12-31).
+ */
+const PASTE_TAG = /^[ \t]*<\\?\/?pasted_content id="[0-9A-Za-z]{1,16}">[ \t]*$/;
+const PASTE_TAG_LINE = /^[ \t]*<(\\?)\/?pasted_content id="([0-9A-Za-z]{1,16})">[ \t]*$/gm;
 const LEADING_BLANKS = /^(?:[ \t]*\r?\n)+/;
 
 /**
@@ -39,8 +42,17 @@ function dropTrailingBlanks(text) {
   return text.slice(0, end);
 }
 
-/** `text` as shown: no paste wrapper lines, no blank lines at its ends. O(length). */
-const viewText = (text) => dropTrailingBlanks(text.replace(PASTE_TAG_LINE, '').replace(LEADING_BLANKS, ''));
+/** `text` as it was typed: no paste wrapper lines, no blank lines at its ends. O(length). */
+const typedText = (text) => dropTrailingBlanks(text.replace(PASTE_TAG_LINE, (line, marked) => (marked ? line : '')).replace(LEADING_BLANKS, ''));
+
+/**
+ * `text` as shown and given back: as typed, and without the wrapper lines of an earlier sending that were typed with it. Those are the marked ones with the
+ * id of a wrapper of this very message (the CLI has one id a session); any other marked line is words the user pasted. `whole` is the message `text` is from. O(length).
+ */
+function viewText(text, whole = text) {
+  const ids = new Set(Array.from(whole.matchAll(PASTE_TAG_LINE), ([, marked, id]) => (marked ? '' : id)));
+  return typedText(text.replace(PASTE_TAG_LINE, (line, marked, id) => (marked && ids.has(id) ? '' : line)));
+}
 
 /** True when `name` has the shape of a file Familiar wrote. */
 const isOwnFile = (name) => OWN_FILE.test(name);
@@ -110,7 +122,7 @@ function takeTrailing(lines, start, end) {
 
 /**
  * The text of a message as the bubble shows it, the paths of the images it names (`names`) and of the other files attached to it (`files`), in
- * order: blank lines at both ends are dropped, so are the wrapper lines of a long paste at both ends and the `@path` lines of attached files
+ * order: blank lines at both ends are dropped, so are the wrapper lines of a long paste and the `@path` lines of attached files
  * (the trailing ones, and anywhere those of Familiar's own; chips are drawn instead). Any other mention stays. The transcript itself is never
  * changed: Copy still takes the whole record. O(length).
  */
@@ -130,7 +142,8 @@ function splitImageMentions(text) {
   const trailing = takeTrailing(lines, start, end);
   const found = { image: [], file: [] };
   const rest = ungroup(trailing.lines, found);
-  return { text: rest.join('\n').trim() && rest.join('\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd(), names: [...found.image, ...trailing.image], files: [...found.file, ...trailing.file] };
+  const shown = viewText(rest.join('\n'), String(text));
+  return { text: shown.trim() && shown.trimEnd(), names: [...found.image, ...trailing.image], files: [...found.file, ...trailing.file] };
 }
 
 /** `text` as a list of `{ text }` and `{ image: n }` parts, in order, the tokens of pictures 1..`count` cut out (a token beyond `count` stays text). O(length). */
@@ -148,4 +161,4 @@ function segments(text, count) {
   return out;
 }
 
-module.exports = { TOKEN, PASTE_TAG, splitImageMentions, isOwnFile, segments, viewText };
+module.exports = { TOKEN, PASTE_TAG, WRAPPER_LINE, splitImageMentions, isOwnFile, segments, typedText, viewText };

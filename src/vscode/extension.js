@@ -988,6 +988,13 @@ function activate(context) {
     'familiar.attach': gated(switches.ATTACH, async (arg) => { const s = await pick(arg, (x) => !x.inPanel && !x.inOtherWindow); if (s) await handoff.openInTerminal(s); }),
     'familiar.sendToBackground': gated(switches.OFFICIAL_PANEL, async (arg) => { const s = await pick(arg, (x) => x.inPanel); if (s) await handoff.sendToBackground(s); }),
     'familiar.rename': rename,
+    'familiar.fork': async (arg) => {
+      if (!requireTrust('Fork')) return;
+      const s = await pick(arg, (x) => x.sessionId && !x.empty);
+      if (!s) return;
+      await claim(s);
+      await panels.forkSession(s);
+    },
     'familiar.moveToGroup': async (arg) => {
       const s = await pick(arg, bg);
       if (!s) return;

@@ -111,7 +111,7 @@ The tooltip of a row names the status, the location, the session it was forked f
 
 ## Actions
 
-Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 73 commands. The ones you will use most:
+Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 74 commands. The ones you will use most:
 
 | Action | What it does |
 |---|---|
@@ -126,6 +126,7 @@ Right-click a session, or open the Command Palette and type **Familiar**. Famili
 | Send to Background | Only with `familiar.officialPanel.enabled` on: moves a session from a Claude Code chat tab to Background |
 | New Session (This Project), New Session in Folder… | Opens a new chat tab in the Familiar panel of this window, for this project or any folder you pick. With `familiar.officialPanel.enabled` on they keep the older behaviour: this project starts in the Claude Code panel (a terminal without that extension), and another folder opens in its own window (a terminal in this window without the extension) |
 | Rename Session | Works in every state. A background job that is running (idle or working) gets `/rename` typed into it, nothing is stopped; a stopped job is woken with `/rename`; a saved conversation, or one open in a terminal or in another window's chat, gets the title appended to its transcript (a terminal shows it after it opens the session again). While a permission prompt, question or dialog waits, the new name is shown at once and applied after you answer, also after a window reload; a job that was stopped meanwhile is not started for it. In this window's Claude Code tab it opens that panel's own rename (when two chat tabs have the same title, Familiar asks for the name itself) |
+| Fork Session | Makes a copy of the conversation as a new session and opens it in a chat tab; the original is only read. The same as **Fork** in the chat's `⋯` menu, see [The session menu](#the-session-menu-of-the-familiar-panel) |
 | Move to Group, Remove from Group, New Group…, Rename Group…, Delete Group | Organise Background sessions |
 | Archive, Unarchive | Move a session to or from Archived |
 | Stop, Kill, Restart | Stop, force-stop (first checks that the process still belongs to the session), or restart on the current CLI version; each acts at once, without a question. Stop and Kill are also inline buttons on a running session row |
@@ -135,7 +136,7 @@ Right-click a session, or open the Command Palette and type **Familiar**. Famili
 | Delete Session | Shows what will move, then moves the conversation to the trash. A session that runs only as a background job is stopped first, in the same question (**Stop and Delete**); one open in a chat panel, a terminal or another window is refused |
 | Restore Deleted Session… | Brings a deleted conversation back |
 | Open Agent View in Terminal | Runs `claude agents` in a terminal |
-| Sort Sessions… | Changes the sort order |
+| Sort Sessions… | Changes the sort order. By status: needs input, running, killed, done, idle, archived, and by name within one status; or the reverse |
 | Copy Diagnostics | Copies what a bug report needs (versions, system, settings, counts; no titles, paths or ids) to the clipboard; see [privacy](privacy.md#what-copy-diagnostics-copies) |
 | Clear Saved Chats on This Device | Empties the copies of chats that Familiar keeps on the machine you sit at, so that a chat you reopen is drawn before the host has answered; see [privacy](privacy.md#what-familiar-writes). The conversations stay, and so do messages that were not sent yet |
 
@@ -152,7 +153,7 @@ Both are user settings only; a workspace cannot set them.
 
 The **⋯** button at the end of the panel header opens the session's menu: **Open in Terminal**, **Rename Session**, **Fork** (see below), **Dismiss Background** (asks first; runs `claude rm <id>`, which keeps the conversation and deletes the job's worktree only when Claude Code finds that safe; the job's `tmp/` files move to Familiar's trash first), **Change Directory**, **Add Directory**, **Manage Directory**, **Copy Title**, **Copy Session ID**, **Copy Directory** and **Delete Session** (the same question as in the sidebar). An item that cannot work now is dimmed and says why.
 
-**Fork** makes a copy of the conversation as a new session, named `Fork of <title>`, and opens it in a chat tab of its own. It takes a few seconds and starts no turn; the copy waits for your message. Projects lists it at once. The original is only read: it goes on as before, whether it is stopped, running here, or open in a terminal or another window. A copy of a session that is working holds what is saved up to that moment. The copy keeps the permission mode and the folder of the original, so both work on the same files; when the original runs in a worktree of its own, dismissing the original can delete the worktree under the copy. Fork needs a saved conversation, a trusted workspace and the session's folder open in this window. To make the copy, Claude Code runs without tools, hooks, MCP servers and the project's settings; they are back from your first message on. When it fails or takes longer than 120 s, the notice says so, and that a copy may be in your sessions all the same.
+**Fork** (also **Fork Session** in the right-click menu of a session in the sidebar) makes a copy of the conversation as a new session, named `Fork of <title>`, and opens it in a chat tab of its own. It takes a few seconds and starts no turn; the copy waits for your message. Projects lists it at once. The original is only read: it goes on as before, whether it is stopped, running here, or open in a terminal or another window. A copy of a session that is working holds what is saved up to that moment. The copy keeps the permission mode and the folder of the original, so both work on the same files; when the original runs in a worktree of its own, dismissing the original can delete the worktree under the copy. Fork needs a saved conversation, a trusted workspace and the session's folder open in this window. To make the copy, Claude Code runs without tools, hooks, MCP servers and the project's settings; they are back from your first message on. When it fails or takes longer than 120 s, the notice says so, and that a copy may be in your sessions all the same.
 
 ### Queue, agents and compaction
 

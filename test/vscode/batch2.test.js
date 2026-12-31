@@ -310,6 +310,41 @@ test('Copy Title and Copy Directory put the title and the folder of a session ro
   }
 });
 
+test('Fork Session is registered and forks the session of its row: without a saved conversation it says so, in Restricted Mode it asks for trust', async () => {
+  const t = window();
+  const said = () => t.run.fake.state.messages.map((m) => m.message);
+  try {
+    const row = { session: job(1, { cwd: FOLDER, name: 'Not saved' }) };
+    await t.command('familiar.fork', row);
+    assert.deepEqual(said(), ['"Not saved" was not forked: it has no saved conversation yet. Send a message first.']);
+    t.run.fake.state.trusted = false;
+    await t.command('familiar.fork', row);
+    assert.equal(said().length, 2);
+    assert.match(said()[1], /^Fork .*Restricted Mode/);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('Fork Session from the Command Palette asks which session: one with a saved conversation, never an empty one', async () => {
+  const offered = [];
+  const t = window({ quickPick: (items) => { offered.push(items.map((i) => i.label)); return undefined; } });
+  try {
+    t.write(FOLDER, sid(1));
+    t.rows.push(job(1, { cwd: FOLDER, name: 'Saved' }), job(2, { cwd: FOLDER, name: 'Empty' }));
+    await waitRow(t, 'background', 1);
+    // Which sessions have no conversation on disk is known a moment after the first listing.
+    await waitFor(async () => {
+      await t.command('familiar.fork');
+      return offered.at(-1).length === 1;
+    }, 'the empty session to leave the list');
+    assert.deepEqual(offered.at(-1), ['Saved']);
+    assert.deepEqual(t.run.fake.state.messages, []);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('a title with a line break is copied as the one clean line the row shows', async () => {
   const t = window();
   const copied = recordClipboard(t);

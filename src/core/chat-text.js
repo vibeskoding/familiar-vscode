@@ -6,6 +6,7 @@ const notice = require('./notice');
 const { contentOf } = require('./queued-command');
 const { E } = require('./transcript-index');
 const { contentText, fullText } = require('./transcript-items');
+const { viewText } = require('./message-images');
 const { canonical, fold } = require('./chat-fold');
 
 /** The mark the CLI leaves in a prompt for each pasted picture; the picture itself is never kept. */
@@ -15,7 +16,7 @@ const IMAGE_MARK_WITH_BLANK = /\[Image #\d+\][ \t]?|[ \t]\[Image #\d+\]/g;
 // The lookbehind starts the trailing run only at its first break: without it every break of a long run inside the text restarts the match (quadratic).
 const EDGE_BREAKS = /^[\r\n]+|(?<![\r\n])[\r\n]+$/g;
 
-/** The words of a prompt as typed: picture marks and the line breaks around the text are gone, its own indentation and inner spaces stay (the Up key gives it back as it was). */
+/** The words of a prompt as typed (the CLI's wrapper around a long paste is not: given back by the Up key it would be sent again): picture marks and the line breaks around the text are gone, its own indentation and inner spaces stay (the Up key gives it back as it was). */
 const typed = (text) => {
   const clean = text.replace(IMAGE_MARK_WITH_BLANK, '').replace(EDGE_BREAKS, '');
   return clean.trim() ? clean : '';
@@ -31,7 +32,7 @@ function messageOf(kind, doc) {
     const { text, images } = contentText(content);
     const marks = (text.match(IMAGE_MARK) || []).length;
     // The CLI writes a picture as an image block and as a mark in the text: the larger of the two counts is the number of pictures.
-    return { role: ROLE.user, text: typed(text), pics: Math.max(images, marks) };
+    return { role: ROLE.user, text: typed(viewText(text)), pics: Math.max(images, marks) };
   }
   if (kind === E.ASSISTANT || kind === E.LARGE) return { role: ROLE.assistant, text: fullText(E.ASSISTANT, [{ doc }]).trim(), pics: 0 };
   if (kind === E.NOTICE) {

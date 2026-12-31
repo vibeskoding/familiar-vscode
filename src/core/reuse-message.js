@@ -1,5 +1,5 @@
 'use strict';
-// A sent message taken up again (Up-arrow recall, or a pasted Copy of it): its words without the `@path` lines, and the files it carried as
+// A sent message taken up again (Up-arrow recall, or a pasted Copy of it): its words as shown (no `@path` lines, no wrapper of a long paste), and the files it carried as
 // chips, so sending it gives the same record (no `vscode` import). The page gets names only. O(text + files x path components).
 const path = require('path');
 const ids = require('./ids');

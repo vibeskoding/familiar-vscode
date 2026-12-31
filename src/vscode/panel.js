@@ -1006,6 +1006,11 @@ class ChatPanels {
 
   // ---------- directory commands of the sidebar ----------
 
+  /** Fork a session of the sidebar, with or without a tab here, and open the copy. */
+  forkSession(session) {
+    return this.menu.fork.run({ sessionId: session.sessionId, cwd: session.cwd, title: model.labelOf(session) }, this.entries.get(session.sessionId));
+  }
+
   /** Open the tab of `session` and ask for a folder to add to it (the sidebar's Add Directory…). */
   async addDirectory(session) {
     const entry = await this.open(session);

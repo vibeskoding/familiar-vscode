@@ -25,6 +25,7 @@
     "familiar.expandAll.background",
     "familiar.expandAll.projects",
     "familiar.expandAll.search",
+    "familiar.fork",
     "familiar.group.archive",
     "familiar.group.delete",
     "familiar.group.kill",

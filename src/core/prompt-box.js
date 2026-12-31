@@ -3,7 +3,7 @@
 // whose Enter was lost, the box holds text Familiar typed, and the next message would be joined to it. It may as well hold a draft the user
 // typed in a terminal of his own, which is never deleted. Measured on CLI 2.1.357 (2026-12-29).
 const { boxRows, draftOf } = require('./rewind-screen');
-const { viewText } = require('./message-images');
+const { typedText } = require('./message-images');
 
 /** How the CLI folds a long paste: 5 lines are `[Pasted text #2 +4 lines]`, one very long line is `[Pasted text #4]`. */
 const FOLDED = /^\[Pasted text #\d+(?: \+(\d+) lines?)?\]$/;
@@ -43,7 +43,7 @@ function boxHolds(box, typed) {
   if (box === undefined) return 'unread';
   if (letters(box) === '') return 'empty';
   // The transcript wraps a folded paste in two lines of its own, which the box does not count.
-  const last = viewText(typed).trim();
+  const last = typedText(typed).trim();
   return letters(box) === letters(last) || foldedFrom(box, last) || hinted(box, last) ? 'ours' : 'draft';
 }
 

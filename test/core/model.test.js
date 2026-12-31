@@ -162,6 +162,27 @@ test('sorting: natural name order by default, last active on request', () => {
   assert.deepEqual([...st].sort(m.comparator('statusDesc')).map((x) => x.name)[0], 'panel');
 });
 
+test('the status sort: needs input, running, killed, done, idle, archived; the reverse, the menu labels, the setting and the counts say the same', () => {
+  const rows = [
+    { name: 'idle', sessionId: 'i' },
+    { name: 'archived', sessionId: 'r', rewoundTo: SID },
+    { name: 'done', kind: 'background', state: 'done', pid: 1 },
+    { name: 'killed', kind: 'background', state: 'failed' },
+    { name: 'running 10', kind: 'background', state: 'working', status: 'busy', pid: 1 },
+    { name: 'running 9', kind: 'background', state: 'working', status: 'busy', pid: 1 },
+    { name: 'needs input', kind: 'background', state: 'blocked', pid: 1 },
+  ];
+  const sorted = (key) => [...rows].sort(m.comparator(key)).map((x) => x.name);
+  const wanted = ['needs input', 'running 9', 'running 10', 'killed', 'done', 'idle', 'archived'];
+  assert.deepEqual(sorted('statusAsc'), wanted);
+  assert.deepEqual(sorted('statusDesc'), [...wanted].reverse());
+  assert.deepEqual(m.stateCounts(rows), [['needs input', 1], ['running', 2], ['killed', 1], ['done', 1], ['idle', 1], ['archived', 1]]);
+  assert.equal(m.SORTS.statusAsc.label, 'Status: needs input → running → killed → done → idle → archived');
+  assert.equal(m.SORTS.statusDesc.label, 'Status: archived → idle → done → killed → running → needs input');
+  const { enum: keys, enumDescriptions } = require('../../package.json').contributes.configuration.properties['familiar.sortBy'];
+  assert.equal(enumDescriptions[keys.indexOf('statusAsc')], 'Status: needs input, running, killed, done, idle, archived (then by name)');
+});
+
 test('describe and tooltip', () => {
   assert.equal(m.describe(bg({ summary: 'Cleanup selesai', updatedAt: NOW - 2 * MIN }), NOW), '· 2m');
   assert.equal(m.describe({ firstPrompt: 'hai', lastActivity: NOW - 3 * 60 * MIN }, NOW), '· 3h');
@@ -192,7 +213,7 @@ test('tooltipRows: a title and aligned fields in a fixed order; empty fields are
 test('stateCounts: per state, most urgent first, absent states left out', () => {
   assert.deepEqual(m.stateCounts([]), []);
   const rows = [bg({ state: 'done' }), bg({ state: 'working' }), bg({ state: 'done' }), bg({ state: 'blocked', pid: 1 }), { sessionId: 's' }, { kind: 'interactive', inPanel: true }, bg({ state: 'failed' })];
-  assert.deepEqual(m.stateCounts(rows), [['needs input', 1], ['killed', 1], ['running', 1], ['done', 2], ['idle', 2]]);
+  assert.deepEqual(m.stateCounts(rows), [['needs input', 1], ['running', 1], ['killed', 1], ['done', 2], ['idle', 2]]);
 });
 
 test('isInside and canOpenInPanel: true and false positives', () => {

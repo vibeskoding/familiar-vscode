@@ -122,6 +122,42 @@ test('a joined record takes every message that stands in it as whole lines, in o
   assert.deepEqual(match([wait('a', 'one\n\ntwo')], [record('zero\none\ntwo\nthree')]), ['a'], 'blank lines apart');
 });
 
+test('a message typed right behind what a stop put back into the box is in the record of both (seen 2026-12-30: it read "waiting for the agent" for an hour)', () => {
+  const stopped = record('paper dicky', { at: T0 });
+  const glued = record('paper dickysorry, paper billy/irvanda', { at: T0 + 11000 });
+  const mine = wait('w', 'sorry, paper billy/irvanda', T0 + 10000);
+  assert.deepEqual(match([mine], [stopped, glued]), ['w']);
+  const live = ledger();
+  live.match(sourcesOf([stopped]));
+  live.add(mine);
+  assert.deepEqual(live.match(sourcesOf([glued])).taken, [{ clientId: 'w', record: glued.uuid }], 'read one at a time');
+  const reloaded = ledger();
+  reloaded.match(sourcesOf([stopped, glued, record('later', { at: T0 + 20000 })]));
+  reloaded.add(mine);
+  assert.deepEqual(reloaded.match(sourcesOf([stopped, glued])).taken, [{ clientId: 'w', record: glued.uuid }], 'found after a reload, when the list was read before the message was known');
+  const popped = { type: 'queue-operation', operation: 'popAll', timestamp: new Date(T0 + 1).toISOString(), content: 'taken back' };
+  assert.deepEqual(match([mine], [popped, record('taken backsorry, paper billy/irvanda', { at: T0 + 11000 })]), ['w'], 'behind a message taken out of the queue');
+});
+
+test('messages one right behind the other are all in the record; words behind anything else are not a message', () => {
+  assert.deepEqual(match([wait('a', 'first'), wait('b', 'second', T0 - 50)], [record('firstsecond')]), ['a', 'b']);
+  assert.deepEqual(match([wait('b', 'second')], [record('other'), record('firstsecond', { at: T0 + 1 })]), [], 'the prompt before it says something else');
+  assert.deepEqual(match([wait('b', 'second')], [record('first'), record('firstsecond and more', { at: T0 + 1 })]), []);
+  assert.deepEqual(match([wait('b', 'second')], [record('first'), record('<command-name>/x</command-name>', { at: T0 + 1 }), record('firstsecond', { at: T0 + 2 })]), [], 'a command stands between them');
+  assert.deepEqual(match([wait('b', 'again')], [record('fix the test'), record('fix the test again', { at: T0 + 1 })]), [], 'typed on, with a space, in a terminal');
+  assert.deepEqual(match([wait('b', '...')], [record('first'), record('first', { at: T0 + 1 })]), [], 'a message without a letter or digit is not guessed');
+});
+
+test('a message is passed once one sent after it was taken', () => {
+  const book = ledger(wait('a', 'lost one', T0 - 100), wait('b', 'next', T0 - 50));
+  assert.equal(book.isPassed(T0 - 100), false);
+  book.match(sourcesOf([record('next')]));
+  assert.deepEqual([book.isPassed(T0 - 100), book.isPassed(T0 - 50), book.isPassed(T0)], [true, false, false]);
+  const other = ledger(wait('a', 'still queued', T0 - 100), wait('c', '/rename x', T0 - 50));
+  assert.equal(other.match(sourcesOf([record('<command-name>/rename</command-name>\n<command-args>x</command-args>')])).taken.length, 1);
+  assert.equal(other.isPassed(T0 - 100), false, 'the CLI runs some commands ahead of its queue');
+});
+
 test('a text whose marks, spaces or letters the CLI wrote otherwise is still the message', () => {
   assert.deepEqual(match([wait('a', 'say \u201chi\u201d \u2026 caf\u00e9')], [record('say "hi" ... cafe\u0301')]), ['a']);
   assert.deepEqual(match([wait('a', '!!!')], [record('???')]), [], 'marks alone are compared as they are');

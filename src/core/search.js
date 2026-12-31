@@ -4,6 +4,7 @@
 const fs = require('fs');
 const { readLines, MAX_LINE_BYTES, mapLimit, yieldToLoop, requireChunkSize } = require('./util');
 const display = require('./text');
+const { viewText } = require('./message-images');
 
 const MIB = 1024 * 1024;
 const DEFAULT_MAX_BYTES = 64 * MIB;
@@ -63,7 +64,9 @@ function messageOf(o) {
   if (typeof c === 'string') text = c;
   else if (Array.isArray(c)) text = c.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
   if (!text.trim() || (o.type === 'user' && COMMAND_ECHO.test(text))) return undefined;
-  return { role: o.type === 'user' ? 'you' : 'claude', text };
+  // Titles are made of the first prompt too: the CLI's wrapper around a long paste is in neither.
+  if (o.type === 'user' && text.includes('pasted_content')) text = viewText(text);
+  return text.trim() ? { role: o.type === 'user' ? 'you' : 'claude', text } : undefined;
 }
 
 /** The result of `entry` for `tokens` (`{ key, hits, count }`), or undefined when a query word is in neither its title nor its messages. O(M * T * L) for M messages. */

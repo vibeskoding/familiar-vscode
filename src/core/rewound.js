@@ -6,7 +6,7 @@
 // `findRewound` compares the screen with the conversation as it would be after each possible rewind and as it is without one, and answers only when
 // one rewind alone fits and "no rewind" is ruled out. Anything else is undefined: the next prompt shows the rewind in the transcript anyway.
 const { boxText, boxHolds } = require('./prompt-box');
-const { viewText } = require('./message-images');
+const { typedText } = require('./message-images');
 const { fold, wordsOf, holdsWords } = require('./reply-match');
 const { E } = require('./transcript-index');
 
@@ -76,7 +76,7 @@ function readRewound(rows) {
 function isMessage(shown, text) {
   if (boxHolds(shown, text) === 'ours') return true;
   const part = letters(shown);
-  return part.length >= PART_CHARS && letters(viewText(text)).startsWith(part);
+  return part.length >= PART_CHARS && letters(typedText(text)).startsWith(part);
 }
 
 /** True when the end of the reply `text` stands in `shown`; a table or a wrapped cell is found by its words. O(length). */

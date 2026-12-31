@@ -236,7 +236,7 @@ test('disposing the extension clears the removal timer: no rm runs, and the remo
 
 test('another action on the session cancels its waiting removal where the work happens: the row is back and rm never runs', async () => {
   const quickPick = (items) => items.find((i) => i.folder === FOLDER);
-  for (const command of ['familiar.open', 'familiar.attach', 'familiar.respawn', 'familiar.moveToFolder']) {
+  for (const command of ['familiar.open', 'familiar.attach', 'familiar.respawn', 'familiar.moveToFolder', 'familiar.fork']) {
     const t = window({ restoreWindowMs: WINDOW_MS, quickPick });
     try {
       t.panelAccepts('Chat 1');

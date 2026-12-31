@@ -129,8 +129,11 @@ function isQueued(records, text, since) {
   return records.some((record) => Date.parse(record && record.timestamp) >= since && probes.queuedText(record) === key);
 }
 
-/** The messages of `left` (in the order they were sent) that `source` says, taken out of it. A prompt can hold several: the CLI may join what waited. */
-function take(left, source) {
+/**
+ * The messages of `left` (in the order they were sent) that `source` says, taken out of it. A prompt can hold several: the CLI may join what waited.
+ * `before` is what the CLI may have put back into its box ahead of it, where the next message can be typed right behind it.
+ */
+function take(left, source, before) {
   const pick = (test) => {
     const at = left.findIndex(test);
     return at < 0 ? [] : left.splice(at, 1);
@@ -148,8 +151,25 @@ function take(left, source) {
   if (begun.length) return begun;
   const joined = joinedIn(left, linesOf(source.text));
   if (joined.length) return joined;
-  const letters = lettersOf(says);
-  return letters ? pick((w) => !w.command && w.letters() === letters) : [];
+  const alone = runOf(left, lettersOf(says));
+  if (alone.length || !before || !says.startsWith(before)) return alone;
+  // Somebody who goes on from the earlier words types a space; what was glued to them has none.
+  const behind = says.slice(before.length);
+  return /^\s/.test(behind) ? [] : runOf(left, lettersOf(behind));
+}
+
+/** The messages of `left` that, one right behind the other, are all of `letters`, taken out of it; else none. O(left^2 * length); `left` is a few. */
+function runOf(left, letters) {
+  const found = [];
+  let at = 0;
+  const next = () => left.find((w) => !w.command && w.letters() && !found.includes(w) && letters.startsWith(w.letters(), at));
+  for (let w = next(); w; w = next()) {
+    found.push(w);
+    at += w.letters().length;
+  }
+  if (at !== letters.length) return [];
+  for (const w of found) left.splice(left.indexOf(w), 1);
+  return found;
 }
 
 /** The messages of `left` that stand in `lines` as runs of whole lines, no line in two of them, taken out of it. O(left * (length + left^2)); `left` is a few. */
@@ -169,6 +189,12 @@ function joinedIn(left, lines) {
   return found;
 }
 
+/**
+ * What may have stood in the CLI's box when `source` was typed, by the source `last` ahead of it: a prompt that was stopped before its first word, or
+ * messages taken out of the queue, go back there. A reader can start again further up, so `last` may be a later one: it says nothing. O(1).
+ */
+const putBack = (last, source) => (last && source && last.kind !== 'command' && last.id !== source.id && last.at <= source.at ? last.says : '');
+
 /** The sent messages of one session and the records that took them. */
 class Deliveries {
   constructor() {
@@ -177,6 +203,10 @@ class Deliveries {
     /** Record id -> the ids of the messages it took, and the other way round. */
     this.records = new Map();
     this.taken = new Map();
+    /** The newest source a reader has shown so far. */
+    this.newest = undefined;
+    /** When the last sent of the messages that were taken was sent. A command does not count: the CLI runs some ahead of its queue. */
+    this.takenUpTo = 0;
   }
 
   /**
@@ -214,6 +244,11 @@ class Deliveries {
     return this.waiting.some((w) => w.clientId === clientId);
   }
 
+  /** True when a message sent after `sentAt` was taken: the CLI takes its queue in order, so one of then is not in it any more. */
+  isPassed(sentAt) {
+    return sentAt < this.takenUpTo;
+  }
+
   /** The ids of the messages that record `id` took: whoever draws the record takes their bubbles away. */
   heldBy(id) {
     return this.records.get(id) || [];
@@ -225,13 +260,16 @@ class Deliveries {
    */
   match(sources) {
     const found = { taken: [], back: [] };
+    let last = this.newest;
     for (const source of sources) {
-      if (!this.waiting.length) break;
-      if (!source || !(source.at >= this.waiting[0].sentAt) || this.records.has(source.id)) continue;
+      const before = putBack(last, source);
+      last = source || last;
+      if (!this.newest || (last && last.at >= this.newest.at)) this.newest = last;
+      if (!this.waiting.length || !source || !(source.at >= this.waiting[0].sentAt) || this.records.has(source.id)) continue;
       // A lost one is looked at last: most often its keys never arrived, or the CLI put it back into its box, and the user sent the same words again.
       // A command that left the queue is never called Not sent (a second try would run it twice), so it is not looked for among them.
       const after = this.waiting.filter((w) => w.sentAt <= source.at && !(source.kind === 'back' && (w.lost || w.command))).sort((a, b) => a.lost - b.lost);
-      const mine = take(after, source);
+      const mine = take(after, source, before);
       if (!mine.length) continue;
       this.keep(source.id, mine, source.kind === 'back');
       if (source.kind === 'back') found.back.push(...mine.map((w) => w.clientId));
@@ -247,6 +285,7 @@ class Deliveries {
       else {
         this.drop(w.clientId);
         this.taken.set(w.clientId, record);
+        if (!w.command) this.takenUpTo = Math.max(this.takenUpTo, w.sentAt);
       }
     }
     if (this.records.size <= RECORDS_KEPT) return;

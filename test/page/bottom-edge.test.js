@@ -109,7 +109,7 @@ const scrollTo = async (page, where) => {
 
 /** How much of the list the bottom fade covers, per pixel row from 80 above the dock's top edge to it, in a column away from the jump button: 0 is the
     list in full, 1 is the panel background. O(rows). */
-async function fadeProfile(page) {
+async function fadeOnce(page) {
   const at = JSON.parse(await page.evaluate(`JSON.stringify((() => {
     const s = document.getElementById('tx-scroller');
     s.style.background = 'rgb(${PROBE.join(',')})';
@@ -140,6 +140,19 @@ async function fadeProfile(page) {
   // Rows counted up from the dock's top edge: 1 is the row just above it.
   const solid = cover.reduce((n, c, y) => (c >= 0.99 ? Math.max(n, rows - y) : n), 0);
   return { solid, edge: cover[rows - 1], top, latestBottom: at.latest.bottom, beside };
+}
+
+/** Looks at a dock that still moves: a card can grow after it is shown (a slow runner), and the shot then has the dock elsewhere than it was measured. */
+const MOVING_TRIES = 20;
+
+/** `fadeOnce` of a dock at rest: taken again while the dock is not where it was measured. */
+async function fadeProfile(page) {
+  for (let left = MOVING_TRIES; ; left -= 1) {
+    await page.settled();
+    const found = await fadeOnce(page);
+    const now = Math.round(await page.evaluate("document.getElementById('dock').getBoundingClientRect().top"));
+    if (now === found.top || left === 1) return found;
+  }
 }
 
 const STATES = {

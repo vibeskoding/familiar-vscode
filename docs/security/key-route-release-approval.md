@@ -1,24 +1,26 @@
-# Key route release approval, 2.5.1
+# Key route release approval, 2.5.2
 
-Approved: 2026-12-30
+Approved: 2026-12-31
 Owner: ifundeasy
-Commit: 18025f15
+Commit: 39572bdd
 CLI range: 2.1.348 to 2.2.0
 
-Recorded by Claude Code for the owner's release request of 2026-12-30 ("rilis aja tanpa menggunakan agents ya", then "itu masuk di 2.5.1 sekalian
-minor bug kamu", about version 2.5.1), with the owner's own settings at confirmation "yolo" and agent decision "auto". The owner did not type this
-file, was not asked about it and did not re-read the key-route changes. The terms and accepted risks are those of 2.1.0 (owner's answer "A" of
-2026-12-25), the two residuals new in 2.2.0 below, the F-6 renewal below and the Fork note below, all but the first accepted by Claude Code on that
-auto basis and not by the owner. This record covers 2.5.1 only.
-What changed on the key route since 2.5.0: each sent message is matched to exactly one transcript record, in one shared rule (delivery-match.js), and
-a message that may have been typed before a window reload is retried with that time, so that try looks for the earlier copy first. No code that
-answers a dialog changed.
-Security review by a separate reviewer, 2026-12-30: the first round was NO-GO (S1 Medium, a message could be typed twice; two Low), all fixed in
-d705017c, then GO with no new finding. 18025f15 (the retry after a reload, and colours) was not reviewed, and at the owner's word ("ga usah dites")
-its tests were not run locally; CI runs them before the release.
+Recorded by Claude Code for the owner's release request of 2026-12-31 ("langsung rilis aja ya ga usah tunggu konfirmasi", then, for the two fixes below,
+"kamu perbaiki, masuk ke versi yg sama", about version 2.5.2), given with the owner's own settings at confirmation "yolo" and agent decision "auto". The
+owner did not type this file, was not asked about it and did not re-read the key-route changes. The terms and accepted risks are those of 2.1.0 (owner's
+answer "A" of 2026-12-25), the two residuals new in 2.2.0 below, the F-6 renewal below and the Fork note below, all but the first accepted by Claude Code
+on that basis and not by the owner. This record covers 2.5.2 only.
+What changed on the key route since 2.5.1: before a message is typed, the CLI's prompt box is looked at whenever the last prompt has no answer, also while
+the session is listed as working and wherever the stop came from; as before, only Familiar's own text is cleared and a draft typed there refuses the send.
+A message that was joined to the one before it is matched with its record, and one that a later message has passed is Not confirmed. The CLI's wrapper
+around a long paste is left out of what is shown and given back. The status sort order changed (model.js). No code that answers a dialog changed.
+Review by a separate reviewer, 2026-12-31, for security and correctness: NO-GO on the first form of both fixes (three Medium in all, no High in the code),
+all fixed, then GO for the code at a7bfa7a0 and at 39572bdd. It found no new way for a draft or a listed dialog to receive the clear keys or Enter; one
+residual: a folded paste of the user's own with the same number of lines can be cleared, now also during a turn.
 
 B5 dialog signatures: accepted for CLI 2.1.348 and 2.1.357, including the diff-pane cut (a key needs the pane's border on every row beside it).
-real-CLI contract test: CLI 2.1.348 and 2.1.357, all cases pass on the code of 2.5.1 (record committed).
+real-CLI contract test: CLI 2.1.348 and 2.1.357, all cases pass on the code of 2.5.2 (record committed). On 2.1.348 the first run missed plan
+and question, because the CLI wrote those calls to the transcript only after its dialog; a run of those two alone missed plan again; three full runs after it passed all ten cases each.
 dogfood: waived (D-9c)
 Default-on familiar.cards.terminalSessions is accepted for this release.
 Close screen (Esc only, on a verified CLI screen) is accepted as part of the key route.

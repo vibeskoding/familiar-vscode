@@ -115,6 +115,9 @@ Release procedure (only with the owner's go):
 0. Before every push meant to ship: `FAMILIAR_PREFLIGHT_RELEASE=1 npm run preflight` passes, the build is installed in
    every VS Code the owner uses (local profiles Default and Lean, and the server), and the related tests
    (`npm run test:related`, `npm run test:related:e2e`, with `FAMILIAR_TEST_BASE` the last release tag) pass locally. No problem a check could catch may reach CI or a tag (owner, 2026-12-21).
+   The README, the guide and the other user docs describe what the version adds, and their pictures show today's interface (owner, 2027-01-01).
+   `tools/release/docs-current.js` refuses a release that adds features without a change in `README.md` and `docs/guide.md`, or with an open
+   `<!-- CHECK` mark.
 1. One commit: bump `version` in `package.json` and `package-lock.json`, add the dated heading to `CHANGELOG.md`:
    `## [X.Y.Z] - YYYY-MM-DD`, or for a pre-release `## [0.9.N] - YYYY-MM-DD - pre-release: <stage label>`.
 2. Open a PR to `main`; merge once CI is green on all three operating systems.

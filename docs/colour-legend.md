@@ -12,9 +12,10 @@ The bullet colour is the status; the shape shows where the folder lies and wheth
 | Orange, full dot | `#F27B21` (light `#B85A00`) | Session bullet | Running | `tools/status-icons/generate.js` |
 | Yellow | `#FFF000` (light `#8F8A00`) | Session bullet | Needs input | `tools/status-icons/generate.js` |
 | Green | `#40A34D` (light `#1E7A32`) | Session bullet | Done | `tools/status-icons/generate.js` |
-| Red | `#FF1F75` (light `#B8006B`) | Session bullet | Killed | `tools/status-icons/generate.js` |
+| Pink red | `#FF1F75` (light `#B8006B`) | Session bullet | Killed or failed | `tools/status-icons/generate.js` |
 | Grey | `#8E8E8E` (light `#6B6B6B`) | Session bullet | Archived | `tools/status-icons/generate.js` |
 | Blue | `#3794FF` (light `#005FB8`) | Dot on the icon of a Familiar chat panel tab | That session needs input | `media/chat-panel-needs-dark.svg` |
+| Orange text | `#FF9A1F` (light `#A04A00`) | Text of a selected session row | The session you are in | `package.json` (`familiar.activeSession`) |
 
 ## Chat panel tab
 

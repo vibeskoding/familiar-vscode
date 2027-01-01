@@ -1,0 +1,45 @@
+
+ ▐▛███▛█   Claude Code v2.1.357
+▝▜██████▀  Haiku 5.5 · API Usage Billing
+ ▝▝   ▝▝   ~/demo
+
+  ⎿  SessionStart:startup says: claude-crew agent-decision: auto (global). Standing approvals: none.
+     claude-crew settings: profile balanced (global); delete permanent (global); delete mode changed
+     2026-12-21T19:48:56Z: unset -> permanent (global).
+
+❯ /model
+  ⎿  Kept model as Haiku 5.5
+
+∷ Session was started with bypass permissions, so plan mode won't ask before most edits or commands.
+  Start a new session without bypass permissions for prompts in plan mode.
+
+❯ Tulis dulu delapan kalimat tentang laut, lalu ajukan plan satu baris: buat a.txt berisi hai. Jangan
+  eksplorasi.
+
+
+
+
+
+✢ Billowing… (4s · ↓ 285 tokens · thinking)
+  ⎿  Tip: esc twice to rewind the code, the conversation or both to an earlier point
+┌─────┬──────────────────────────┬──────────┬─────────┬────────┐                                          [-]
+│  #  │         Langkah          │   Sisa   │ Selesai │ Status │
+├─────┼──────────────────────────┼──────────┼─────────┼────────┤
+│ 1   │ Read the config          │ 0m/2m    │ 12:49   │ ✅     │
+├─────┼──────────────────────────┼──────────┼─────────┼────────┤
+│ 2   │ Write the parser         │ ~5m/6m   │ 12:55   │ 🔄     │
+├─────┼──────────────────────────┼──────────┼─────────┼────────┤
+│ 3   │ Update the docs          │ ~3m/4m   │ 12:53   │ 🔄     │
+├─────┼──────────────────────────┼──────────┼─────────┼────────┤
+│ 4   │ Run the tests            │ ~3m/3m   │ 12:58   │ ⏳     │
+├─────┼──────────────────────────┼──────────┼─────────┼────────┤
+│ 5-6 │ Review, Release (2)      │ ~7m/7m   │ 13:05   │ ⏳     │
+├─────┼──────────────────────────┼──────────┼─────────┼────────┤
+│     │ ✅ 1 · 🔄 2 · ⏳ 3 · 16% │ ~15m/16m │ 13:05   │ 🔄     │
+└─────┴──────────────────────────┴──────────┴─────────┴────────┘
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Sonnet 5.6 medium │ user@example.com
+  ⏸ plan mode on (shift+tab to cycle) · esc to interrupt · ← 2 agents

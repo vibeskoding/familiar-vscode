@@ -15,6 +15,7 @@ const { waveSpan } = require('./wave');
 const messageImages = require('../core/message-images');
 const { todoItems } = require('./todo');
 const { markdownInto, ownInParts } = require('./long-text');
+const { planStory } = require('../core/card-plan-story');
 
 /** Lines of a command's output drawn before the "{n} more lines" toggle. */
 const OUTPUT_LINES = 12;
@@ -397,16 +398,19 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
 
   /**
    * A plan the model submitted (ExitPlanMode, FC-CRD-04): the Markdown text in a block of its own, outside the folded tool group, with the
-   * button that opens it in an editor tab and the outcome of the review once there is one.
+   * button that opens it in an editor tab and, once there is one, how the review ended: approved and into which mode, sent back with the text
+   * below, or answered by a hook of this computer (core/card-plan-story.js).
    */
   function plan(item, r, index) {
     const body = h('div', { class: 'md plan-text' });
     markdownBox(body, r.body.md, `${item.i}:${index}:plan`, renderPlan);
-    const outcome = r.outcome ? t(r.outcome === 'approved' ? 'tool.plan.ok' : 'tool.plan.revise') : t('tool.plan.waiting');
-    return h('section', { class: 'plan-block', 'data-outcome': r.outcome || 'waiting', 'aria-label': t('tool.plan.title') },
+    const said = planStory(r.outcome, { story: r.body.story, edited: r.edited, feedback: r.feedback });
+    const byHook = said.key.startsWith('tool.plan.hook.');
+    return h('section', { class: 'plan-block', 'data-outcome': r.outcome || 'waiting', ...(byHook ? { 'data-by': 'hook' } : {}), 'aria-label': t('tool.plan.title') },
       h('div', { class: 'plan-head' },
         h('span', { class: 'plan-title', text: t('tool.plan.title') }),
-        h('span', { class: 'plan-outcome', text: outcome }),
+        h('span', { class: 'plan-outcome', text: t(said.key) }),
+        said.edited ? h('span', { class: 'plan-edited', text: t(said.edited) }) : undefined,
         h('button', { type: 'button', class: 'link-button plan-open', 'data-act': 'plan', 'data-row': String(index), text: t('tool.plan.open') })),
       body,
       r.feedback ? h('div', { class: 'plan-feedback' }, h('span', { class: 'plan-title', text: t('tool.plan.feedback') }), h('p', { class: 'plan-feedback-text', text: r.feedback })) : undefined);

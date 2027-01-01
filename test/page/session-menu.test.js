@@ -229,7 +229,7 @@ test('Manage Directory: a dialog with the primary and added directories, live, w
 /** The shortcut on the Open in Terminal item as a user and a screen reader get it: what is shown, and what is announced. */
 const shortcut = (page) => page.evaluate("(() => { const item = document.querySelector('[data-item=terminal]'); const key = item.querySelector('.smn-key'); return { shown: key.getClientRects().length > 0, text: key.textContent, hidden: key.getAttribute('aria-hidden'), announced: item.getAttribute('aria-keyshortcuts') }; })()");
 
-for (const [platform, text, announced] of [['Linux x86_64', 'Ctrl+T', 'Control+T'], ['Win32', 'Ctrl+T', 'Control+T'], ['MacIntel', 'Cmd+T', 'Meta+T']]) {
+for (const [platform, text, announced] of [['Linux x86_64', 'Ctrl+Shift+T', 'Control+Shift+T'], ['Win32', 'Ctrl+Shift+T', 'Control+Shift+T'], ['MacIntel', 'Cmd+Shift+T', 'Meta+Shift+T']]) {
   test(`Open in Terminal names its shortcut on ${platform} on one row at 320 px, and none while the setting is off`, { skip }, async () => {
     const { page } = await open(320, CONTROLS, platform);
     try {
@@ -253,18 +253,19 @@ for (const [platform, text, announced] of [['Linux x86_64', 'Ctrl+T', 'Control+T
   });
 }
 
-test('Ctrl+T and Cmd+T in the message box are left to the window: no handler of the page takes them and nothing is posted', { skip }, async () => {
+test('Ctrl+Shift+T and Cmd+Shift+T in the message box are left to the window: no handler of the page takes them and nothing is posted', { skip }, async () => {
   const { page, sent } = await open(600);
   try {
     await page.post(SESSION_MESSAGE);
     await page.frames();
     await page.evaluate("window.__taken = [], window.addEventListener('keydown', (e) => window.__taken.push([e.key, e.defaultPrevented])), document.getElementById('cmp-text').focus(), true");
     sent.length = 0;
-    for (const modifiers of [2, 4]) {
-      for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 't', code: 'KeyT', windowsVirtualKeyCode: 84, modifiers });
+    // Ctrl+Shift and Meta+Shift.
+    for (const modifiers of [10, 12]) {
+      for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'T', code: 'KeyT', windowsVirtualKeyCode: 84, modifiers });
     }
     await page.frames();
-    assert.deepEqual(await page.evaluate('window.__taken'), [['t', false], ['t', false]]);
+    assert.deepEqual(await page.evaluate('window.__taken'), [['T', false], ['T', false]]);
     assert.deepEqual(sent, []);
     assert.equal(await page.evaluate('document.activeElement.id'), 'cmp-text');
   } finally {

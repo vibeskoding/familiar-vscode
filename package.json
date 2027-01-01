@@ -193,8 +193,8 @@
       },
       {
         "command": "familiar.panel.terminal",
-        "key": "ctrl+t",
-        "mac": "cmd+t",
+        "key": "ctrl+shift+t",
+        "mac": "cmd+shift+t",
         "when": "activeWebviewPanelId == 'familiar.panel' && !sideBarFocus && !auxiliaryBarFocus && !panelFocus && !terminalFocus && config.familiar.attachInTerminal.enabled"
       },
       {

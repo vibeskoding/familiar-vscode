@@ -1,6 +1,6 @@
 # Concepts
 
-How Familiar keeps every session findable, running and safe to clean up. Describes Familiar 2.0.0.
+How Familiar keeps every session findable, running and safe to clean up. Describes Familiar 2.5.3.
 
 ## Sessions
 
@@ -8,6 +8,9 @@ A session is one Claude Code conversation with an id. Its transcript is a `.json
 
 - **Title:** the last custom title, else the AI-generated title, else the first prompt.
 - **Last activity:** the modification time of the transcript file.
+- **Rename:** **Rename Session** works in every state. While the session waits for your answer, the new name shows at once and is applied after you answer.
+- **The session you are in:** the sidebar selects its row, as the Explorer selects the file you edit, and writes it in orange.
+- **Fork:** **Fork** in the chat's **⋯** menu, or **Fork Session** in the sidebar's right-click menu, copies the conversation into a new session named `Fork of <title>`. The original is only read. Both work on the same files.
 
 ## Where a session can live
 
@@ -23,6 +26,14 @@ A session is one Claude Code conversation with an id. Its transcript is a `.json
 ## States and bullets
 
 Colour is the status; the shape says where the folder lies and whether the conversation was forked. See the [bullet legend](guide.md#bullet-legend). A conversation you stopped with Esc shows `interrupted`, not `failed`. Rewind in the chat panel (or a fork) copies the conversation into a new session id and leaves the original as a separate saved conversation: Familiar finds the link in the new transcript (`forkedFrom`) and shows the original in grey (archived) with `rewound`, never as failed; the newer one has the forked shape; an original you kept using after the fork is not marked.
+
+## Permission modes
+
+The mode button under the message box says how much a session may do without asking: **Ask first**, **Edit freely**, **Plan only**, **Auto** or **Bypass**. **Bypass** can be picked only in a session that was started with it. A switch happens at once; Familiar asks first only where it can end in Bypass. See [permission mode](guide.md#permission-mode).
+
+## Sorting by status
+
+**Sort Sessions…** by status puts them in this order: needs input, running, killed, done, idle, archived. Sessions with the same status are sorted by name.
 
 ## Chat panel versus background
 

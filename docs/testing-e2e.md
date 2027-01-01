@@ -19,8 +19,8 @@ nice -n 10 npm run test:e2e  # builds dist/extension.js, runs the suite in one w
 | Item | Detail |
 |---|---|
 | Needs | Node 22 or newer, network on the first run (VS Code download, about 364 MB on Linux, kept in `.vscode-test/`, git-ignored) |
-| Display | Linux locally: none (except VS Code 1.94.0, see [The floor](#the-floor-vs-code-194)), the window runs with Chromium's headless Ozone platform (`--ozone-platform=headless`), so `xvfb-run` is not needed. `FAMILIAR_E2E_HEADED=1` draws on the X display instead (CI uses it under `xvfb-run`). macOS and Windows draw a real window |
-| VS Code build | Pinned in `test/e2e/version.js` (`1.151.1`); `FAMILIAR_E2E_VSCODE=<version or stable>` tries another one. The floor, `1.94.0`, needs an X server on Linux: see [The floor](#the-floor-vs-code-194) |
+| Display | Linux locally: none (except VS Code 1.94.0, see [The floor](#the-floor-vs-code-1940)), the window runs with Chromium's headless Ozone platform (`--ozone-platform=headless`), so `xvfb-run` is not needed. `FAMILIAR_E2E_HEADED=1` draws on the X display instead (CI uses it under `xvfb-run`). macOS and Windows draw a real window |
+| VS Code build | Pinned in `test/e2e/version.js` (`1.151.1`); `FAMILIAR_E2E_VSCODE=<version or stable>` tries another one. The floor, `1.94.0`, needs an X server on Linux: see [The floor](#the-floor-vs-code-1940) |
 | Windows | `familiar.claudePath` points at an npm-style `claude.cmd` shim that runs the fake with `node`, the path Familiar takes for a real npm install. **Not run on Windows or macOS by the author**: those legs are first run in CI |
 | One window at a time | The suite runs in one window; the reload check starts a second window after the first has ended |
 | Duration | About 120 s in total on a warm machine (30 tests in 6 files, 68 s of tests, plus two window starts and the reload check; measured 2026-12-21) plus the first-run download |
@@ -166,7 +166,7 @@ One test opens a session in the Familiar chat panel (`familiar.openPanel`) in th
 
 ### The chat panel suites (epics E2 to E8, `panel-*.e2e.js` and `open-flow.e2e.js`)
 
-Expected results come from the contract (`docs/chat-panel/contract/feature-contracts.md` 0.4) and `docs/chat-panel-decisions.md`, never from what the panel draws. A suite is tagged with the epics it needs (`lib/features.js`): it is skipped, with the reason, until its probe finds the epic in the build; `FAMILIAR_E2E_FEATURES=all` runs every tagged suite, so a missing epic fails instead of skipping (use it for the final run). The tags `e5` (approval cards), `e7b` (bookmarks) and `polish` skip today.
+Expected results come from the contract (`docs/chat-panel/contract/feature-contracts.md` 0.4) and `docs/chat-panel-decisions.md`, never from what the panel draws. A suite is tagged with the epics it needs (`lib/features.js`): it is skipped, with the reason, until its probe finds the epic in the build; `FAMILIAR_E2E_FEATURES=all` runs every tagged suite, so a missing epic fails instead of skipping (use it for the final run). No tag skips today.
 
 | File | Covers | Needs |
 |---|---|---|
@@ -178,7 +178,7 @@ Expected results come from the contract (`docs/chat-panel/contract/feature-contr
 | `panel-diffs.e2e.js`, `panel-changes.e2e.js` | Show in editor opens a diff; the diff pill counts the session's own edits (D-18) and opens the changes tab | e6 / e2 |
 | `panel-flags.e2e.js` | `familiar.attachInTerminal.enabled` and `familiar.officialPanel.enabled` default to off; commands, row menu and New Session follow them | e8 |
 | `panel-lifecycle.e2e.js` | Closing a tab stops, removes and restarts nothing; the conversation is the same in a new tab | e2, e3, e4 |
-| `panel-cards.e2e.js`, `panel-bookmarks.e2e.js`, `panel-polish.e2e.js` | E5 approval cards (the test plays the hook through the spool folder), E7b bookmarks; polish skips until it lands | e5 / e7b / polish |
+| `panel-cards.e2e.js`, `panel-bookmarks.e2e.js`, `panel-polish.e2e.js` | E5 approval cards (the test plays the hook through the spool folder), E7b bookmarks; what every visual change must keep true | e5 / e7b / none |
 
 Open product bugs are kept as runnable reproductions wrapped in `knownBug({ bug, owner, added, expires })(it)(...)` (`test/e2e/lib/expect-fail.js`, unit-tested in `test/e2e/expect-fail.test.js`): while the bug is open the test passes and prints `# TODO <bug>`; when the bug is fixed the test **fails** ("now passes: remove the knownBug marker"); it also fails after its expiry date (at most 14 days after it was added). It is not `skip`, and not node:test's `todo` option, which the Node 20 runner of the floor refuses and which reports no unexpected pass. The stories are in `.cache/20261222_chat-panel/reviews/e9-bugs.md` (E9-B1 to B7).
 
@@ -243,13 +243,13 @@ lock file: MIT (60), ISC (3), `MIT OR GPL-3.0-or-later` (jszip), `MIT AND Zlib` 
 | ubuntu-latest, under `xvfb-run -a` | pinned `1.151.1` | Yes | The build the selectors were written against; the only leg run by the author (without xvfb: headless Ozone locally) |
 | macos-latest | pinned `1.151.1` | Yes | Real window on macOS. The first hosted run hung with no test output; the launcher now passes a mock keychain and no GPU there (see below) |
 | windows-latest | pinned `1.151.1` | Yes | Real window; the fake CLI goes through `claude.cmd`; green on the first hosted run |
-| ubuntu-latest, under `xvfb-run -a` | `1.94.0`, the floor (`engines.vscode`) | Yes | Keeps the stated minimum true: the whole suite passed on it twice on 2026-12-21 (see [The floor](#the-floor-vs-code-194)) |
+| ubuntu-latest, under `xvfb-run -a` | `1.94.0`, the floor (`engines.vscode`) | Yes | Keeps the stated minimum true: the whole suite passed on it twice on 2026-12-21 (see [The floor](#the-floor-vs-code-1940)) |
 | ubuntu-latest | `stable` | No | One extra leg, about 2 minutes: early warning that a VS Code upgrade will break a selector |
 
 Choices and their reasons:
 
 - **Pinned build for the macOS and Windows legs, plus one Linux leg on the floor (`1.94.0`).** The suite reads VS Code's own DOM and
-  runs in the extension host; since 2026-12-21 it also runs on the `engines` minimum (see [The floor](#the-floor-vs-code-194)), so the
+  runs in the extension host; since 2026-12-21 it also runs on the `engines` minimum (see [The floor](#the-floor-vs-code-1940)), so the
   claim "VS Code 1.94 or newer" is tested, not assumed. Versions between the floor and the pinned build are not run one by one.
 - **`stable` leg on Linux only**, because the cost is one more download (about 350 MB, not cached since it moves) and about two minutes.
   The pinned version lives in `test/e2e/version.js`; CI reads it from there, so a bump is one edit.

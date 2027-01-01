@@ -34,5 +34,7 @@ test('a permission prompt, a trust dialog, the prompt box and plain output are n
   assert.equal(closableScreen(rows('● done', rule, '❯ ', rule, '  ⏵⏵ auto mode on')), undefined);
   assert.equal(closableScreen(rows('● Rewind', '  the reply says esc to close')), undefined, 'no rule above the title');
   assert.equal(closableScreen(rows(BAR, '  Rewind', '  esc to cancel', '● one', '● two', '● three')), undefined, 'the footer is not at the bottom');
+  const reply = ['● here', '  ──────────────', '  Rewind', '  Esc to cancel', '● main'];
+  assert.equal(closableScreen(rows(...reply, rule, '  Bash command', '  Do you want to proceed?', '  ❯ 1. Yes', '  Esc to cancel')), undefined, 'a reply that looks like a screen above a real question');
   assert.equal(closableScreen([]), undefined);
 });

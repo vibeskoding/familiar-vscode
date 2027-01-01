@@ -406,7 +406,7 @@ hookTest('each kind of answer builds its own decision from the stored request', 
   assert.equal(sim.dec(no).behavior, 'deny');
 
   const plan = await sim.request('ExitPlanMode', { plan: '1. a\n2. b' });
-  await sim.send('card.answer', { id: plan, choice: 'approve' });
+  await sim.send('card.answer', { id: plan, choice: 'approve', rev: sim.last(plan).plan.rev });
   assert.deepEqual(sim.dec(plan).updatedInput, { plan: '1. a\n2. b' });
   await sim.consume(plan);
   assert.equal(sim.last(plan).outcome, 'Plan approved');
@@ -968,7 +968,7 @@ hookTest('the protocol: every card message type has a handler, and the router re
   const sim = setup();
   await sim.start();
   assert.deepEqual(sim.router.unhandled().filter((t) => t.startsWith('card.') || t.startsWith('approvals.')), []);
-  assert.deepEqual(Object.keys(cardProtocol.INBOUND).sort(), ['approvals.openTerminal', 'approvals.settings', 'approvals.stopAll', 'approvals.turnOn', 'approvals.watchAll', 'card.answer', 'card.open', 'card.retry', 'card.terminal', 'plan.note', 'plan.review']);
+  assert.deepEqual(Object.keys(cardProtocol.INBOUND).sort(), ['approvals.openTerminal', 'approvals.settings', 'approvals.stopAll', 'approvals.turnOn', 'approvals.watchAll', 'card.answer', 'card.open', 'card.plan.edit', 'card.retry', 'card.terminal', 'plan.note', 'plan.review']);
   for (const payload of [{ choice: 'once' }, { id: 5, choice: 'once' }, { id: nextId(), choice: 'sudo' }, { id: nextId() }, { id: 'x'.repeat(41), choice: 'once' }, { id: nextId(), choice: 'once', note: 'n'.repeat(2001) }, { id: nextId(), choice: 'once', picks: 7 }]) {
     const result = await sim.send('card.answer', payload);
     assert.equal(result.ok, false, JSON.stringify(payload).slice(0, 60));
@@ -999,14 +999,18 @@ hookTest('large and raw cards (AR-6): Deny works at once, Allow is refused until
   assert.equal(sim.dec(denied).behavior, 'deny', 'Deny needs no reading');
 
   const bigPlan = await sim.request('ExitPlanMode', { plan: `1. a\n${'p'.repeat(300 * 1024)}` });
-  await sim.send('card.answer', { id: bigPlan, choice: 'approve' });
+  await sim.send('card.answer', { id: bigPlan, choice: 'approve', rev: sim.last(bigPlan).plan.rev });
   assert.equal(sim.dec(bigPlan), undefined, 'a long plan is not approved unread');
   await sim.send('card.answer', { id: bigPlan, choice: 'revise' });
   assert.equal(sim.dec(bigPlan).behavior, 'deny');
 
   const readPlan = await sim.request('ExitPlanMode', { plan: `1. b\n${'p'.repeat(300 * 1024)}` });
   await sim.send('card.open', { id: readPlan });
-  await sim.send('card.answer', { id: readPlan, choice: 'approve' });
+  assert.equal(sim.last(readPlan).large.locked, true, 'asking for the tab is not reading: the tab unlocks once it was given the text');
+  sim.cards.markOpened(sim.entry, readPlan, 'of-another-text');
+  assert.equal(sim.last(readPlan).large.locked, true);
+  sim.cards.markOpened(sim.entry, readPlan, sim.last(readPlan).plan.rev); // what the review tab does (panel-plan.js)
+  await sim.send('card.answer', { id: readPlan, choice: 'approve', rev: sim.last(readPlan).plan.rev });
   assert.equal(sim.last(readPlan).state, 'sending', 'a long plan that was read is approved');
   assert.equal(sim.dec(readPlan).updatedInput.plan.length, 300 * 1024 + 5);
 

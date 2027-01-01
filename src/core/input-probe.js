@@ -6,7 +6,7 @@ const cacheClock = require('./cache-clock');
 const { PASTE_TAG } = require('./message-images');
 const { isMidTurnMessage, contentOf } = require('./queued-command');
 
-const COMMAND_PREFIXES = ['<command-name>', '<local-command-stdout>', '<local-command-caveat>', '<bash-stdout>'];
+const COMMAND_PREFIXES = ['<command-name>', '<local-command-stdout>', '<local-command-stderr>', '<local-command-caveat>', '<bash-stdout>', '<bash-stderr>'];
 /** A shell command (typed with a leading !) is recorded as a user record `<bash-input> cmd</bash-input>`, then `<bash-stdout>…</bash-stdout><bash-stderr>…</bash-stderr>` (observed 2026-12-22). */
 const SHELL_INPUT = '<bash-input>';
 const INTERRUPT_PREFIX = '[Request interrupted by user';
@@ -108,6 +108,12 @@ function inputsSince(records, sinceMs, { queued = true } = {}) {
 function interruptedSince(records, sinceMs) {
   return records.some((r) => inputKind(r) === 'interrupt' && Date.parse(r.timestamp) >= sinceMs);
 }
+
+/** True for the reply that ends a turn: one that stopped for another reason than to call a tool. */
+const endsTurn = (record) => cacheClock.isReply(record) && Boolean(record.message) && typeof record.message.stop_reason === 'string' && record.message.stop_reason !== 'tool_use';
+
+/** True when the end of a turn, by its last reply or a stop, has been written at or after `sinceMs`. O(n). */
+const turnEndedSince = (records, sinceMs) => records.some((r) => (endsTurn(r) || inputKind(r) === 'interrupt') && Date.parse(r.timestamp) >= sinceMs);
 
 /**
  * True when the last prompt has no reply and no interrupt marker after it: a stop before the first token restores the prompt text into
@@ -236,4 +242,4 @@ function sessionInfo(records, set) {
   };
 }
 
-module.exports = { matchKey, commandSays, queuedText, commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, lastPrompt, sessionInfo, effortOnScreen, effortToldSince };
+module.exports = { matchKey, commandSays, queuedText, commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, turnEndedSince, draftMayRemain, lastPrompt, sessionInfo, effortOnScreen, effortToldSince };

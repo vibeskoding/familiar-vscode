@@ -57,6 +57,12 @@ test('a screen that Esc closes is recognised with the tree of agents below it', 
   assert.equal(closableScreen(rows(...dialog, ...tree(6))), 'model');
 });
 
+test('a reply that says "main" above a screen is no tree of agents', () => {
+  const settings = [RULE, '  Settings  Status   Config   Usage   Stats', '  ...', '  Esc to cancel'];
+  assert.equal(closableScreen(rows('⏺ main', ...settings)), 'settings');
+  assert.equal(closableScreen(rows('⏺ main', ...settings, ...tree(2))), 'settings');
+});
+
 /**
  * A session whose Shift+Tab cycles like the CLI's and whose screen is drawn as above. `lost` names the presses (from 1) that change
  * nothing; `onPress(n, mode)` can change the session or answer for the press. `entered` lists every mode the session was in.
@@ -98,7 +104,7 @@ for (const bypass of [true, false]) {
         const session = fakeSession(from, { bypass, agents });
         const got = await walkTo({ from, target, ...session.io });
         if (bypass || target !== BYPASS) {
-          assert.deepEqual([got, session.state.mode], [{ result: 'done', mode: target }, target]);
+          assert.deepEqual([got, session.state.mode], [{ result: 'done', mode: target, mayBeLooser: false }, target]);
         } else {
           assert.deepEqual([got.result, got.stray, session.state.mode], ['absent', undefined, from]);
         }
@@ -120,15 +126,16 @@ for (const bypass of [true, false]) {
 
 // From plan to default the way is Bypass (press 1), auto (press 2), default (press 3).
 const STRAY_WALK = { from: 'plan', target: 'default' };
+const REACHED = { result: 'done', mode: 'default', mayBeLooser: false };
 
 test('one lost press is made again', async () => {
   const session = fakeSession('plan', { lost: [2] });
-  assert.deepEqual(await walkTo({ ...STRAY_WALK, ...session.io }), { result: 'done', mode: 'default' });
+  assert.deepEqual(await walkTo({ ...STRAY_WALK, ...session.io }), REACHED);
 });
 
 test('a walk that stops in a looser mode steps on out of it and reaches the target', async () => {
   const session = fakeSession('plan', { lost: [2, 3] });
-  assert.deepEqual(await walkTo({ ...STRAY_WALK, ...session.io }), { result: 'done', mode: 'default' });
+  assert.deepEqual(await walkTo({ ...STRAY_WALK, ...session.io }), REACHED);
 });
 
 for (const [what, options, result] of [
@@ -147,16 +154,33 @@ for (const [what, options, result] of [
 
 test('one frame that cannot be read is looked at again', async () => {
   const session = fakeSession('plan', { onPress: (n, state) => { if (n === 1) state.blind = 1; } });
-  assert.deepEqual(await walkTo({ ...STRAY_WALK, ...session.io }), { result: 'done', mode: 'default' });
+  assert.deepEqual(await walkTo({ ...STRAY_WALK, ...session.io }), REACHED);
 });
 
-test('a walk that never passes Bypass and loses the screen warns of nothing', async () => {
+test('a walk that loses the screen names the loosest mode of its way, also without Bypass on it', async () => {
   const session = fakeSession('default', { onPress: (n, state) => { state.blind = 1e9; } });
   const got = await walkTo({ from: 'default', target: 'plan', ...session.io });
-  assert.deepEqual([got.result, got.mode, got.stray], ['lost', undefined, undefined]);
+  assert.deepEqual([got.result, got.mode, got.mayBeLooser, got.stray, session.state.mode], ['lost', undefined, true, 'acceptEdits', 'acceptEdits']);
 });
+
+test('a lost screen on a way with no looser mode is not known, and names no mode', async () => {
+  const session = fakeSession('auto', { onPress: (n, state) => { state.blind = 1e9; } });
+  const got = await walkTo({ from: 'auto', target: 'plan', ...session.io });
+  assert.deepEqual([got.result, got.mode, got.mayBeLooser, got.stray], ['lost', undefined, true, undefined]);
+});
+
+// Whatever press the screen is lost after: a session left looser than both ends is never left so in silence.
+for (const [from, target] of PAIRS) {
+  test(`a screen lost during ${from} to ${target}: a looser mode the session is left in is warned of`, async () => {
+    for (let lostAfter = 1; lostAfter <= MODES.length; lostAfter += 1) {
+      const session = fakeSession(from, { onPress: (n, state) => { if (n === lostAfter) state.blind = 1e9; } });
+      const got = await walkTo({ from, target, ...session.io });
+      if (LOOSENESS[session.state.mode] > ceiling(from, target)) assert.ok(got.mayBeLooser && got.stray, `lost after press ${lostAfter}: left in ${session.state.mode}`);
+    }
+  });
+}
 
 test('a walk whose first press is refused has pressed nothing and warns of nothing', async () => {
   const session = fakeSession('plan', { onPress: () => 'noLive' });
-  assert.deepEqual(await walkTo({ ...STRAY_WALK, ...session.io }), { result: 'noLive', mode: 'plan' });
+  assert.deepEqual(await walkTo({ ...STRAY_WALK, ...session.io }), { result: 'noLive', mode: 'plan', mayBeLooser: false, stray: undefined });
 });

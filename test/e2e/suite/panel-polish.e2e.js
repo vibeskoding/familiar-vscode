@@ -1,7 +1,5 @@
 'use strict';
-// Visual polish of the chat panel (epic "panel-polish", not landed yet). Skipped with its reason until `src/vscode/panel-polish.js` exists
-// in the build, or FAMILIAR_E2E_FEATURES names `polish` or `all` (lib/features.js). The polish spec had not been written when this was added,
-// so the checks are the ones any visual change must keep true; when the spec lands, add its rows here with their ids.
+// What any visual change of the chat panel must keep true: no horizontal scroll, no raw copy key, no load failure.
 const assert = require('node:assert/strict');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const session = require('../lib/session');
@@ -9,7 +7,7 @@ const { PanelPage } = require('../lib/panel');
 const { LOGIN, seed, basicConversation } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 
-describe('Chat panel: polish keeps the panel whole (polish)', needs('e2', 'e3', 'polish'), () => {
+describe('Chat panel: polish keeps the panel whole (polish)', needs('e2', 'e3'), () => {
   let page;
   before(() => session.open());
   beforeEach(() => session.reset());

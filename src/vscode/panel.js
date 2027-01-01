@@ -130,12 +130,10 @@ class ChatPanels {
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
    * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `jobs` (`{ run, claim, refresh }` for the session menu, see PanelMenu), `diffOptions` (see PanelDiffs), `gitOptions` (see GitInfo: a `lookup` for the pull request, `debounceMs`); `cli()` is the CLI version probe result.
    */
-  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, planUsage, loginChanged = NOOP, jobs, sessionEvents = new SessionEvents(), goneReason, openCli, readSaved = async () => {} }) {
+  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, planUsage, loginChanged = NOOP, jobs, sessionEvents = new SessionEvents(), goneReason, openCli }) {
     this.context = context;
     /** Opens a terminal running the plain CLI in a folder (extension.js `Terminals`): the /mcp view's Approve. */
     this.openCli = openCli;
-    /** Reads the saved conversations of every project once, so that a tab of one has its row (extension.js). */
-    this.readSaved = readSaved;
     this.sessionEvents = sessionEvents;
     this.goneReason = goneReason;
     /** The tabs a dismiss closed (session id to tab state), so that its undo brings them back. */
@@ -370,6 +368,15 @@ class ChatPanels {
       latestPlan: (entry) => this.transcripts.latestPlan(entry), note: (entry, key) => this.composer.note(entry, key, 'info'),
     }).register(this.router);
     this.cards.onPlanChange = (entry) => this.planReview.planChanged(entry);
+    // How a plan was answered shows on its row of the transcript and in the review tab.
+    this.transcripts.plans = this.cards.outcomes;
+    this.cards.onPlanOutcome = (sessionId) => {
+      for (const entry of this.entries.values()) {
+        if (String(entry.state.sessionId).toLowerCase() !== sessionId) continue;
+        this.transcripts.refreshPlan(entry).catch(NOOP);
+        this.planReview.planChanged(entry);
+      }
+    };
     // The cards start once the signing key is known (a read of the secret storage); until then a session gets no hook and keeps its terminal dialog.
     if (context.secrets && context.globalStorageUri) {
       const lockFile = path.join(context.globalStorageUri.fsPath, 'hook', 'keys.lock');
@@ -913,7 +920,7 @@ class ChatPanels {
     return true;
   }
 
-  /** The Ctrl+T keybinding: the session of the active Familiar tab in a terminal; nothing when no Familiar tab is the active one. O(open tabs). */
+  /** The Ctrl+Shift+T keybinding: the session of the active Familiar tab in a terminal; nothing when no Familiar tab is the active one. O(open tabs). */
   terminalActive() {
     const entry = this.frontEntry();
     return entry ? this.menu.openTerminal(entry) : undefined;

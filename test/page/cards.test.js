@@ -76,7 +76,7 @@ const CARDS = {
   edit: { id: ID(1), kind: 'permission', toolName: 'Edit', state: 'pending', t: 1766000000000, subject: 'parser.js', title: 'Make this change to parser.js?', input: '/work/app/src/parser.js', canOpen: true, risks: ['Outside the project'], meta: { file: 'parser.js', folder: '/work/app/src', added: '+2' }, preview: { rows: [{ k: '-', text: 'const depth = 1;' }, { k: '+', text: 'const depth = 2;' }, { k: '+', text: 'const limit = depth * 8;' }], more: 0 }, options: OPTIONS, fields: [] },
   command: { id: ID(2), kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'rm -rf build', title: 'Run this command?', input: 'rm -rf build && npm run build\necho done', risks: ['Deletes files'], options: OPTIONS.filter((o) => o.key !== 'session'), fields: [] },
   question: { id: ID(3), kind: 'question', toolName: 'AskUserQuestion', state: 'pending', t: 1766000000000, subject: 'Which parser?', title: 'A question from the agent', questions: [{ question: 'Which parser should I use?', header: 'Parser', multi: false, options: [{ label: 'Hand written', description: 'Fastest to start' }, { label: 'Generated', description: 'Needs a grammar file' }] }] },
-  plan: { id: ID(4), kind: 'plan', toolName: 'ExitPlanMode', state: 'pending', t: 1766000000000, subject: 'Plan', title: 'Plan ready for review', plan: { rows: [{ k: ' ', text: '1. Split the parser from the lexer' }, { k: ' ', text: '2. Add a depth limit' }], more: 0 } },
+  plan: { id: ID(4), kind: 'plan', toolName: 'ExitPlanMode', state: 'pending', t: 1766000000000, subject: 'Plan', title: 'Plan ready for review', plan: { text: '1. Split the parser from the lexer\n2. Add a depth limit', rev: 'r1' } },
 };
 
 /** A page 600 wide with the dark theme variables and `cards` upserted. */
@@ -156,7 +156,7 @@ test('a command card shows the command whole, with a terminal glyph and the risk
   } finally { await page.close(); }
 });
 
-test('question and plan cards follow the same layout: header, numbered choices, an Esc hint', { skip }, async () => {
+test('question and plan cards follow the same layout: header, their answers, an Esc hint', { skip }, async () => {
   const page = await open([CARDS.question]);
   try {
     assert.equal(await page.evaluate("document.querySelector('.crd-head use').getAttribute('href')"), '#ci-question');
@@ -167,8 +167,9 @@ test('question and plan cards follow the same layout: header, numbered choices, 
   const plan = await open([CARDS.plan]);
   try {
     assert.equal(await plan.evaluate("document.querySelector('.crd-head use').getAttribute('href')"), '#ci-checklist');
-    assert.equal(await plan.evaluate("document.querySelector('.crd-actions + .crd-hint').textContent"), 'Esc');
-    assert.equal(await plan.evaluate("document.querySelectorAll('.crd-hint:not([hidden])').length"), 1, 'the too-long warning stays hidden');
+    assert.equal(await plan.evaluate("document.querySelector('.crd-change .crd-btn .crd-esc').textContent"), 'Esc', 'on the button Esc presses');
+    assert.equal(await plan.evaluate("document.querySelectorAll('.crd-hint:not([hidden])').length"), 0, 'the too-long warning stays hidden');
+    assert.deepEqual(await plan.evaluate("[...document.querySelectorAll('.crd-plan-doc li')].map((e) => e.textContent.trim())"), ['Split the parser from the lexer', 'Add a depth limit'], 'the plan is drawn as Markdown');
     await shot(plan, 'plan');
   } finally { await plan.close(); }
 });

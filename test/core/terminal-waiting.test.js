@@ -87,6 +87,27 @@ test('waitingOf: a file that changes is read again, an unchanged one from the ca
   assert.equal(s.cache.size, 0);
 });
 
+test('two writes close together that leave the same time and size: the second one is seen, and a settled file is not read again', async () => {
+  const written = Math.floor(Date.now() / 1000) - 60;
+  const config = folder({ '1850951.json': { ...FILE, status: 'idle', waitingFor: '' } });
+  const target = path.join(config, 'sessions', '1850951.json');
+  const write = (status) => {
+    fs.writeFileSync(target, JSON.stringify({ ...FILE, status, waitingFor: '' }));
+    fs.utimesSync(target, written, written);
+  };
+  write('idle');
+  const { clock, calls, s } = counted(config, [1850951]);
+  clock.now = written * 1000 + tw.RACY_MS - 1;
+  assert.deepEqual((await s.filesOf(SID)).map((f) => f.status), ['idle']);
+  write('busy');
+  assert.deepEqual((await s.filesOf(SID)).map((f) => f.status), ['busy'], 'same time, same size, other words');
+  clock.now = written * 1000 + tw.RACY_MS;
+  await s.filesOf(SID);
+  calls.readFile = 0;
+  for (let i = 0; i < 3; i += 1) await s.filesOf(SID);
+  assert.equal(calls.readFile, 0, 'old enough: from the cache');
+});
+
 test('waitingOf finds the session among many files', async () => {
   const many = {};
   for (let i = 1; i <= 12; i += 1) many[`${i}.json`] = { ...FILE, pid: i, sessionId: `00000000-1111-4222-8333-${String(i).padStart(12, '0')}` };

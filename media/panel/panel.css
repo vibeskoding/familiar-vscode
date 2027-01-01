@@ -373,6 +373,12 @@ body.vscode-high-contrast :is(.bubble, .agt-prompt, .agt-trace-prompt) {
   --dock-floor-cards: calc(var(--familiar-crd-min-height) + var(--familiar-crd-gap));
 }
 
+/* A plan that waits gets more of the panel than another request, so its answers are on screen in a narrow or a short one: while it waits the
+   dock may take everything under the header, with no strip of the transcript kept. */
+.dock:has(.crd-card[data-kind="plan"]) {
+  max-height: calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)));
+}
+
 .dock:has(.cmp-chip-item) {
   --dock-floor-chips: calc(var(--familiar-cmp-chips-top) + var(--familiar-cmp-chip-height));
 }

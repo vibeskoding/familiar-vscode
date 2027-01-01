@@ -146,7 +146,7 @@ test('select text, comment, see it highlighted and listed; edit and delete it; t
       const message = await js(page, "document.querySelector('.pln-preview .pln-message').textContent");
       assert.match(message, /1\. On:\n> keep the public API\n\nAlso keep the error messages\.\n\n2\. On:\n> including empty input/);
       assert.match(message, /General note:\nSmaller steps, please\.$/);
-      assert.equal(await js(page, "[...document.querySelectorAll('.pln-footer button')].filter((b) => !b.hidden).map((b) => b.textContent).join('|')"), 'Send feedback|Approve, ask before edits|Approve, use auto mode');
+      assert.equal(await js(page, "[...document.querySelectorAll('.pln-footer button')].filter((b) => !b.hidden).map((b) => b.textContent).join('|')"), 'Approve, ask before edits|Approve, use auto mode|Send feedback');
       await shot(page, `${width}-comments`);
       assert.equal(await noSideways(page), true, `no sideways scroll at ${width}`);
       await click(page, 'Edit', 'document.querySelector(".pln-item")');
@@ -226,15 +226,16 @@ test('by keyboard: one tab stop, arrows move between paragraphs, Enter comments,
 
 test('the other standings: the key route and a terminal session say comments cannot be sent; a sent plan shows the feedback', { skip }, async () => {
   const cases = [
-    ['waiting', { route: 'waiting' }, 'Keep planning|Open terminal', /cannot be sent from this session/],
+    ['waiting', { route: 'waiting' }, 'Open terminal|Keep planning', /cannot be sent from this session/],
     ['terminal', { route: 'terminal' }, '', /another terminal/],
+    ['unsafe', { state: 'unsafe' }, 'Approve, ask before edits|Approve, use auto mode|Open terminal|Keep planning', /cannot be approved here/, '.pln-footer'],
     ['done', { status: 'done', outcome: 'Kept planning', feedback: 'Feedback on the plan (keep planning, revise it and present it again):\n\n1. On:\n> x\n\ny' }, '', /^Kept planning$/],
   ];
-  for (const [name, over, buttons, words] of cases) {
+  for (const [name, over, buttons, words, where = '.pln-status'] of cases) {
     const { page, posted } = await open({ width: 600, over });
     try {
       assert.equal(await js(page, "[...document.querySelectorAll('.pln-footer button')].filter((b) => !b.hidden && b.offsetParent).map((b) => b.textContent).join('|')"), buttons, name);
-      assert.match(await js(page, "document.querySelector('.pln-status').textContent"), words, name);
+      assert.match(await js(page, `document.querySelector('${where}').textContent`), words, name);
       await js(page, "document.querySelector('.pln-doc a').click(), true");
       assert.deepEqual(posted.filter((m) => m.type === 'link').map((m) => m.url), ['https://example.com/notes']);
       await shot(page, `600-${name}`);
@@ -253,12 +254,12 @@ test('the plan card at 600 and 900 px: review, approvals, the message before sen
       try {
         await browser.load(page);
         await js(page, `(() => { const v = ${JSON.stringify(THEME)}; for (const k in v) document.documentElement.style.setProperty(k, v[k]); return true; })()`);
-        const card = { id: '17660000000000000001-1', kind: 'plan', toolName: 'ExitPlanMode', state: 'pending', t: Date.now(), subject: 'Rebuild', title: 'Plan ready for review · 3 steps', plan: { rows: ['# Rebuild the parser', '', '1. Read the grammar'], more: 9 }, review: { count: 1, note: 'Smaller steps.', base: 'Feedback on the plan (keep planning, revise it and present it again):\n\n1. On:\n> keep the public API\n\nAlso keep the error messages.', header: 'h', noteHeader: 'General note:\n', tooLong: false } };
+        const card = { id: '17660000000000000001-1', kind: 'plan', toolName: 'ExitPlanMode', state: 'pending', t: Date.now(), subject: 'Rebuild', title: 'Plan ready for review · 3 steps', plan: { text: '# Rebuild the parser\n\n1. Read the grammar', rev: 'r1' }, review: { count: 1, note: 'Smaller steps.', base: 'Feedback on the plan (keep planning, revise it and present it again):\n\n1. On:\n> keep the public API\n\nAlso keep the error messages.', header: 'h', noteHeader: 'General note:\n', tooLong: false } };
         await js(page, `window.postMessage(${JSON.stringify({ v: 1, type: 'card.upsert', card })}, '*'), true`);
         await page.waitFor("document.querySelector('.crd-card')", { what: 'the card' });
         await js(page, "document.querySelector('.crd-preview-message').open = true, true");
         await page.frames();
-        assert.equal(await js(page, "[...document.querySelectorAll('.crd-actions button')].map((b) => b.textContent).join('|')"), 'Review plan|Approve, ask before edits|Approve, use auto mode|Send feedback');
+        assert.equal(await js(page, "[...document.querySelectorAll('.crd-card button:not(.crd-fold)')].filter((b) => !b.hidden).map((b) => b.textContent).join('|')"), 'Open in a tab|Approve, ask before edits|Approve, use auto mode|Send feedback', 'a short plan needs no Show more');
         assert.equal(await js(page, 'document.documentElement.scrollWidth <= window.innerWidth'), true);
         await shot(page, `${width}-card`);
       } finally {

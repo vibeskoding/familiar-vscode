@@ -16,19 +16,19 @@
 |---|---|
 | "I closed the tab and my work stopped." | Close a Familiar tab; the session keeps running. |
 | "My sessions are spread over many projects and windows." | One sidebar lists them all. Open any of them right where you are. |
-| "The terminal is heavy. I want a real chat." | A chat panel for every session. |
+| "The terminal is heavy. I want a real chat." | A chat panel for every session, with as many tabs as you like. |
 | "I have to go to the terminal just to approve something." | Approve from a card in the panel.\* |
-| "I can't type while it is busy." | Queue the next message; send it now, edit or remove each one. |
-| "Which one is waiting for me?" | A colour for every state, and one notice per wait, in one window, when a session needs input. |
-| "Stop, now." | **Esc** stops the running turn; press it twice on an idle session to rewind or clear the draft. |
+| "How much may it do without asking?" | Pick **Ask first**, **Edit freely**, **Plan only**, **Auto** or **Bypass** (in a session started with it) in the chat. It asks only where a switch can end in Bypass. |
+| "I want to check the plan first." | Review it in one card in the chat: read it drawn, approve it, edit it in the editor before you approve, or say what should change and send it back.\* |
+| "I want to try another approach without losing this one." | **Fork** copies the conversation into a new session, from the chat or the sidebar. |
+| "How much of my plan is left?" | **Usage** in the command menu shows each limit and when it resets; **Status** shows which account is signed in. |
+| "Sometimes I need the terminal." | **Ctrl+Shift+T** (**Cmd+Shift+T** on a Mac) opens the chat's session there. The chat stays open. |
+| "I can't type while it is busy." | Send or queue the next message. **Esc** stops the turn. |
+| "Which one is waiting for me?" | A colour for every state, and one notice per wait when a session needs input. |
 | "I fell behind and don't know what to decide." | The **Decisions** button lists open questions; answer with one click.\*\* |
 | "Where was that conversation?" | Search inside every transcript, not just titles. |
-| "It mentions a file and I have to go hunting for it." | File paths in the chat are clickable, and **Copy** on a link or path copies the real address. |
-| "Prompt is too long, and now I'm stuck." | Familiar compacts once and queues your message again. The context popover sets the auto-compact window and says whether auto-compact is on. |
-| "I want my own slash commands." | The command menu lists what your installed Claude Code offers. |
-| "I also work in the terminal." | Panel and terminal work on the same session. |
 
-\* Sessions started from the panel, sessions started in a terminal of this editor and requests already waiting show cards out of the box. The shield button in the panel header says what is watched.
+\* On Linux and macOS, sessions started from the panel or in a terminal of this editor, and requests already waiting, show cards out of the box. The shield button in the panel header says what is watched. A hook of your own can answer first; then [no card shows](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/faq.md).
 \*\* For replies that carry a [decision digest](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md#settings).
 
 ## Try it in 3 steps
@@ -38,6 +38,17 @@
 3. Click a conversation, or **New Session**.
 
 You need Visual Studio Code 1.94 or newer and the [Claude Code](https://code.claude.com/docs/en/setup) CLI (`claude`), installed and signed in. Nothing else: no extra account, no server. It works next to the official Claude Code extension, which is optional.
+
+## Keys in the chat
+
+| Key (Mac) | What it does |
+|---|---|
+| **Ctrl+K** (**Cmd+K**) | Command menu |
+| **Ctrl+F** (**Cmd+F**) | Chat history |
+| **Ctrl+Shift+T** (**Cmd+Shift+T**) | This session in a terminal (`familiar.attachInTerminal.enabled` turns it off) |
+| **Shift+Tab** | Next permission mode |
+| **Esc** | Close a popup, or stop the turn |
+| **Esc Esc** | Session at rest: clear the draft, or rewind if the box is empty |
 
 ## Agent view (background sessions)
 
@@ -60,6 +71,8 @@ Agent view can be off: `disableAgentView` in a Claude Code settings file (yours,
 
 ![An approval card in the chat panel asks to change totals.js and offers Allow once, Allow and edit freely for this session, Deny, and Deny and say what to do instead.](docs/assets/screenshots/approval-card.png)
 
+![A plan card in the chat panel shows a plan in three steps with Edit plan and Open in a tab, approves it asking before edits or in auto mode, and has a box for what should change.](docs/assets/screenshots/plan-card.png)
+
 ## Works where you do
 
 Linux, macOS and Windows, also over Remote-SSH and WSL. Linux is verified end to end by a person; macOS and Windows are verified by CI, not yet by a person, so [testers are welcome](https://github.com/vibeskoding/familiar-vscode/issues/new?template=platform-test-report.yml). Familiar is mainly a mobile app, [in development](https://github.com/vibeskoding/familiar-mobile); this extension is its Visual Studio Code side.
@@ -68,9 +81,9 @@ Linux, macOS and Windows, also over Remote-SSH and WSL. Linux is verified end to
 
 | | |
 |---|---|
-| **What it reads** | Claude Code's session files on your machine. |
+| **What it reads** | Claude Code's session files on your machine, and the screen of a running session where it has to. |
 | **What it sends** | Nothing. No telemetry and no network calls of its own. |
-| **What it keeps** | On the machine you sit at, unencrypted: a copy of each chat you opened, so reopening it sends about 95% less data (a first open and the session list are not faster), and sent messages until the session has them. Recognised credentials are left out; a bare key with no known name or prefix is not recognised. **Familiar: Clear Saved Chats on This Device** empties the copies. |
+| **What it keeps** | On the machine you sit at, unencrypted: a copy of each chat you opened, so reopening it is lighter on a slow connection, and sent messages until the session has them. Recognised credentials are left out; a bare key with no known name or prefix is not recognised. **Familiar: Clear Saved Chats on This Device** empties the copies. |
 | **What it runs** | Your installed `claude` CLI, which sends session content to Anthropic or your configured provider under your own account, and a read-only process listing. |
 
 Familiar writes into a session only what you type or pick. Details: [privacy](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/privacy.md) and [what Familiar runs](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md#what-familiar-runs).

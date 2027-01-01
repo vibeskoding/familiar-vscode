@@ -42,9 +42,10 @@ describe('Chat panel: transcript (E3)', needs('e2', 'e3'), () => {
   it('opens a session: header, transcript and composer load, and nothing says it could not load (FC-HDR-01, FC-TRN-01)', async () => {
     seed(LOGIN, basicConversation);
     page = await PanelPage.open(LOGIN);
+    // The saved copy of the chat shows first, with what the session held before.
     const loaded = await page.wait('the two messages to be drawn', (d) => {
       const rows = [...d.querySelectorAll('#tx-rows .tx-item')];
-      return rows.length === 2 ? rows.map((r) => ({ k: r.dataset.k, text: r.innerText.trim() })) : null;
+      return rows.length === 2 && rows[0].innerText.includes('Why does the login fail?') ? rows.map((r) => ({ k: r.dataset.k, text: r.innerText.trim() })) : null;
     });
     assert.deepEqual(loaded.map((r) => r.k), ['user', 'assistant'], 'a user bubble, then a plain reply');
     assert.match(loaded[0].text, /Why does the login fail\?/);

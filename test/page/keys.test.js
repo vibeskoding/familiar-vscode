@@ -356,7 +356,7 @@ test('in a popover Space runs the highlighted row when focus is on a row, but ty
     await page.evaluate("document.getElementById('cmp-mode').click(), true");
     await press(page, '#cmp-pop', { key: 'ArrowDown' });
     await press(page, '#cmp-pop', { key: ' ' });
-    assert.deepEqual(page.sent.map((m) => [m.type, m.mode]), [['composer.mode', 'plan']]);
+    assert.deepEqual(page.sent.map((m) => [m.type, m.mode]), [['composer.modeOpen', undefined], ['composer.mode', 'plan']]);
     assert.equal(await popOpen(page), false);
     page.sent.length = 0;
     await press(page, '#cmp-text', { key: 'k', ctrlKey: true });

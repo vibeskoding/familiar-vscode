@@ -29,6 +29,8 @@ const HELD = job(3, 'Wait for the turn');
 const UNREAD = job(4, 'A screen with no mode');
 // Familiar reads no screen on Windows: there the switch is the blind step.
 const READABLE = process.platform !== 'win32';
+/** Registers a test of what only a readable screen allows (the Node 20 runner of VS Code 1.94 takes no `skip` on a single test). */
+const itReadable = READABLE ? it : () => undefined;
 
 describe('Chat panel: the mode picker (E4)', needs('e2', 'e3', 'e4'), () => {
   let page;
@@ -99,20 +101,20 @@ describe('Chat panel: the mode picker (E4)', needs('e2', 'e3', 'e4'), () => {
     return page.wait('what the user is told', (d) => /mode change sent|mode is not known yet/i.test(d.body.innerText));
   });
 
-  it('a safer mode picked while a turn runs waits on the button and is made when the turn ends, with agents below the status line', { skip: !READABLE }, async () => {
+  itReadable('a switch through a looser mode is refused while a turn runs and made once it is over, with agents below the status line', async () => {
     await openInMode(HELD, ['acceptEdits'], 'Edit freely', { agentTree: 2 });
     session.setAgent(HELD.id, { state: 'working', status: 'busy' });
     await pick('Ask first');
-    await shownMode('Ask first after this turn');
-    await waitPast(SETTLE_AND_CONFIRM_MS, 'a press that would be written takes up to 1 s to open its terminal');
+    await page.wait('what the user is told', (d) => d.body.innerText.includes('Wait for the turn to end: this switch passes through Bypass'));
     assert.equal(presses(), 0, 'nothing is pressed while the turn runs');
     session.setAgent(HELD.id, { state: 'done', status: 'idle' });
+    await pick('Ask first');
     await waitFor('the walk to Ask first', () => presses() === 4, { timeoutMs: SEND_BOUND_MS });
     await shownMode('Ask first');
     assert.equal(await question(), undefined, 'nothing was asked');
   });
 
-  it('a screen that says no mode gets no press: the user is told', { skip: !READABLE }, async () => {
+  itReadable('a screen that says no mode gets no press: the user is told', async () => {
     await openInMode(UNREAD, ['default'], 'Ask first', null);
     await pick('Edit freely');
     await page.wait('what the user is told', (d) => d.body.innerText.includes('The mode could not be read from the session. Try again'));

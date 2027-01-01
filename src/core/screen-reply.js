@@ -10,6 +10,8 @@
 // Layout (CLI 2.1.348): a reply block starts with a `●` in column 0 drawn in the text colour (a tool row's `●` is grey or coloured) and
 // its other rows are indented by two; the input box is two full-width rules around a `❯` row; the status row starts in column 0.
 // The screen is as large as the session's terminal at that moment, so it can be short: see stitch.
+//
+// A mod of the CLI may draw a band of rows between the spinner and the box (seen 2.1.357): see aboveBand.
 
 const { restoreTables } = require('./screen-tables');
 
@@ -36,6 +38,10 @@ const TOOL_TIMED = / · \d+(?:m \d+)?s$/;
 const WARNING = /^\s*⚠/;
 /** The CLI draws its notices below a stretch of empty rows; rendered Markdown never has this many in a row. */
 const MAX_BLANK_ROWS = 2;
+/** The mark the CLI puts at the right end of the first row of a mod's band. */
+const BAND_MARK = /\[-\]$/;
+/** That row ends this near the right edge at least: the emulator counts an emoji one column narrower than the CLI. */
+const BAND_EDGE = 4;
 const DIALOG = /Do you want to |Esc to cancel|Enter to select|❯ \d\. /;
 /** Rows of the same block that are not words of the reply: a list item, a quote, a fence, a table. A wrapped line is not joined onto them. */
 const NO_JOIN = /^\s*(?:[-*+] |\d{1,3}[.)] |[│┌├└╭╰|>])/;
@@ -191,6 +197,18 @@ function inputBoxTop(rows, width) {
   return -1;
 }
 
+/**
+ * Where the conversation ends above the input box whose upper rule is row `box`: at the first row of a mod's band, else at the box. The band is
+ * told by its place and the CLI's mark, never by what its rows say: they can be anything a reply can be. -1 stays -1. O(rows).
+ */
+function aboveBand(rows, box) {
+  for (let i = box - 1; i >= 0; i -= 1) {
+    const { indent, text } = rows[i];
+    if (indent === 0 && BAND_MARK.test(text) && text.length >= rows[box].text.length - BAND_EDGE) return i;
+  }
+  return box;
+}
+
 /** True where the reply block ends: the status row, a right-aligned notice, the CLI's secondary text. */
 function endsBlock(row, width) {
   if (row.indent < 2 || row.indent > width / 3 || STATUS.test(row.text) || WARNING.test(row.text) || FRAGMENT.test(row.text)) return true;
@@ -263,7 +281,7 @@ const SPINNER_ROW = /^[·✢✳✶✻✽*] .*…\s*\((?:[^)]*· )?↓ (\d[\d.,]*
  * hides the line while reply text streams (seen on 2.1.357). Only rows after the last reply block and prompt are looked at. O(rows).
  */
 function parseStatus(rows, width) {
-  for (let i = inputBoxTop(rows, width) - 1; i >= 0; i -= 1) {
+  for (let i = aboveBand(rows, inputBoxTop(rows, width)) - 1; i >= 0; i -= 1) {
     const row = rows[i];
     if (row.indent !== 0) continue;
     if (row.text.startsWith(MARKER) || row.text.startsWith(PROMPT)) return null;
@@ -289,7 +307,7 @@ const isChrome = (line) => TOOL_SUMMARY.test(line) || TOOL_TIMED.test(line);
  * that it stops before a drawing that could not be read back. `textWidth` is narrower than `width` while a side pane is open (readScreen).
  */
 function parseReply(rows, width, previous, textWidth = width) {
-  const end = inputBoxTop(rows, width);
+  const end = aboveBand(rows, inputBoxTop(rows, width));
   if (end < 0) return null;
   const marker = markerOf(rows, end);
   if (marker.kind === 'none') return null;
@@ -305,4 +323,4 @@ function parseReply(rows, width, previous, textWidth = width) {
   return text ? { lines, text, held: restored.held } : null;
 }
 
-module.exports = { readScreen, PANE_ROWS, parseReply, parseStatus, tokenCount };
+module.exports = { readScreen, PANE_ROWS, aboveBand, parseReply, parseStatus, tokenCount };

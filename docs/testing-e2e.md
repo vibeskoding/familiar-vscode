@@ -19,8 +19,8 @@ nice -n 10 npm run test:e2e  # builds dist/extension.js, runs the suite in one w
 | Item | Detail |
 |---|---|
 | Needs | Node 22 or newer, network on the first run (VS Code download, about 364 MB on Linux, kept in `.vscode-test/`, git-ignored) |
-| Display | Linux locally: none (except VS Code 1.94.0, see [The floor](#the-floor-vs-code-194)), the window runs with Chromium's headless Ozone platform (`--ozone-platform=headless`), so `xvfb-run` is not needed. `FAMILIAR_E2E_HEADED=1` draws on the X display instead (CI uses it under `xvfb-run`). macOS and Windows draw a real window |
-| VS Code build | Pinned in `test/e2e/version.js` (`1.151.1`); `FAMILIAR_E2E_VSCODE=<version or stable>` tries another one. The floor, `1.94.0`, needs an X server on Linux: see [The floor](#the-floor-vs-code-194) |
+| Display | Linux locally: none (except VS Code 1.94.0, see [The floor](#the-floor-vs-code-1940)), the window runs with Chromium's headless Ozone platform (`--ozone-platform=headless`), so `xvfb-run` is not needed. `FAMILIAR_E2E_HEADED=1` draws on the X display instead (CI uses it under `xvfb-run`). macOS and Windows draw a real window |
+| VS Code build | Pinned in `test/e2e/version.js` (`1.151.1`); `FAMILIAR_E2E_VSCODE=<version or stable>` tries another one. The floor, `1.94.0`, needs an X server on Linux: see [The floor](#the-floor-vs-code-1940) |
 | Windows | `familiar.claudePath` points at an npm-style `claude.cmd` shim that runs the fake with `node`, the path Familiar takes for a real npm install. **Not run on Windows or macOS by the author**: those legs are first run in CI |
 | One window at a time | The suite runs in one window; the reload check starts a second window after the first has ended |
 | Duration | About 120 s in total on a warm machine (30 tests in 6 files, 68 s of tests, plus two window starts and the reload check; measured 2026-12-21) plus the first-run download |
@@ -243,13 +243,13 @@ lock file: MIT (60), ISC (3), `MIT OR GPL-3.0-or-later` (jszip), `MIT AND Zlib` 
 | ubuntu-latest, under `xvfb-run -a` | pinned `1.151.1` | Yes | The build the selectors were written against; the only leg run by the author (without xvfb: headless Ozone locally) |
 | macos-latest | pinned `1.151.1` | Yes | Real window on macOS. The first hosted run hung with no test output; the launcher now passes a mock keychain and no GPU there (see below) |
 | windows-latest | pinned `1.151.1` | Yes | Real window; the fake CLI goes through `claude.cmd`; green on the first hosted run |
-| ubuntu-latest, under `xvfb-run -a` | `1.94.0`, the floor (`engines.vscode`) | Yes | Keeps the stated minimum true: the whole suite passed on it twice on 2026-12-21 (see [The floor](#the-floor-vs-code-194)) |
+| ubuntu-latest, under `xvfb-run -a` | `1.94.0`, the floor (`engines.vscode`) | Yes | Keeps the stated minimum true: the whole suite passed on it twice on 2026-12-21 (see [The floor](#the-floor-vs-code-1940)) |
 | ubuntu-latest | `stable` | No | One extra leg, about 2 minutes: early warning that a VS Code upgrade will break a selector |
 
 Choices and their reasons:
 
 - **Pinned build for the macOS and Windows legs, plus one Linux leg on the floor (`1.94.0`).** The suite reads VS Code's own DOM and
-  runs in the extension host; since 2026-12-21 it also runs on the `engines` minimum (see [The floor](#the-floor-vs-code-194)), so the
+  runs in the extension host; since 2026-12-21 it also runs on the `engines` minimum (see [The floor](#the-floor-vs-code-1940)), so the
   claim "VS Code 1.94 or newer" is tested, not assumed. Versions between the floor and the pinned build are not run one by one.
 - **`stable` leg on Linux only**, because the cost is one more download (about 350 MB, not cached since it moves) and about two minutes.
   The pinned version lives in `test/e2e/version.js`; CI reads it from there, so a bump is one edit.

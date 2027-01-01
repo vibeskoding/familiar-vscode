@@ -29,6 +29,13 @@ test('a variable the user\'s shell exports stays; one a session\'s shell passed 
     assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', [name]: 'made-up' } }), [], name);
     assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ANTHROPIC_AUTH_TOKEN: 'made-up', [name]: 'made-up' } }), ['ANTHROPIC_AUTH_TOKEN', name], name);
   }
+  // The settings now set another token and address: what belonged to the ones passed on must not go to them.
+  const configured = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'];
+  const passed = { CLAUDECODE: '1', ANTHROPIC_AUTH_TOKEN: 'made-up', ANTHROPIC_BASE_URL: 'http://old.invalid' };
+  assert.deepEqual(staleNames({ env: { ...passed, ANTHROPIC_CUSTOM_HEADERS: 'made-up' }, configured }), ['ANTHROPIC_CUSTOM_HEADERS']);
+  const companions = Object.fromEntries(COMPANION_VARIABLES.map((name) => [name, 'made-up']));
+  assert.deepEqual(staleNames({ env: { ...passed, ...companions }, configured }), [...COMPANION_VARIABLES]);
+  assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ...companions }, configured }), [], 'companions alone are the user\'s');
   for (const name of ['ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_FOUNDRY_API_KEY', 'AWS_BEARER_TOKEN_BEDROCK', 'ANTHROPIC_BEDROCK_BASE_URL', 'ANTHROPIC_VERTEX_BASE_URL', 'ANTHROPIC_FOUNDRY_BASE_URL']) {
     assert.ok(loginEnv.LOGIN_VARIABLES.includes(name), name);
   }

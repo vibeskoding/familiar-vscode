@@ -33,13 +33,15 @@ let stale = [];
 
 /**
  * Which login variables of `env` are left over: those a session's shell passed on that the user settings do not set now (`configured`: the CLI applies
- * those itself). A token and what belongs to it must not be split, so they go together; companions alone are the user's. A variable the settings held
- * once is not dropped for that: without a session marker it is as likely the user's own export, which stays. O(names).
+ * those itself). A token and what belongs to it must not be split, so whether a login was passed on is read from the whole of `env`: also when the settings
+ * now set another token and address, its headers go. Companions alone are the user's. A variable the settings held once is not dropped for that: without a
+ * session marker it is as likely the user's own export, which stays. O(names).
  */
 function staleNames({ env, configured = [] }) {
   if (!SESSION_MARKERS.some((marker) => env[marker] !== undefined)) return [];
-  const own = LOGIN_VARIABLES.filter((name) => env[name] !== undefined && !configured.includes(name));
-  return own.some((name) => CREDENTIAL_VARIABLES.includes(name)) ? own : [];
+  const inherited = LOGIN_VARIABLES.filter((name) => env[name] !== undefined);
+  if (!inherited.some((name) => CREDENTIAL_VARIABLES.includes(name))) return [];
+  return inherited.filter((name) => !configured.includes(name));
 }
 
 function setStale(names) {

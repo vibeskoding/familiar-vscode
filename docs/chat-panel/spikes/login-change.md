@@ -41,9 +41,35 @@ A job keeps the gateway it was dispatched with (`providerEnv` of its record; `CL
 
 No public command clears the stored gateway (`claude respawn --help` offers only `<id>` and `--all`).
 
+## Restarting the background service: measured, not built (CLI 2.1.357, 2027-01-01)
+
+`claude daemon stop --any --keep-workers` is documented (https://code.claude.com/docs/en/agent-view#the-supervisor-process, read 2027-01-01). After a
+stop, a turn that was running finished, and the next `--bg` started a service again in 3.1 to 3.8 s. With no `--bg` for 80 s, every session was `failed`.
+Familiar therefore never runs it: a start that does not come (a crash, a refused start, a closed laptop) would take down every running session.
+
+## An empty value in the session's own settings file (live, 2027-01-01)
+
+`--settings <file>` with `{"env":{"<NAME>":""}}` for the removed names only, the service started while the token was in the user settings. Fake
+gateways; CLI 2.1.357, the token case also on 2.1.348, with the same result.
+
+| Case | Sign-in and address used |
+|---|---|
+| Token removed, address kept or changed: new background sessions, first and third | The stored login at the address of now; no empty token is sent |
+| Token and address removed | Nothing reaches the removed gateway; the default address is used |
+| API key removed | The stored login |
+| A copy (`--resume <copy> --bg`), a saved session continued, the next message, a respawn of such a job | The login of now |
+| The name is back in the user settings, the file unchanged | **The file's empty value still wins** |
+| The same, the name taken out of the file | The user's value, also at a respawn: the file is read at each start of the process |
+| A process that already runs | Keeps the removed token, whatever the file says |
+
+Not measured: `CLAUDE_CODE_OAUTH_TOKEN`, provider flags, client certificates, macOS, Windows.
+
 ## What Familiar does with it
 
 - A changed or added credential needs nothing: the session follows it.
+- After a removal, every background start of Familiar carries the removed names with empty values (`core/login-override.js`), and the files are brought up
+  to date at each change of the names, so a name that is back leaves them. A `--resume` of a session that has a job record gets no new argument: with one
+  the CLI starts a copy instead of waking the job (table above).
 - After a removal, Familiar only says so: a background session whose job started before the removal, and used what was removed, shows **This session
   still uses the old login** with **Continue in a copy**, once per session and login change, when the change is noticed and when a message goes to it.
   The line stays until it is answered or closed. The message goes to the session as it is. `core/login-held.js` decides from the job record (`createdAt`, the marker in `providerEnv`) and the names

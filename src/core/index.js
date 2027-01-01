@@ -44,6 +44,7 @@ module.exports = {
   'link-gesture': require('./link-gesture'),
   'login-failure': require('./login-failure'),
   'login-held': require('./login-held'),
+  'login-override': require('./login-override'),
   'login-env': require('./login-env'),
   'login-source': require('./login-source'),
   'login-state': require('./login-state'),

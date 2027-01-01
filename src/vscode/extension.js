@@ -126,9 +126,11 @@ function activate(context) {
   const projectsSource = new projects.ProjectsSource({ configDir: host.configDir() });
   // The one session-change event (core/session-events.js): every action and every outside change is heard by every surface.
   const sessionEvents = new SessionEvents();
+  // Set once the chat panels exist: they hold the watch on the login (login-override.js).
+  let prepareStart = async (args) => args;
   const runClaude = async (args, cwd) => {
     try {
-      const out = await host.run(claudePath(), args, { cwd });
+      const out = await host.run(claudePath(), await prepareStart(args), { cwd });
       health.observe();
       if (args[0] === 'rm') sessionEvents.jobRemoved(args[1]);
       return out;
@@ -278,6 +280,7 @@ function activate(context) {
     openCli: (folder) => terminals.open(`cli:${folder}`, `claude · ${path.basename(folder)}`, [], folder),
     loginChanged: () => refreshEverything(),
   });
+  prepareStart = (args) => panels.prepareStart(args);
   const activeSession = new ActiveSession({ panels, terminals, data });
   // Switch Session: the header's History popover lists this chat's messages, so sessions are switched, renamed, archived and deleted here and in the sidebar.
   const sessionPicker = new SessionPicker({

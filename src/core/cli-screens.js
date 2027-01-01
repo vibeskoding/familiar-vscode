@@ -52,7 +52,8 @@ function closableScreen(rows) {
     if (!RULE.test(lines[i - 1])) continue;
     const title = lines[i].trim();
     const found = TITLES.find(([, pattern]) => pattern.test(title));
-    if (found) return lines.slice(i + 1).some((l) => ASKS.test(l)) ? undefined : found[0];
+    // All that is drawn below the title counts, also what was taken for the agent tree: a reply can hold words that look like one.
+    if (found) return drawn.slice(i + 1).some((l) => ASKS.test(l)) ? undefined : found[0];
   }
   return undefined;
 }

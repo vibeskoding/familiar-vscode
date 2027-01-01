@@ -2393,9 +2393,9 @@ test('two windows: a walk takes the walk lock once; while the other window walks
   there.channel.dispose();
 });
 
-test('a message just typed counts as a turn starting until a reply or a stop is on record, for a few seconds at most', async () => {
+test('a message just typed counts as a turn starting until the end of its turn is on record, for a few seconds at most', async () => {
   const { channel, clock, world } = setup();
-  const answered = () => world.records.push({ type: 'assistant', timestamp: iso(clock.t), message: { model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1 } } });
+  const answered = (reason = 'end_turn') => world.records.push({ type: 'assistant', timestamp: iso(clock.t), message: { model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'ok' }], stop_reason: reason, usage: { input_tokens: 1 } } });
   assert.equal(await channel.turnStarting(SID), false);
   answered();
   clock.t += 1;
@@ -2406,6 +2406,10 @@ test('a message just typed counts as a turn starting until a reply or a stop is 
   clock.t += 1;
   assert.equal(await channel.turnStarting(SID), false);
   await channel.send(SID, 'again', { clientId: 'm2' });
+  for (const reason of ['tool_use', null]) {
+    answered(reason);
+    assert.equal(await channel.turnStarting(SID), true, `the turn goes on after ${reason}`);
+  }
   answered();
   assert.equal(await channel.turnStarting(SID), false, 'answered');
   await channel.send(SID, 'more', { clientId: 'm3' });

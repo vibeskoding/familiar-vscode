@@ -1548,8 +1548,8 @@ class PanelComposer {
     }
   }
 
-  async pressOnce(entry, sessionId, facts, { next, needsConfirm }) {
-    if (needsConfirm && !(await this.confirmMode(next))) return undefined;
+  async pressOnce(entry, sessionId, facts, { next }) {
+    if (!(await this.confirmMode(next))) return undefined;
     // The facts are read again by every refresh while a question stands: what matters is that the session is still in the mode it was asked from.
     const now = this.state(entry).facts;
     if (this.disposed || entry.disposed || !now || !now.live || now.mode !== facts.mode) return this.note(entry, 'cmp.note.mode.unknown');

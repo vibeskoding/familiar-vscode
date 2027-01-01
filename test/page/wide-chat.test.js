@@ -1,7 +1,7 @@
 'use strict';
-// Wide chat in the real page (setting familiar.chatWide, drawn by the host and posted as `panel.wide`): the header button, the one column of header,
-// transcript, cards and composer at the panel's width, a many-column table that scrolls at 720 and fits when wide, the reader's line staying where it
-// is across a switch, and the button away where the cap changes nothing. FAMILIAR_SHOT_DIR writes three pictures.
+// The chat width in the real page (drawn by the host and posted as `panel.width`): the two rows of the session menu, the one column of header,
+// transcript, cards and composer at 720, 1080 or the panel's width, a many-column table in each, and the reader's line staying where it is across a
+// switch. FAMILIAR_SHOT_DIR writes the pictures.
 // Skipped, with the reason, when no Chrome or Chromium is found.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -71,9 +71,17 @@ async function open(width, { height = 800, tail = 3, from = server, scroll = nul
   return page;
 }
 
-/** What the host sends after the setting changed. */
+const KEYS = { Enter: 13, ArrowDown: 40, ArrowRight: 39, Tab: 9 };
+async function key(page, name, modifiers = 0) {
+  const base = { key: name, code: name, windowsVirtualKeyCode: KEYS[name], modifiers };
+  await page.send('Input.dispatchKeyEvent', name === 'Enter' ? { type: 'keyDown', text: '\r', ...base } : { type: 'rawKeyDown', ...base });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+}
+
+/** What the host sends after the width changed: `true` is the whole panel. */
+const name = (wide) => (typeof wide === 'string' ? wide : wide ? 'full' : 'normal');
 async function setWide(page, wide) {
-  await page.post(protocol.message('panel.wide', { wide }));
+  await page.post(protocol.message('panel.width', { width: name(wide) }));
   await page.frames(6);
 }
 
@@ -81,7 +89,8 @@ const EDGES = `(() => {
   const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width }; };
   return { header: box('.header-inner'), composer: box('#composer-region'), transcript: box('.tx-spacer'), overflow: document.documentElement.scrollWidth - window.innerWidth };
 })()`;
-const BUTTON = "(() => { const b = document.getElementById('wide'); return { shown: b.getClientRects().length > 0, pressed: b.getAttribute('aria-pressed'), name: b.getAttribute('aria-label'), tip: b.title }; })()";
+const ROWS_STATE = "[...document.querySelectorAll('#session-menu [data-choice]')].map((r) => [r.textContent, r.getAttribute('aria-checked'), r.getAttribute('aria-disabled'), getComputedStyle(r.querySelector('svg')).visibility])";
+const MENU_BUTTON = "document.getElementById('session-menu-button')";
 const TABLE_BOX = "(() => { const s = document.querySelector('.table-scroll'); return { scroll: s.scrollWidth, client: s.clientWidth }; })()";
 
 async function assertColumn(page, expected) {
@@ -93,62 +102,85 @@ async function assertColumn(page, expected) {
   assert.ok(m.overflow <= 0, 'nothing overflows the panel');
 }
 
-async function shot(page, name) {
+async function shot(page, file, { atTable = true } = {}) {
   fs.mkdirSync(SHOTS, { recursive: true });
   // The table at the top of the view.
-  await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); const t = document.querySelector('.table-scroll'); s.scrollTop += t.getBoundingClientRect().top - 150; return true; })()");
+  if (atTable) await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); const t = document.querySelector('.table-scroll'); s.scrollTop += t.getBoundingClientRect().top - 150; return true; })()");
   await page.frames(6);
   const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
-  fs.writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(data, 'base64'));
+  fs.writeFileSync(path.join(SHOTS, `${file}.png`), Buffer.from(data, 'base64'));
 }
 
-test('1600 px: the button switches the one column between 720 and the panel less its margins; a 12-column table scrolls, then fits', { skip }, async () => {
+test('the session menu: two checkbox rows by keyboard, one at a time, the menu closes and a second press asks for normal', { skip }, async () => {
   const page = await open(1600);
   try {
-    assert.deepEqual(await page.evaluate(BUTTON), { shown: true, pressed: 'false', name: 'Use the full width', tip: 'Use the full width' });
-    await assertColumn(page, 720);
-    const narrow = await page.evaluate(TABLE_BOX);
-    assert.ok(narrow.scroll > narrow.client + 1, `the table scrolls at 720: ${narrow.scroll} in ${narrow.client}`);
-    await page.evaluate("(() => { const t = document.getElementById('cmp-text'); t.value = 'half written'; document.getElementById('wide').focus(); document.getElementById('wide').click(); return true; })()");
-    await page.frames(2);
-    assert.deepEqual(page.posted.filter((m) => m.type === 'panel.setWide').map((m) => m.wide), [true]);
-    assert.equal((await page.evaluate(BUTTON)).pressed, 'false', 'it shows the setting, not the press');
-    await setWide(page, true);
-    assert.deepEqual(await page.evaluate(BUTTON), { shown: true, pressed: 'true', name: 'Use the normal width', tip: 'Use the normal width' });
-    await assertColumn(page, 1550);
-    const wide = await page.evaluate(TABLE_BOX);
-    assert.ok(wide.scroll <= wide.client + 1, `the table fits when wide: ${wide.scroll} in ${wide.client}`);
-    assert.deepEqual(await page.evaluate("[document.getElementById('cmp-text').value, document.activeElement.id]"), ['half written', 'wide']);
-    await page.evaluate("document.getElementById('wide').click(), true");
-    await page.frames(2);
-    assert.equal(page.posted.filter((m) => m.type === 'panel.setWide').at(-1).wide, false);
-    await setWide(page, false);
-    await assertColumn(page, 720);
+    assert.deepEqual(await page.evaluate(ROWS_STATE), [['Wide Chat', 'false', 'false', 'hidden'], ['Full Width', 'false', 'false', 'hidden']]);
+    const press = async (choice) => {
+      await page.evaluate(`${MENU_BUTTON}.click(), true`);
+      await page.frames(2);
+      // Down from the first row until the choice is under the focus, then Enter, as a keyboard user does.
+      for (let i = 0; i < 20 && await page.evaluate('document.activeElement.dataset.choice || null') !== choice; i += 1) await key(page, 'ArrowDown');
+      assert.equal(await page.evaluate('document.activeElement.dataset.choice'), choice, 'reached by the arrows');
+      await key(page, 'Enter');
+      await page.frames(2);
+      assert.equal(await page.evaluate("document.getElementById('session-menu').hidden"), true, 'the menu closed');
+      return page.posted.filter((m) => m.type === 'panel.setWidth').at(-1).width;
+    };
+    assert.equal(await press('wide'), 'wide');
+    await setWide(page, 'wide');
+    assert.deepEqual((await page.evaluate(ROWS_STATE)).map((r) => [r[1], r[3]]), [['true', 'visible'], ['false', 'hidden']]);
+    assert.equal(await press('full'), 'full');
+    await setWide(page, 'full');
+    assert.deepEqual((await page.evaluate(ROWS_STATE)).map((r) => r[1]), ['false', 'true']);
+    assert.equal(await press('full'), 'normal');
     assert.deepEqual(await page.evaluate('window.__errors'), []);
   } finally {
     await page.close();
   }
 });
 
-test('900 px: wide takes 850, with the same edges for header, transcript and composer', { skip }, async () => {
-  const page = await open(900);
+test('1600 px: 720, 1080 and the whole panel; a 12-column table scrolls in its own box until it fits, the transcript never sideways', { skip }, async () => {
+  const page = await open(1600);
   try {
-    assert.equal((await page.evaluate(BUTTON)).shown, true);
-    await assertColumn(page, 720);
-    await setWide(page, true);
-    await assertColumn(page, 850);
+    const tables = [];
+    for (const [width, column] of [['normal', 720], ['wide', 1080], ['full', 1550]]) {
+      await setWide(page, width);
+      await assertColumn(page, column);
+      const table = await page.evaluate(TABLE_BOX);
+      tables.push(table.scroll > table.client + 1);
+      assert.ok(await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); return s.scrollWidth - s.clientWidth; })()") <= 0, `${width}: no sideways scroll of the transcript`);
+    }
+    assert.deepEqual(tables, [true, false, false]);
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
   } finally {
     await page.close();
   }
 });
 
-// A test of their own: the headless browser drops the focus after a capture, which the tests of the focus must not meet.
-test('pictures: normal and wide at 1600 px, wide at 900 px', { skip: skip || (SHOTS ? false : 'FAMILIAR_SHOT_DIR is not set') }, async () => {
-  for (const [width, wide, name] of [[1600, false, 'normal-1600'], [1600, true, 'wide-1600'], [900, true, 'wide-900']]) {
+test('a panel narrower than a width gets the panel less its margins', { skip }, async () => {
+  for (const width of [320, 900]) {
     const page = await open(width);
     try {
-      await setWide(page, wide);
-      await shot(page, name);
+      for (const chosen of ['normal', 'wide', 'full']) {
+        await setWide(page, chosen);
+        await assertColumn(page, Math.min(width - 50, chosen === 'normal' ? 720 : width));
+      }
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+// A test of their own: the headless browser drops the focus after a capture, which the tests of the focus must not meet.
+test('pictures: the open menu, normal with a scrolling table, wide and full at 1600 px', { skip: skip || (SHOTS ? false : 'FAMILIAR_SHOT_DIR is not set') }, async () => {
+  for (const [chosen, file] of [['normal', 'normal-1600'], ['wide', 'wide-1600'], ['full', 'full-1600']]) {
+    const page = await open(1600);
+    try {
+      await setWide(page, chosen);
+      await shot(page, file);
+      if (chosen !== 'wide') continue;
+      await page.evaluate(`${MENU_BUTTON}.click(), true`);
+      await shot(page, 'menu-wide-1600', { atTable: false });
     } finally {
       await page.close();
     }
@@ -212,7 +244,7 @@ test('a reply that grew just before a switch is drawn again under the reader, wh
   try {
     const before = await place(page, 'Last', 20);
     const append = await grown(page);
-    const wide = protocol.message('panel.wide', { wide: true });
+    const wide = protocol.message('panel.width', { width: 'full' });
     // Not drawn yet when the switch comes: the switch draws it, in other nodes than the ones the line was taken from.
     await deliver(page, append, wide);
     await page.frames(8);
@@ -228,7 +260,7 @@ test('a reader who scrolls right after a switch keeps the new place', { skip }, 
   const page = await open(1600, { height: 600, tail: 40 });
   try {
     await place(page, 'Last', 20);
-    const wide = protocol.message('panel.wide', { wide: true });
+    const wide = protocol.message('panel.width', { width: 'full' });
     // One frame after the switch, while the line is still being kept.
     const left = await page.evaluate(`new Promise((done) => {
       const s = document.getElementById('tx-scroller');
@@ -244,7 +276,7 @@ test('a reader who scrolls right after a switch keeps the new place', { skip }, 
 });
 
 test('a page drawn anew in another width, as a hidden tab is, opens on the line that was read', { skip }, async () => {
-  const drawnWide = await browser.startServer({ composer: true, cards: true, extra: { wide: true } });
+  const drawnWide = await browser.startServer({ composer: true, cards: true, extra: { width: 'full' } });
   const first = await open(900, { height: 600, tail: 40 });
   let second;
   try {
@@ -309,35 +341,5 @@ test('at the end of the chat a switch stays at the end', { skip }, async () => {
     }
   } finally {
     await page.close();
-  }
-});
-
-test('the button is away where the cap changes nothing, and the narrow header does not overflow', { skip }, async () => {
-  for (const [width, shown] of [[220, false], [320, false], [600, false], [770, false], [771, true]]) {
-    const page = await open(width);
-    try {
-      for (const wide of [false, true]) {
-        await setWide(page, wide);
-        assert.equal((await page.evaluate(BUTTON)).shown, shown, `${width} px`);
-        assert.ok((await page.evaluate(EDGES)).overflow <= 0, `${width} px: no overflow`);
-        // Below 400 px the header has its own narrow steps (header-geometry.test.js); the column is asserted where the button's limit is.
-        if (width >= 600) await assertColumn(page, Math.min(width - 50, wide ? width : 720));
-      }
-    } finally {
-      await page.close();
-    }
-  }
-});
-
-test('with the Bookmarks pane beside the chat the button shows only once the chat itself is wide enough', { skip }, async () => {
-  for (const [width, shown] of [[900, false], [1132, false], [1133, true]]) {
-    const page = await open(width);
-    try {
-      await page.evaluate("document.getElementById('bookmark').click(), true");
-      await page.frames(4);
-      assert.equal((await page.evaluate(BUTTON)).shown, shown, `${width} px`);
-    } finally {
-      await page.close();
-    }
   }
 });

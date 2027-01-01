@@ -1,7 +1,7 @@
 'use strict';
 // Familiar: every Claude Code session in one accordion (Projects with Chat Panel on top, Background, Archived).
 // A click, Open and every notification button open the session in the Familiar panel (a tab of this window), whatever its folder.
-// Two features each have their own setting (switches.js): Open in Terminal (on by default), and the hand-off to the chat
+// Two features each have their own setting (switches.js): Open Claude TUI (on by default), and the hand-off to the chat
 // panel of the Claude Code extension (Retry in Chat Panel, Send to Background; closing a chat tab keeps its session running in
 // the background, opening one hands it back). A session of another folder can be moved into this project (this window's folder).
 // It calls only documented CLIs (`claude agents --json --all`, `attach`, `stop`, `rm`, `respawn`, `logs`, `--bg`,
@@ -72,7 +72,7 @@ const INDEX_MB = { min: 8, max: 1024, fallback: 64 };
 const MAX_POLL_SECONDS = 3600;
 const POLL_LIMITS = { pollSeconds: { min: 2, fallback: 5 }, hiddenPollSeconds: { min: 10, fallback: 30 } };
 // The commands that need agent view (`--bg`, `attach`, `stop`, `rm`, `respawn`, `logs`, `claude agents`). While it is off each says why in one line,
-// and Open in Terminal continues the saved conversation as an interactive session instead (agent-view.js). Their menus stay: no background row is listed then.
+// and Open Claude TUI continues the saved conversation as an interactive session instead (agent-view.js). Their menus stay: no background row is listed then.
 const AGENT_VIEW_COMMANDS = new Set(['familiar.attach', 'familiar.sendToBackground', 'familiar.moveHere', 'familiar.moveToFolder',
   'familiar.group.moveHere', 'familiar.group.moveToFolder', 'familiar.stop', 'familiar.kill', 'familiar.respawn', 'familiar.remove', 'familiar.logs',
   'familiar.addDirectory', 'familiar.manageDirectory', 'familiar.openAgentView', 'familiar.group.stop', 'familiar.group.kill', 'familiar.group.remove',
@@ -245,7 +245,7 @@ function activate(context) {
     onDelivery: (sessionId, clientId, state) => panels.composer.onDelivery(sessionId, clientId, state),
     onDrawn: (sessionId, clientId) => panels.composer.onDrawn(sessionId, clientId),
     onStep: (sessionId, what, command) => panels.composer.onStep(sessionId, what, command),
-    // Open terminal shows the user's own attach (the one Open in Terminal of the list shows too), at the size of the editor's terminal. It opens in
+    // Open terminal shows the user's own attach (the one Open Claude TUI of the list shows too), at the size of the editor's terminal. It opens in
     // the terminal panel, so the chat tab stays in view beside it: a command's screen step says there to close it here or press Esc there.
     showAttach: async ({ jobId, cwd, row }) => {
       const key = `attach:${jobId}`;
@@ -603,7 +603,7 @@ function activate(context) {
     const chosen = await vscode.window.showQuickPick(items, { placeHolder: 'Session' });
     return chosen && chosen.s;
   };
-  /** Open in Terminal while agent view is off: the saved conversation continues as an interactive session (`claude --resume <id>`) in its folder. */
+  /** Open Claude TUI while agent view is off: the saved conversation continues as an interactive session (`claude --resume <id>`) in its folder. */
   const continueInTerminal = async (arg) => {
     if (switches.refuseIfOff(switches.ATTACH)) return;
     // Nothing is listed while agent view is off, so the palette offers the saved conversations of the open folders.

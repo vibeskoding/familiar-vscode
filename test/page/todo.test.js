@@ -114,7 +114,7 @@ test('header order: the button sits after the title and before the pill, a 28 bo
       const inner = document.querySelector('.header-inner');
       const ids = [...inner.children].filter((e) => !e.hidden).map((e) => e.id || e.className);
       const box = (id) => document.getElementById(id).getBoundingClientRect();
-      return { ids, todo: box('todo'), next: ['decisions', 'wide', 'bookmark'].map(box).find((b) => b.width), glyph: document.querySelector('#todo .icon').getBoundingClientRect().width };
+      return { ids, todo: box('todo'), next: box('decisions').width ? box('decisions') : box('bookmark'), glyph: document.querySelector('#todo .icon').getBoundingClientRect().width };
     })())`));
     assert.ok(m.ids.indexOf('todo') > m.ids.indexOf('title') && m.ids.indexOf('todo') < m.ids.indexOf('actions'), `order ${m.ids}`);
     assert.deepEqual(await page.evaluate('[...document.querySelector(".header-inner").children].map((e) => e.id || e.className).slice(0, 5)'), ['dir', 'gtags', 'title', 'todo', 'decisions'], 'folder, git group, title (the leftover room), task list, decisions');

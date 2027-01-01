@@ -82,7 +82,7 @@ class PanelMenu {
     };
   }
 
-  /** The keyboard's Open in Terminal: what the menu item does, under the same `controls` state, with the reason said when it is off. */
+  /** The keyboard's Open Claude TUI: what the menu item does, under the same `controls` state, with the reason said when it is off. */
   async openTerminal(entry) {
     if (this.controls(entry).terminal === 'enabled') return this.run(entry, 'terminal');
     this.sayNoTerminal(entry);
@@ -99,7 +99,7 @@ class PanelMenu {
   }
 
   /**
-   * Open in Terminal for the tab's session: its listed row, else the saved conversation of whatever folder. The command's own checks follow
+   * Open Claude TUI for the tab's session: its listed row, else the saved conversation of whatever folder. The command's own checks follow
    * (trust, a folder that is gone, open elsewhere, one start at a time).
    */
   async openInTerminal(entry) {

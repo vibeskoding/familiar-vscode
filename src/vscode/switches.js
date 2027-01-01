@@ -1,5 +1,5 @@
 'use strict';
-// The two feature switches (owner decision 2026-12-22): Open in Terminal (on by default, owner 2026-12-22) and the hand-off to the chat panel of the Claude
+// The two feature switches (owner decision 2026-12-22): Open Claude TUI (on by default, owner 2026-12-22) and the hand-off to the chat panel of the Claude
 // Code extension (off by default). Each is read from the settings on every use, never cached, so a change applies at once.
 // The menus hide the commands with `when` clauses on `config.familiar...`; this module is the code-side half: the one place
 // that says whether a feature is on and what is told when something still asks for one that is off.

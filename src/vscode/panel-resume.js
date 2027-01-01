@@ -17,7 +17,7 @@ const FIX = Object.freeze({
   noFolder: ['familiar.moveToFolder'],
   cli: ['workbench.action.openSettings', 'familiar.claudePath'],
   untrusted: ['workbench.trust.manage'],
-  // Agent view off: Open in Terminal continues the conversation as an interactive session (extension.js `continueInTerminal`).
+  // Agent view off: Open Claude TUI continues the conversation as an interactive session (extension.js `continueInTerminal`).
   agentView: ['familiar.attach'],
   agentViewKept: ['familiar.attach'],
 });

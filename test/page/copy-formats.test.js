@@ -216,7 +216,7 @@ test('320 px: a table that takes the whole message gets its two buttons above it
   const { page, done } = await open(`x\n\n${wide}\n\ny`, { width: 320 });
   try {
     const measure = `(() => { const box = document.querySelector('.tx-item.reply .md .table'); const r = (e) => e.getBoundingClientRect();
-      const copy = r(box.querySelector('[data-act="table-copy"]')); const more = r(box.querySelector('[data-act="copy-menu"]')); const table = r(box.querySelector('table')); const md = r(box.closest('.md'));
+      const copy = r(box.querySelector('[data-act="table-copy"]')); const more = r(box.querySelector('[data-act="copy-menu"]')); const table = r(box.querySelector('.table-scroll')); const md = r(box.closest('.md'));
       return { above: table.top - more.bottom, level: Math.abs(copy.top - more.top), end: more.right - table.right, spare: md.width - table.width }; })()`;
     await page.waitFor("document.querySelector('.md .table.tools-above')", { what: 'the pair above' });
     await page.frames();

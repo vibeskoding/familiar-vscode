@@ -66,7 +66,7 @@ function placeOf(tab) {
  * `deps`: life, agents (AgentsSource), data, globalState, terminals, runClaude(args, cwd), runJob(verb, id, cwd),
  * openInFamiliarPanel(session), inFolderWindow(folder, action), moveHere(session, options), moveToFolder(session), acquireLock(sessionId),
  * stopJob(row), tick(), askTimeoutMs, and optionally claim(session).
- * Open goes to the Familiar panel. Open in Terminal and everything that hands a session to the chat panel of the Claude Code
+ * Open goes to the Familiar panel. Open Claude TUI and everything that hands a session to the chat panel of the Claude Code
  * extension (or takes it back from there) run only while their setting is on (switches.js), checked on every use.
  */
 class Handoff {
@@ -321,7 +321,7 @@ class Handoff {
    * The one question for a session of a folder that is not open in this window (the chat panel resumes only this window's
    * sessions), with three ways forward, the preferred one first (VS Code shows the first button as primary): Open Its Project
    * (its folder's window opens and shows the session), Move to This Project (when this window has a folder: /cd, then the chat
-   * panel) and Open in Terminal. No decision, whether the notification is closed or the 60 s (`deps.askTimeoutMs`) pass,
+   * panel) and Open Claude TUI. No decision, whether the notification is closed or the 60 s (`deps.askTimeoutMs`) pass,
    * changes nothing. Not awaited by the click handler: it hides after a few seconds and its buttons still work from the bell.
    * Resolves once the question is settled and the chosen action ended, never rejecting.
    */
@@ -637,7 +637,7 @@ class Handoff {
 
   /**
    * A session of a folder that is not open here, opened by Retry in Chat Panel as `familiar.otherFolderOpen` says: `ask` (the default,
-   * and any unknown value) starts nothing and asks in one notification (Open Its Project, Move to This Project, and Open in Terminal
+   * and any unknown value) starts nothing and asks in one notification (Open Its Project, Move to This Project, and Open Claude TUI
    * while that is on); `currentWindow` opens it in a terminal of this window and offers the move too (it asks instead while Attach to
    * Terminal is off); `folderWindow` opens it in its folder's window; `move` moves it here at once and opens it in the chat panel.
    */

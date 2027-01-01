@@ -85,13 +85,13 @@ for (const width of [320, 400, 600, 900]) {
     }
   });
 
-  test(`${width} px: the left group reads folder, wtree, branch, diff, pull request; the right group todo, decisions, wide chat (only above 770 px), bookmark, history, approvals, new chat, menu; the diff stays`, { skip }, async () => {
+  test(`${width} px: the left group reads folder, wtree, branch, diff, pull request; the right group todo, decisions, bookmark, history, approvals, new chat, menu; the diff stays`, { skip }, async () => {
     const { page } = await open(width);
     try {
       await page.evaluate("document.getElementById('todo').hidden = false, document.getElementById('decisions').hidden = false, true");
       await page.frames();
       const shown = await page.evaluate("[...document.querySelectorAll('#dir, #gtags > *, .header-inner > .icon-button, .header-inner .actions > button')].filter((n) => !n.hidden && getComputedStyle(n).display !== 'none').map((n) => [n.id, n.getBoundingClientRect().left, n.getBoundingClientRect().right])");
-      const order = ['dir', 'gt-wt', 'gt-branch', 'pill', 'gt-pr', 'todo', 'decisions', 'wide', 'bookmark', 'history', 'approvals', 'new-chat', 'session-menu-button'];
+      const order = ['dir', 'gt-wt', 'gt-branch', 'pill', 'gt-pr', 'todo', 'decisions', 'bookmark', 'history', 'approvals', 'new-chat', 'session-menu-button'];
       assert.deepEqual(shown.map((s) => s[0]), order.filter((id) => shown.some((s) => s[0] === id)), 'order');
       for (let i = 1; i < shown.length; i += 1) assert.ok(shown[i][1] >= shown[i - 1][2] - 0.5, `${shown[i - 1][0]} and ${shown[i][0]} overlap: ${JSON.stringify(shown)}`);
       for (const id of ['dir', 'gt-branch', 'pill', 'approvals', 'session-menu-button']) assert.ok(shown.some((s) => s[0] === id), `${id} shows at ${width}: ${JSON.stringify(shown.map((s) => s[0]))}`);

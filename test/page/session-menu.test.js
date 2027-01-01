@@ -30,7 +30,7 @@ test.after(async () => {
   if (server) await server.close();
 });
 
-const LABELS = ['Open Claude TUI', 'Open Terminal', 'Rename Session', 'Fork', 'Dismiss Background', 'Change Directory', 'Add Directory', 'Manage Directory', '—', 'Compact Conversation', '—', 'Copy Title', 'Copy Session ID', 'Copy Directory', '—', 'Report Issue', 'Delete Session'];
+const LABELS = ['Open Claude TUI', 'Open Terminal', 'Rename Session', 'Fork', 'Dismiss Background', 'Change Directory', 'Add Directory', 'Manage Directory', 'Wide Chat', 'Full Width', '—', 'Compact Conversation', '—', 'Copy Title', 'Copy Session ID', 'Copy Directory', '—', 'Report Issue', 'Delete Session'];
 const KEYS = { Enter: 13, Escape: 27, Tab: 9, Home: 36, End: 35, ArrowUp: 38, ArrowDown: 40, ' ': 32 };
 const CONTROLS = { addDir: 'enabled', newChat: 'enabled', session: 'enabled', dismiss: 'enabled', terminal: 'enabled', move: 'enabled', compact: 'enabled', fork: 'enabled' };
 
@@ -71,7 +71,7 @@ test('the menu has exactly the asked items in order with three separators, menu 
     // The label is the item's own text; the shortcut beside one is not part of it.
     const got = await page.evaluate("[...document.getElementById('session-menu').children].map((e) => e.getAttribute('role') === 'separator' ? '—' : e.firstChild.textContent)");
     assert.deepEqual(got, LABELS);
-    const roles = await page.evaluate("[document.getElementById('session-menu').getAttribute('role'), document.getElementById('session-menu-button').getAttribute('aria-expanded'), [...document.querySelectorAll('#session-menu button')].every((b) => b.getAttribute('role') === 'menuitem')]");
+    const roles = await page.evaluate("[document.getElementById('session-menu').getAttribute('role'), document.getElementById('session-menu-button').getAttribute('aria-expanded'), [...document.querySelectorAll('#session-menu button')].every((b) => b.getAttribute('role') === (b.dataset.choice ? 'menuitemcheckbox' : 'menuitem'))]");
     assert.deepEqual(roles, ['menu', 'true', true]);
     const colours = await page.evaluate("(() => { const c = (i) => getComputedStyle(document.querySelector(`[data-item=${i}]`)).color; return [c('delete'), c('copyId')]; })()");
     assert.notEqual(colours[0], colours[1]);

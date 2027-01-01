@@ -1411,7 +1411,7 @@ const WINDOW_ITEMS = 60;
   build();
   chatCopy.start(showCopy);
   watchCodeSize(el.scroller, filesAbort.signal);
-  const unwatchTables = watchTables(document.body);
+  const unwatchTables = watchTables(document.body, t('tbl.region'));
   // The dialogs (Agents, Decisions) draw the same Markdown outside the list.
   const dialogCode = watchDialogCode({
     scroller: el.scroller, colour: (code, word) => colourer.colour(code, word), actions,

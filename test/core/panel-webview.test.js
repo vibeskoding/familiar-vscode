@@ -59,7 +59,6 @@ function load({ stored, version = V } = {}) {
     'pill-removed': new Element(page, 'pill-removed'),
     bookmark: new Element(page, 'bookmark', { label: labels.bookmark.label, labelOn: labels.bookmark.labelOn }, { 'aria-pressed': 'false' }),
     history: new Element(page, 'history'),
-    wide: new Element(page, 'wide', { label: 'Widen', labelOn: 'Narrow' }, { 'aria-pressed': 'false' }),
     'new-chat': new Element(page, 'new-chat', { label: labels.newChat.label, labelSoon: labels.newChat.labelSoon }, { 'aria-disabled': 'true' }),
     header: new Element(page, 'header'),
     dock: new Element(page, 'dock'),
@@ -77,9 +76,10 @@ function load({ stored, version = V } = {}) {
   elements.pill.hidden = true;
   const windowListeners = [];
   let state = stored;
-  const root = new Set();
+  const root = { dataset: {} };
+  const widthRows = ['wide', 'full'].map((choice) => new Element(page, choice, { choice }, { 'aria-checked': 'false' }));
   const context = vm.createContext({
-    document: { documentElement: { toggleAttribute: (name, on) => (on ? root.add(name) : root.delete(name)) }, body: { dataset: { protocol: String(version) } }, getElementById: (id) => elements[id], addEventListener: () => {}, hasFocus: () => true },
+    document: { documentElement: root, querySelectorAll: () => widthRows, body: { dataset: { protocol: String(version) } }, getElementById: (id) => elements[id], addEventListener: () => {}, hasFocus: () => true },
     // The pane script (src/webview/bookmarks.js) listens for `familiar:pane`; the stand-in records what the header script announces.
     ResizeObserver: class { constructor(fn) { observers.push(fn); } observe() {} },
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
@@ -97,7 +97,7 @@ function load({ stored, version = V } = {}) {
   });
   vm.runInContext(SOURCE, context);
   const host = (message) => windowListeners.filter(([type]) => type === 'message').forEach(([, fn]) => fn({ data: message }));
-  return { page, root, el: elements, custom, heights, resize: (key, px) => { heights[key] = px; observers[0]([{ target: elements[key], borderBoxSize: [{ blockSize: px }] }]); }, host, get bridge() { return context.window.familiarPanel; }, state: () => state, types: () => page.posted.map((m) => m.type), clear: () => { page.posted.length = 0; } };
+  return { page, root, widthRows, el: elements, custom, heights, resize: (key, px) => { heights[key] = px; observers[0]([{ target: elements[key], borderBoxSize: [{ blockSize: px }] }]); }, host, get bridge() { return context.window.familiarPanel; }, state: () => state, types: () => page.posted.map((m) => m.type), clear: () => { page.posted.length = 0; } };
 }
 
 const INIT = (extra = {}) => ({
@@ -285,19 +285,15 @@ test('the floating bars: the measured heights of the header and the dock are the
   assert.equal(t.page.events.filter(([type]) => type === 'familiar:layout').length, 2);
 });
 
-test('wide chat: a press asks for the other state; only the host\'s message changes the root, the button and its name', () => {
+test('chat width: only the host\'s message changes the root and the checks of the menu rows', () => {
   const t = load();
-  t.clear();
-  t.el.wide.emit('click');
-  assert.deepEqual(t.page.posted, [{ v: V, type: 'panel.setWide', wide: true }]);
-  assert.deepEqual([t.el.wide.getAttribute('aria-pressed'), [...t.root]], ['false', []]);
-  t.host({ v: V, type: 'panel.wide', wide: true });
-  assert.deepEqual([t.el.wide.getAttribute('aria-pressed'), t.el.wide.getAttribute('aria-label'), t.el.wide.title, [...t.root]], ['true', 'Narrow', 'Narrow', ['data-wide']]);
-  t.clear();
-  t.el.wide.emit('click');
-  assert.deepEqual(t.page.posted, [{ v: V, type: 'panel.setWide', wide: false }]);
-  for (const wide of ['false', 0, null, undefined]) t.host({ v: V, type: 'panel.wide', wide });
-  assert.deepEqual([...t.root], ['data-wide'], 'only a boolean counts');
-  t.host({ v: V, type: 'panel.wide', wide: false });
-  assert.deepEqual([t.el.wide.getAttribute('aria-label'), [...t.root]], ['Widen', []]);
+  const shown = () => [t.root.dataset.width, ...t.widthRows.map((row) => row.getAttribute('aria-checked'))];
+  t.host({ v: V, type: 'panel.width', width: 'wide' });
+  assert.deepEqual(shown(), ['wide', 'true', 'false']);
+  t.host({ v: V, type: 'panel.width', width: 'full' });
+  assert.deepEqual(shown(), ['full', 'false', 'true']);
+  for (const width of ['huge', 1, null, undefined]) t.host({ v: V, type: 'panel.width', width });
+  assert.deepEqual(shown(), ['full', 'false', 'true'], 'only a known width counts');
+  t.host({ v: V, type: 'panel.width', width: 'normal' });
+  assert.deepEqual(shown(), [undefined, 'false', 'false']);
 });

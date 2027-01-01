@@ -6,15 +6,18 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-76 commands and 28 settings in total.
+## [2.5.4] - 2027-01-02
+
+Each chat can be as wide as its tables need, tables with many columns scroll sideways, and a session opens in Claude TUI or in a plain terminal in its folder. 76 commands and 28 settings in total.
 
 ### Added
 
+- Chat panel: **Wide Chat** and **Full Width** in the chat's `⋯` menu. They widen the column of messages, tables, code, cards and message box from at most 720 px to at most 1080 px, or to the whole panel; pressing the checked one goes back. The choice belongs to the session and is remembered; `familiar.chatWidth` is the width of sessions without one. The line you are reading stays in view.
 - **Open Terminal**: a plain terminal in the folder a session works in now, from the session's right-click menu in the sidebar and from the `⋯` menu of its chat. It is your own default terminal profile, nothing is typed into it and the session is not touched. Every press opens a new one. A folder that is gone gets a notice instead.
-- Chat panel: **wide chat**. A button in the header lets the messages, tables, code, cards and message box use the whole panel instead of a column of at most 720 px, and a second press goes back. It is remembered in the user setting `familiar.chatWide`, every open panel follows at once, and the line you are reading stays in view. The button shows only where the panel is wide enough for it to change something.
 
 ### Changed
 
+- Chat panel: in a table, Markdown or CSV, a short value such as a date, an amount, an id or a short name stays on one line, and longer text wraps only down to about 16 characters. A table that then does not fit scrolls sideways in its own box, fading out at the side that has more; the box takes the keyboard while it scrolls.
 - **Open in Terminal** is now called **Open Claude TUI** (**Open This Session in Terminal**: **Open Claude TUI of This Session**), and other buttons and notices that open Claude Code's own screen say Claude TUI. Command ids, settings and Ctrl+Shift+T are unchanged.
 
 ### Security

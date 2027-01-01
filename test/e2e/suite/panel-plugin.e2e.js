@@ -1,7 +1,7 @@
 'use strict';
 // The plugin panel in a real window: what plugins of the CLI draw above its input box is read once when a tab of a session at rest opens, and
-// shown in a tray behind the message box; the button of the box hides it, a drawn button of a plugin opens the session in a terminal. Where no
-// screen can be read (Windows) there is no tray.
+// shown in a tray behind the message box; the button of the box hides it, a drawn button is pressed in the session, and a panel the CLI hides
+// is shown by the button. None of it opens a terminal for the user. Where no screen can be read (Windows) there is no tray.
 const assert = require('node:assert/strict');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const vscode = require('vscode');
@@ -29,7 +29,7 @@ describe('Chat panel: the plugin panel', needs('e2', 'e3', 'e4'), () => {
   });
   after(() => session.close());
 
-  itReadable('a tab of a session at rest shows what its plugins draw, as text, hides it and opens the terminal', async () => {
+  itReadable('a tab of a session at rest shows what its plugins draw, as text, hides it, presses a button and shows a panel the CLI hides, with no terminal', async () => {
     session.addBackground(ROW);
     session.setAgent(ROW.id, { mode: 'default', band: BAND });
     seed(ROW, basicConversation);
@@ -45,9 +45,18 @@ describe('Chat panel: the plugin panel', needs('e2', 'e3', 'e4'), () => {
     await page.click('#plg-toggle');
     await page.wait('the hidden tray', (d) => d.getElementById('plugin-panel').hidden && d.getElementById('plg-toggle').title === 'Show plugin panel, 67%');
     await page.click('#plg-toggle');
-    const terminals = vscode.window.terminals.length;
+    await page.wait('the tray again', (d) => !d.getElementById('plugin-panel').hidden);
+    const active = vscode.window.activeTerminal;
     await page.click('#plugin-panel .plg-btn');
-    await waitFor('the terminal', () => vscode.window.terminals.length > terminals);
-    assert.deepEqual(inputActivity().filter((entry) => entry.kind === 'frame'), [], 'nothing was typed into the session');
+    await page.wait('the button as the plugin left it', (d) => d.querySelector('#plugin-panel .plg-btn').textContent === 'pressed');
+    // The user hides the panel in the CLI, in a terminal or on the phone.
+    session.setAgent(ROW.id, { bandHidden: true });
+    await page.click('#plg-toggle');
+    await page.wait('the hidden tray', (d) => d.getElementById('plugin-panel').hidden);
+    await page.click('#plg-toggle');
+    await page.wait('the panel the CLI hid', (d) => !d.getElementById('plugin-panel').hidden && d.getElementById('plg-toggle').getAttribute('aria-busy') === 'false' && d.querySelector('#plugin-panel .plg-btn') !== null && d.querySelector('#plg-toggle').title === 'Hide plugin panel');
+    await waitFor('the keys', () => inputActivity().some((entry) => entry.frame === 'pluginPanel'));
+    assert.deepEqual(inputActivity().filter((entry) => entry.kind === 'frame').map((entry) => entry.frame), ['click', 'pluginPanel'], 'one click and the two keys, nothing else');
+    assert.equal(vscode.window.activeTerminal, active, 'no terminal was shown to the user');
   });
 });

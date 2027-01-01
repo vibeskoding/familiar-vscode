@@ -39,7 +39,7 @@ const press = (page, label) => page.inner((d, w, wanted) => {
   return Boolean(button);
 }, label);
 
-const options = process.platform === 'win32' ? { skip: 'the approval hook is not available on Windows' } : needs('e2', 'e3', 'e4', 'e5', 'e7');
+const options = process.platform === 'win32' ? { skip: 'the approval hook is not available on Windows' } : needs('e2', 'e3', 'e4', 'e5');
 
 describe('Chat panel: the plan card', options, () => {
   let page;

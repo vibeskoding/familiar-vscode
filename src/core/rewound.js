@@ -9,6 +9,7 @@ const { boxText, boxHolds } = require('./prompt-box');
 const { typedText } = require('./message-images');
 const { fold, wordsOf, holdsWords } = require('./reply-match');
 const { E } = require('./transcript-index');
+const { aboveBand } = require('./screen-reply');
 
 const PROMPT = '❯';
 const RULE = /^─{10,}/;
@@ -67,7 +68,7 @@ function readRewound(rows) {
   if (rows.some((row) => RECALL_RULE.test(row.text))) return { box: '' };
   const box = boxText(rows);
   if (!box) return box === undefined ? undefined : { box: '' };
-  const above = rows.slice(0, boxTop(rows));
+  const above = rows.slice(0, aboveBand(rows, boxTop(rows)));
   const { prompts, after } = messagesIn(above);
   return { box, prompts, reply: above.slice(after).map((row) => row.text).join('\n'), whole: above.some((row) => BANNER.test(row.text)) };
 }

@@ -272,6 +272,7 @@ function activate(context) {
     // A tab opened or closed: the views mark it, and the other windows learn at once where the session is now (needs-notice.js).
     context, life, data, folders, onChange: () => { redraw(); beatSoon(); }, input: panelInput, cli: () => probe.result, starter, allSessions: historySource, configDir: host.configDir(),
     jobs: { run: runJob, claim: (s) => removals.cancel(s), refresh: () => { forceFresh = true; tick(); } },
+    readSaved: () => ensureProjects(),
     index: { has: (file) => searchIndex.has(file), messages: (file) => searchIndex.messages(file) },
     // The /mcp view's Approve: the plain CLI in the session's folder, which asks to approve a pending .mcp.json server (mcp.md, "Server status").
     // No prompt and no flag: the user answers the CLI's own dialogs. One terminal per folder, shown again while it is open.
@@ -962,6 +963,7 @@ function activate(context) {
     'familiar.panel.focusComposer': () => panels.focusActive('composer'),
     'familiar.panel.history': () => panels.focusActive('history'),
     'familiar.panel.escape': () => panels.escapeActive(),
+    'familiar.panel.terminal': () => panels.terminalActive(),
     'familiar.openDrawingPreview': (uri) => panels.openDrawingPreview(uri),
     'familiar.openInChatPanel': gated(switches.OFFICIAL_PANEL, async (arg) => {
       const s = await pick(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);

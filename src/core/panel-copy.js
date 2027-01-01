@@ -31,6 +31,8 @@ const COPY = Object.freeze({
   'addDir.pick.button': 'Add Directory',
   'smn.button': 'Session actions',
   'smn.terminal': 'Open in Terminal',
+  'smn.terminal.key': 'Ctrl+T',
+  'smn.terminal.key.mac': 'Cmd+T',
   'smn.rename': 'Rename Session',
   'smn.fork': 'Fork',
   'smn.dismiss': 'Dismiss Background',

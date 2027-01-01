@@ -1326,6 +1326,17 @@ code {
   outline-offset: calc(-1 * var(--familiar-focus-width));
 }
 
+/* The shortcut at the end of an item's row. */
+.smn-key {
+  float: inline-end;
+  margin-inline-start: var(--familiar-ui-row-pad-x);
+  color: var(--familiar-muted);
+}
+
+.smn-key[hidden] {
+  display: none;
+}
+
 .smn-item[aria-disabled="true"] {
   opacity: var(--familiar-disabled-opacity);
   cursor: default;

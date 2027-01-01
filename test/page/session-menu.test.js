@@ -8,11 +8,13 @@ const fs = require('fs');
 const path = require('path');
 const browser = require('./browser');
 const { DARK } = require('./dark-theme');
+const { composerSession } = require('../support/composer-session');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
 browser.requireBrowser(test, executable);
 const SHOTS = process.env.FAMILIAR_SHOTS;
+const SESSION_MESSAGE = { type: 'composer.session', ...composerSession() };
 let chrome;
 let server;
 
@@ -32,10 +34,11 @@ const LABELS = ['Open in Terminal', 'Rename Session', 'Fork', 'Dismiss Backgroun
 const KEYS = { Enter: 13, Escape: 27, Tab: 9, Home: 36, End: 35, ArrowUp: 38, ArrowDown: 40, ' ': 32 };
 const CONTROLS = { addDir: 'enabled', newChat: 'enabled', session: 'enabled', dismiss: 'enabled', terminal: 'enabled', move: 'enabled', compact: 'enabled', fork: 'enabled' };
 
-async function open(width, controls = CONTROLS) {
+async function open(width, controls = CONTROLS, platform) {
   const page = await browser.openPage(chrome, server, { width, height: 700, theme: 'vscode-dark' });
   const sent = [];
   page.onMessage = (m) => sent.push(m);
+  if (platform) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(navigator, 'platform', { get: () => ${JSON.stringify(platform)} });` });
   await browser.load(page);
   await page.evaluate(`Object.entries(${JSON.stringify({ ...DARK, '--vscode-errorForeground': '#f85149' })}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
   await page.post({ type: 'init', state: { title: 'A very long session title that has to be cut with an ellipsis' }, diff: null, controls });
@@ -65,7 +68,8 @@ test('the menu has exactly the asked items in order with three separators, menu 
   try {
     assert.equal(await hidden(page, 'session-menu'), true);
     await page.evaluate("document.getElementById('session-menu-button').click(), true");
-    const got = await page.evaluate("[...document.getElementById('session-menu').children].map((e) => e.getAttribute('role') === 'separator' ? '—' : e.textContent)");
+    // The label is the item's own text; the shortcut beside one is not part of it.
+    const got = await page.evaluate("[...document.getElementById('session-menu').children].map((e) => e.getAttribute('role') === 'separator' ? '—' : e.firstChild.textContent)");
     assert.deepEqual(got, LABELS);
     const roles = await page.evaluate("[document.getElementById('session-menu').getAttribute('role'), document.getElementById('session-menu-button').getAttribute('aria-expanded'), [...document.querySelectorAll('#session-menu button')].every((b) => b.getAttribute('role') === 'menuitem')]");
     assert.deepEqual(roles, ['menu', 'true', true]);
@@ -217,6 +221,52 @@ test('Manage Directory: a dialog with the primary and added directories, live, w
     await page.frames();
     assert.equal(await hidden(page, 'dirs-layer'), false, 'the sidebar can open it');
     assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await page.close();
+  }
+});
+
+/** The shortcut on the Open in Terminal item as a user and a screen reader get it: what is shown, and what is announced. */
+const shortcut = (page) => page.evaluate("(() => { const item = document.querySelector('[data-item=terminal]'); const key = item.querySelector('.smn-key'); return { shown: key.getClientRects().length > 0, text: key.textContent, hidden: key.getAttribute('aria-hidden'), announced: item.getAttribute('aria-keyshortcuts') }; })()");
+
+for (const [platform, text, announced] of [['Linux x86_64', 'Ctrl+T', 'Control+T'], ['Win32', 'Ctrl+T', 'Control+T'], ['MacIntel', 'Cmd+T', 'Meta+T']]) {
+  test(`Open in Terminal names its shortcut on ${platform} on one row at 320 px, and none while the setting is off`, { skip }, async () => {
+    const { page } = await open(320, CONTROLS, platform);
+    try {
+      await page.evaluate("document.getElementById('session-menu-button').click(), true");
+      assert.deepEqual(await shortcut(page), { shown: true, text, hidden: 'true', announced });
+      const [first, second] = await page.evaluate("['terminal', 'rename'].map((i) => document.querySelector(`[data-item=${i}]`).getBoundingClientRect().height)");
+      assert.equal(first, second, 'the shortcut does not wrap the row');
+      assert.equal(await page.evaluate("document.querySelectorAll('#session-menu .smn-key').length"), 1, 'no other item has one');
+      await shot(page, `session-menu-shortcut-${platform.split(' ')[0]}`);
+      await page.post({ type: 'controls', terminal: 'off' });
+      await page.frames();
+      assert.deepEqual(await shortcut(page), { shown: false, text, hidden: 'true', announced: null });
+      // Off for another reason (open somewhere else) the key is still bound, and pressing it says that reason.
+      await page.post({ type: 'controls', terminal: 'none' });
+      await page.frames();
+      assert.deepEqual(await shortcut(page), { shown: true, text, hidden: 'true', announced });
+      assert.deepEqual(await page.evaluate('window.__errors'), []);
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+test('Ctrl+T and Cmd+T in the message box are left to the window: no handler of the page takes them and nothing is posted', { skip }, async () => {
+  const { page, sent } = await open(600);
+  try {
+    await page.post(SESSION_MESSAGE);
+    await page.frames();
+    await page.evaluate("window.__taken = [], window.addEventListener('keydown', (e) => window.__taken.push([e.key, e.defaultPrevented])), document.getElementById('cmp-text').focus(), true");
+    sent.length = 0;
+    for (const modifiers of [2, 4]) {
+      for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 't', code: 'KeyT', windowsVirtualKeyCode: 84, modifiers });
+    }
+    await page.frames();
+    assert.deepEqual(await page.evaluate('window.__taken'), [['t', false], ['t', false]]);
+    assert.deepEqual(sent, []);
+    assert.equal(await page.evaluate('document.activeElement.id'), 'cmp-text');
   } finally {
     await page.close();
   }

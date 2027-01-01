@@ -8,7 +8,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [2.5.3] - 2027-01-01
 
-Switching the permission mode no longer asks first, except where it can end in Bypass, and no question opens a system dialog any more. 74 commands and 27 settings in total.
+Switching the permission mode no longer asks first, except where it can end in Bypass, and no question opens a system dialog any more, and Ctrl+T (Cmd+T on a Mac) opens the session of a chat in a terminal. 75 commands and 27 settings in total.
+
+### Added
+
+- Chat panel: **Ctrl+T** (**Cmd+T** on a Mac) opens the session of the chat you are in in a terminal, on that session's own Claude Code screen, and you can type at once; the chat stays open. It is the keyboard way to **Open in Terminal** of the chat's `⋯` menu, which now names the key, and a command of its own, **Open This Session in Terminal**. When it cannot work, a notice says why. With `familiar.attachInTerminal.enabled` off, and everywhere outside a Familiar chat, the key does what it always did in Visual Studio Code.
 
 ### Changed
 

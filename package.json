@@ -192,6 +192,12 @@
         "when": "activeWebviewPanelId == 'familiar.panel' && !sideBarFocus && !auxiliaryBarFocus && !panelFocus"
       },
       {
+        "command": "familiar.panel.terminal",
+        "key": "ctrl+t",
+        "mac": "cmd+t",
+        "when": "activeWebviewPanelId == 'familiar.panel' && !sideBarFocus && !auxiliaryBarFocus && !panelFocus && !terminalFocus && config.familiar.attachInTerminal.enabled"
+      },
+      {
         "command": "familiar.panel.escape",
         "key": "escape",
         "when": "familiar.panelActive && !sideBarFocus && !auxiliaryBarFocus && !panelFocus && !inputFocus && !editorTextFocus && !inQuickOpen && !notificationCenterVisible && !webviewFindWidgetVisible"
@@ -264,6 +270,11 @@
         "title": "Show Chat History",
         "category": "Familiar",
         "icon": "$(history)"
+      },
+      {
+        "command": "familiar.panel.terminal",
+        "title": "Open This Session in Terminal",
+        "category": "Familiar"
       },
       {
         "command": "familiar.switchSession",
@@ -1068,6 +1079,10 @@
         },
         {
           "command": "familiar.panel.history",
+          "when": "activeWebviewPanelId == 'familiar.panel'"
+        },
+        {
+          "command": "familiar.panel.terminal",
           "when": "activeWebviewPanelId == 'familiar.panel'"
         },
         {

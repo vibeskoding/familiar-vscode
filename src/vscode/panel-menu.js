@@ -11,7 +11,7 @@ const addedDirs = require('../core/added-dirs');
 const panelProtocol = require('../core/panel-protocol');
 const panelCopy = require('../core/panel-copy');
 const panelFollow = require('../core/panel-follow');
-const { cliMessage, isTrusted } = require('./cli');
+const { cliMessage, isTrusted, requireTrust } = require('./cli');
 const notify = require('./notify');
 const { REASONS, queuedLine } = require('../core/session-events');
 const switches = require('./switches');
@@ -76,6 +76,25 @@ class PanelMenu {
       compact: this.compactable(entry) ? 'enabled' : 'none',
       fork: this.fork.stateOf(entry, this.panels.sessionRows(entry.state.sessionId)),
     };
+  }
+
+  /** The keyboard's Open in Terminal: what the menu item does, under the same `controls` state, with the reason said when it is off. */
+  async openTerminal(entry) {
+    // A saved conversation has its row only once the projects are read, which nothing has asked for while their views never showed.
+    if (entry.state.sessionId && !this.rowOf(entry)) await this.panels.readSaved();
+    if (entry.disposed) return undefined;
+    if (this.controls(entry).terminal === 'enabled') return this.run(entry, 'terminal');
+    this.sayNoTerminal(entry);
+    return undefined;
+  }
+
+  /** One notice for why `controls(entry).terminal` is not `enabled`, in the order `controls` decides it. O(rows). */
+  sayNoTerminal(entry) {
+    if (switches.refuseIfOff(switches.ATTACH)) return;
+    const row = this.rowOf(entry);
+    if (!row) notify.info(panelCopy.copy(entry.state.sessionId ? 'smn.off.session' : 'cmd.starting'));
+    else if (row.inPanel || row.inOtherWindow) notify.info(panelCopy.copy('smn.off.elsewhere'));
+    else requireTrust('Opening a session in a terminal');
   }
 
   /** Whether `/compact` can be typed into this session: the composer's own rule (a running job that is not read only). O(1). */

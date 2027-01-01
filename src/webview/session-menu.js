@@ -3,6 +3,7 @@
 // (panel-html.js); this script opens and closes it, switches items off with the reason, and posts the item's name. It never
 // waits for the host: the menu opens at once with the last known state and the host's answer updates it.
 const { createModal } = require('./modal');
+const { isMac } = require('../core/link-gesture');
 
 const TOAST_MS = 1500;
 
@@ -17,6 +18,9 @@ const REASONS = Object.freeze({
   fork: { none: 'fork', untrusted: 'untrusted', outside: 'outside', busy: 'forking' },
 });
 
+/** The default binding of `familiar.panel.terminal` as `aria-keyshortcuts` names it, per platform. */
+const TERMINAL_SHORTCUT = Object.freeze({ mac: 'Meta+T', other: 'Control+T' });
+
 /** Wire the menu inside `root` (the panel element; `post(type, payload)` talks to the host). Does nothing when the page has no menu. */
 function mountSessionMenu({ root, post, protocol }) {
   const byId = (id) => root.querySelector(`#${id}`);
@@ -30,6 +34,9 @@ function mountSessionMenu({ root, post, protocol }) {
   const add = byId('dirs-add');
   const terminal = byId('dirs-terminal');
   const items = [...menu.querySelectorAll('[role="menuitem"]')];
+  const shortcut = menu.querySelector('.smn-key');
+  const platform = isMac(navigator.platform) ? 'mac' : 'other';
+  if (shortcut) shortcut.textContent = shortcut.dataset[platform];
   let controls = {};
   let toastTimer;
 
@@ -51,6 +58,16 @@ function mountSessionMenu({ root, post, protocol }) {
     for (const item of items) gate(item, item.dataset.gate);
     gate(add, 'addDir');
     gate(terminal, 'terminal');
+    showShortcut();
+  }
+
+  /** The key does its VS Code job while Open in Terminal is off, so the item names none then. */
+  function showShortcut() {
+    if (!shortcut) return;
+    const item = shortcut.parentElement;
+    shortcut.hidden = controls.terminal === 'off';
+    if (shortcut.hidden) item.removeAttribute('aria-keyshortcuts');
+    else item.setAttribute('aria-keyshortcuts', TERMINAL_SHORTCUT[platform]);
   }
 
   // An item the host switched off altogether (Report Issue with reporting off) is hidden and not part of the keyboard order.

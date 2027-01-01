@@ -67,6 +67,7 @@ const SUITE_RULES = [
   [/idle|heartbeat/, ['panel-idle']],
   [/load|boot/, ['panel-loads']],
   [/composer|mode-screen/, ['panel-mode']],
+  [/panel-menu|session-menu|terminal/, ['panel-terminal']],
   [/extension|heartbeat|^panel\.js$/, ['reload']],
 ];
 

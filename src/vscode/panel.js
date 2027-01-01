@@ -124,10 +124,12 @@ class ChatPanels {
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
    * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `jobs` (`{ run, claim, refresh }` for the session menu, see PanelMenu), `diffOptions` (see PanelDiffs), `gitOptions` (see GitInfo: a `lookup` for the pull request, `debounceMs`); `cli()` is the CLI version probe result.
    */
-  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, jobs, sessionEvents = new SessionEvents(), goneReason, openCli }) {
+  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, jobs, sessionEvents = new SessionEvents(), goneReason, openCli, readSaved = async () => {} }) {
     this.context = context;
     /** Opens a terminal running the plain CLI in a folder (extension.js `Terminals`): the /mcp view's Approve. */
     this.openCli = openCli;
+    /** Reads the saved conversations of every project once, so that a tab of one has its row (extension.js). */
+    this.readSaved = readSaved;
     this.sessionEvents = sessionEvents;
     this.goneReason = goneReason;
     /** The tabs a dismiss closed (session id to tab state), so that its undo brings them back. */
@@ -823,6 +825,12 @@ class ChatPanels {
     if (!entry) return false;
     this.post(entry, panelProtocol.message(target === 'history' ? 'history.toggle' : 'composer.focus'));
     return true;
+  }
+
+  /** The Ctrl+T keybinding: the session of the active Familiar tab in a terminal; nothing when no Familiar tab is the active one. O(open tabs). */
+  terminalActive() {
+    const entry = this.frontEntry();
+    return entry ? this.menu.openTerminal(entry) : undefined;
   }
 
   /**

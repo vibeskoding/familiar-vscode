@@ -5,7 +5,7 @@ const { visibleLine } = require('../core/visible-text');
 const protocol = require('../core/panel-protocol');
 const { imageRefs, locate, readPicture } = require('./reply-images');
 const { isPosition } = require('../core/image-viewer');
-const { toolPlace } = require('../core/preview-entries');
+const { toolPlace } = require('./preview-entries');
 
 const NOOP = () => {};
 

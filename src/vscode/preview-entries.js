@@ -6,7 +6,7 @@
 // Complexity: `entriesOf` is O(length of the text) per fact; `add` is O(1); `list` is O(entries) after a change and O(1) otherwise.
 const path = require('path');
 const { Marked } = require('marked');
-const { localImageRef, refKey } = require('./image-ref');
+const { localImageRef, refKey } = require('../core/image-ref');
 const { langOf } = require('../webview/renderers/detect-input');
 
 /** The tools whose input names a file they write. */

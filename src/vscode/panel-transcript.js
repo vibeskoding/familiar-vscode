@@ -29,7 +29,7 @@ const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 const { PanelMedia } = require('./panel-media');
 const { SessionWalk } = require('./preview-walk');
-const { sentPlace } = require('../core/preview-entries');
+const { sentPlace } = require('./preview-entries');
 const { formatFor } = require('../webview/renderers/registry');
 const { revealFolder } = require('./reveal-folder');
 

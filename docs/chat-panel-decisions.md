@@ -874,7 +874,7 @@ The first two walls and the renaming are tested with the parser step taken out (
 
 | Rule | How |
 |---|---|
-| Order and identity of a chat's list | The order of the chat (`src/core/preview-entries.js`); one file once, at its newest place; the same picture twice in a row once |
+| Order and identity of a chat's list | The order of the chat (`src/vscode/preview-entries.js`); one file once, at its newest place; the same picture twice in a row once |
 | What is listed | Pictures sent; pictures in tool results (a picture a tool read from a path is that file, and the chat's copy once it is gone or outside the project); drawable fenced blocks of replies; files written by a tool or linked by a reply that are pictures or that a format draws. Paths only mentioned in prose, and Markdown tables, are not listed |
 | When it is built | When the viewer first asks, not when a chat opens; then only what was appended, and the last entry again. A large chat that shows its end first is indexed to its start before it is listed. A rewind or a new file reads it anew |
 | Read-ahead | One entry each way is held, nothing else; never a file that waits for **Show**, and no file or transcript record above 16 MB (the step itself has no limit) |

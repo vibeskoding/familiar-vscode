@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const panelCopy = require('../core/panel-copy');
-const { EntryList, entriesOf, isViewable } = require('../core/preview-entries');
+const { EntryList, entriesOf, isViewable } = require('./preview-entries');
 const { pictureUrl } = require('../core/image-viewer');
 const { blockTitle, isSourceOnly } = require('../core/preview-viewer');
 const { inspect } = require('../core/file-target');

@@ -70,7 +70,7 @@ class LoginState {
     this.configured = configured;
     if (!first) this.changedAt = this.clock();
     await this.remember(configured);
-    loginEnv.setStale(loginEnv.staleNames({ env: this.env(), configured, removed: this.removedSince() }));
+    loginEnv.setStale(loginEnv.staleNames({ env: this.env(), configured }));
     // The first look only takes note: the CLI is asked when something changes, and what it says then is compared with the time before.
     if (first) return;
     const key = await this.accountKey();

@@ -1,14 +1,30 @@
 'use strict';
 // The environment of the programs Familiar starts (no `vscode` import). Visual Studio Code may have inherited a credential of an earlier login: it was
-// started from a session's shell, or the settings held the variable and no longer do. Passed on, it would win over the login of now
+// started from a session's shell, which carries what the settings held then. Passed on, it would win over the login of now
 // (https://code.claude.com/docs/en/authentication#authentication-precedence, read 2027-01-01), so it is left out. One the user's own shell exports stays.
 // The extension host's own `process.env` is never changed: other extensions share it. Names only; no value is read, kept or compared.
 
-/** The variables of a settings `env` block (or of an environment) that choose the credential or the address requests go to. No require here: host.js loads this file. */
+/*
+ * The variables of a settings `env` block (or of an environment) that make up a login (https://code.claude.com/docs/en/env-vars, read 2027-01-01).
+ * No require here: host.js loads this file.
+ */
+/** These choose the credential, the provider or the address requests go to: one of them left over is what tells that a login is. */
 const CREDENTIAL_VARIABLES = Object.freeze([
-  'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_BASE_URL',
-  'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY',
+  'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_REFRESH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID',
+  'ANTHROPIC_AWS_API_KEY', 'ANTHROPIC_FOUNDRY_API_KEY', 'ANTHROPIC_FOUNDRY_AUTH_TOKEN', 'AWS_BEARER_TOKEN_BEDROCK',
+  'ANTHROPIC_BASE_URL', 'ANTHROPIC_AWS_BASE_URL', 'ANTHROPIC_BEDROCK_BASE_URL', 'ANTHROPIC_BEDROCK_MANTLE_BASE_URL', 'ANTHROPIC_FOUNDRY_BASE_URL',
+  'ANTHROPIC_GOOGLE_CLOUD_BASE_URL', 'ANTHROPIC_VERTEX_BASE_URL', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD',
+  'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_VERTEX',
 ]);
+/** These belong to such a login and go with it, and say nothing by themselves: headers (which can carry an authorization), certificates, identifiers, flags. */
+const COMPANION_VARIABLES = Object.freeze([
+  'ANTHROPIC_CUSTOM_HEADERS', 'CLAUDE_CODE_CLIENT_CERT', 'CLAUDE_CODE_CLIENT_KEY', 'CLAUDE_CODE_CLIENT_KEY_PASSPHRASE', 'CLAUDE_CODE_OAUTH_SCOPES',
+  'ANTHROPIC_ORGANIZATION_ID', 'ANTHROPIC_WORKSPACE_ID', 'ANTHROPIC_AWS_WORKSPACE_ID', 'ANTHROPIC_FOUNDRY_RESOURCE', 'ANTHROPIC_GOOGLE_CLOUD_PROJECT',
+  'ANTHROPIC_GOOGLE_CLOUD_LOCATION', 'ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID', 'ANTHROPIC_VERTEX_PROJECT_ID', 'CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH',
+  'CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH', 'CLAUDE_CODE_SKIP_BEDROCK_AUTH', 'CLAUDE_CODE_SKIP_FOUNDRY_AUTH', 'CLAUDE_CODE_SKIP_MANTLE_AUTH',
+  'CLAUDE_CODE_SKIP_VERTEX_AUTH',
+]);
+const LOGIN_VARIABLES = Object.freeze([...CREDENTIAL_VARIABLES, ...COMPANION_VARIABLES]);
 /** Set in the shell of a command a session runs: what such a shell passed on is the session's, not the user's. */
 const SESSION_MARKERS = Object.freeze(['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID']);
 
@@ -16,13 +32,14 @@ const SESSION_MARKERS = Object.freeze(['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID']);
 let stale = [];
 
 /**
- * Which credential variables of `env` are left over. `configured` are the names the user settings set now (the CLI applies those itself), `removed` the
- * names they held and no longer do. One left-over variable takes the rest with it: a token and the address it belongs to must not be split. O(names).
+ * Which login variables of `env` are left over: those a session's shell passed on that the user settings do not set now (`configured`: the CLI applies
+ * those itself). A token and what belongs to it must not be split, so they go together; companions alone are the user's. A variable the settings held
+ * once is not dropped for that: without a session marker it is as likely the user's own export, which stays. O(names).
  */
-function staleNames({ env, configured = [], removed = [] }) {
-  const own = CREDENTIAL_VARIABLES.filter((name) => env[name] !== undefined && !configured.includes(name));
-  const inherited = SESSION_MARKERS.some((marker) => env[marker] !== undefined);
-  return own.some((name) => inherited || removed.includes(name)) ? own : [];
+function staleNames({ env, configured = [] }) {
+  if (!SESSION_MARKERS.some((marker) => env[marker] !== undefined)) return [];
+  const own = LOGIN_VARIABLES.filter((name) => env[name] !== undefined && !configured.includes(name));
+  return own.some((name) => CREDENTIAL_VARIABLES.includes(name)) ? own : [];
 }
 
 function setStale(names) {
@@ -43,4 +60,4 @@ function terminalEnv(given) {
   return { ...given, ...Object.fromEntries(stale.map((name) => [name, null])) };
 }
 
-module.exports = { CREDENTIAL_VARIABLES, SESSION_MARKERS, staleNames, setStale, current, terminalEnv };
+module.exports = { CREDENTIAL_VARIABLES, COMPANION_VARIABLES, LOGIN_VARIABLES, SESSION_MARKERS, staleNames, setStale, current, terminalEnv };

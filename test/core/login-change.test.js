@@ -13,15 +13,25 @@ test.after(cleanup);
 
 const memento = (map = new Map()) => ({ map, get: (k) => map.get(k), update: async (k, v) => { map.set(k, v); } });
 
-test('a variable the user\'s shell exports stays; one a session\'s shell passed on, or the settings removed, is left out with the rest', () => {
-  const { staleNames } = loginEnv;
+test('a variable the user\'s shell exports stays; one a session\'s shell passed on is left out with what belongs to it', () => {
+  const { staleNames, CREDENTIAL_VARIABLES, COMPANION_VARIABLES } = loginEnv;
   const env = { ANTHROPIC_AUTH_TOKEN: 'made-up', ANTHROPIC_BASE_URL: 'http://gateway.invalid', PATH: '/bin' };
   assert.deepEqual(staleNames({ env }), []);
-  assert.deepEqual(staleNames({ env, removed: ['ANTHROPIC_AUTH_TOKEN'] }), ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL']);
   assert.deepEqual(staleNames({ env: { ...env, CLAUDECODE: '1' } }), ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL']);
   assert.deepEqual(staleNames({ env: { ...env, CLAUDE_CODE_SESSION_ID: 'x' }, configured: ['ANTHROPIC_BASE_URL'] }), ['ANTHROPIC_AUTH_TOKEN'], 'what the settings set now the CLI applies itself');
   assert.deepEqual(staleNames({ env: { CLAUDECODE: '1' } }), []);
-  assert.deepEqual(staleNames({ env: {}, removed: ['ANTHROPIC_API_KEY'] }), []);
+  // Each name alone: a credential, provider or address tells that a login is left over; what only belongs to one does not, and goes with it.
+  for (const name of CREDENTIAL_VARIABLES) {
+    assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', [name]: 'made-up' } }), [name], name);
+    assert.deepEqual(staleNames({ env: { [name]: 'made-up' } }), [], `${name} of the user's own shell`);
+  }
+  for (const name of COMPANION_VARIABLES) {
+    assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', [name]: 'made-up' } }), [], name);
+    assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ANTHROPIC_AUTH_TOKEN: 'made-up', [name]: 'made-up' } }), ['ANTHROPIC_AUTH_TOKEN', name], name);
+  }
+  for (const name of ['ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_FOUNDRY_API_KEY', 'AWS_BEARER_TOKEN_BEDROCK', 'ANTHROPIC_BEDROCK_BASE_URL', 'ANTHROPIC_VERTEX_BASE_URL', 'ANTHROPIC_FOUNDRY_BASE_URL']) {
+    assert.ok(loginEnv.LOGIN_VARIABLES.includes(name), name);
+  }
 });
 
 test('the environment passed on lacks the left-over variables only, the host\'s own stays as it is, a terminal is told to remove them', () => {
@@ -51,7 +61,8 @@ function world({ env = {}, who = () => ({ how: 'claude', source: 'claude.ai' }),
 
 test('nothing is reported while the files stay; a new stored login and a removed variable are, each once', async () => {
   let account = { how: 'token', source: 'ANTHROPIC_AUTH_TOKEN', host: 'gateway.invalid' };
-  const env = { ANTHROPIC_AUTH_TOKEN: 'made-up' };
+  // Visual Studio Code was started from a session's shell.
+  const env = { ANTHROPIC_AUTH_TOKEN: 'made-up', CLAUDECODE: '1' };
   const w = world({ env, who: () => account });
   w.write('settings.json', { env: { ANTHROPIC_AUTH_TOKEN: 'made-up', ANTHROPIC_BASE_URL: 'http://gateway.invalid' } });
   await w.state.check();
@@ -67,17 +78,19 @@ test('nothing is reported while the files stay; a new stored login and a removed
   assert.ok(w.state.changedAt > before);
   assert.deepEqual(w.state.removedSince(before).sort(), ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL']);
   assert.deepEqual(w.state.removedSince(w.clock.t), []);
-  assert.deepEqual(loginEnv.current(env), {}, 'the inherited token is not passed on any more');
+  assert.deepEqual(loginEnv.current(env), { CLAUDECODE: '1' }, 'the inherited token is not passed on any more');
   assert.ok(!JSON.stringify([...w.store.map]).includes('made-up'), 'names and times only');
   assert.ok(!JSON.stringify([...w.store.map]).includes('example.test'));
 });
 
-test('a removal is still known after a restart, and forgotten when the variable is set again', async () => {
+test('a removal is still known after a restart, and forgotten when the variable is set again; a user\'s own export of it stays', async () => {
   const store = memento(new Map([[STORE_KEY, { names: ['ANTHROPIC_API_KEY'], removed: {} }]]));
-  const w = world({ store });
+  const env = { ANTHROPIC_API_KEY: 'made-up, the user\'s own' };
+  const w = world({ store, env });
   w.write('settings.json', {});
   await w.state.check();
   assert.deepEqual(w.state.removedSince(0), ['ANTHROPIC_API_KEY']);
+  assert.equal(loginEnv.current(env), env);
   w.write('settings.json', { env: { ANTHROPIC_API_KEY: 'made-up' } });
   await w.state.check();
   assert.deepEqual(w.state.removedSince(0), []);

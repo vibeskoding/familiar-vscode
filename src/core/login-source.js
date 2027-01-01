@@ -5,7 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { boundedText } = require('./claude-settings');
-const { CREDENTIAL_VARIABLES } = require('./login-env');
+const { LOGIN_VARIABLES } = require('./login-env');
 
 const CREDENTIALS_FILE = '.credentials.json';
 
@@ -20,12 +20,12 @@ async function readJson(file) {
   }
 }
 
-/** The names of the credential variables the settings files set, sorted; an unreadable or missing file sets none. O(files). */
+/** The names of the login variables the settings files set, sorted; an unreadable or missing file sets none. O(files). */
 async function settingsCredentialNames(files, { read = readJson } = {}) {
   const found = new Set();
   for (const parsed of await Promise.all(files.map((file) => read(file)))) {
     const env = parsed && parsed.env;
-    if (isObject(env)) for (const name of CREDENTIAL_VARIABLES) if (Object.prototype.hasOwnProperty.call(env, name)) found.add(name);
+    if (isObject(env)) for (const name of LOGIN_VARIABLES) if (Object.prototype.hasOwnProperty.call(env, name)) found.add(name);
   }
   return [...found].sort();
 }
@@ -39,7 +39,7 @@ async function credentialsTime(configDir, { stat = fs.promises.stat } = {}) {
   }
 }
 
-/** A stamp of the login on disk for the user's own settings: equal while the stored login and the chosen variables are the same ones. */
+/** A stamp of the login on disk for the user's own settings: equal while the stored login and the login variables are the same ones. */
 async function loginStamp(configDir, options = {}) {
   const [time, names] = await Promise.all([
     credentialsTime(configDir, options),
@@ -48,4 +48,4 @@ async function loginStamp(configDir, options = {}) {
   return `${time}|${names.join(',')}`;
 }
 
-module.exports = { CREDENTIALS_FILE, CREDENTIAL_VARIABLES, settingsCredentialNames, credentialsTime, loginStamp };
+module.exports = { CREDENTIALS_FILE, LOGIN_VARIABLES, settingsCredentialNames, credentialsTime, loginStamp };

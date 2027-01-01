@@ -2,7 +2,7 @@
 
 Approved: 2027-01-01
 Owner: ifundeasy
-Commit: 1273b664
+Commit: d0a86f80
 CLI range: 2.1.348 to 2.2.0
 
 Recorded by Claude Code for the owner's release request of 2027-01-01 ("rilis", and "Hanya ada 1 rilis ya di hari ini", about version 2.5.3 with every
@@ -17,7 +17,7 @@ read again before every approval. The screen is read past the CLI's list of agen
 Each draw of a command view numbers its actions anew, so a late click runs what the user saw or nothing.
 Review by two separate reviewers, 2027-01-01: security NO-GO on the first form (two regressions of existing guards, none High or Critical: on Windows a
 mode step without a question could reach Bypass), both fixed, then GO at f93eaac6, 453a1c0c, 42610bc0, d9537161 (plugin panel), 09eb0909 (viewer) and
-1273b664 (login of new sessions); code review GO for the same parts.
+d0a86f80 (login of new sessions); code review GO for the same parts.
 
 Notes new in 2.5.3:
 - Sign in types /login into the session's terminal, only on a click; Familiar sees no credential.
@@ -25,7 +25,7 @@ Notes new in 2.5.3:
 - In a VS Code started from a session's shell, an exported token is left out when the settings name an address; the guide says what to do.
 - After a sign-in variable was removed from the user's settings, sessions Familiar starts get its name as an empty value in their --settings file, unless
   managed settings, the environment or the folder's own settings hold it. A folder counts when it is open in a trusted window, another one only with a
-  token or key of its own, none in Restricted Mode. Names only. Waking a job outside Familiar can still use the old login: the CLI's background
+  token or key of its own (its address only with a token that is sent there), none in Restricted Mode. Names only. Waking a job outside Familiar can still use the old login: the CLI's background
   service keeps it. Familiar never stops or restarts that service. Low (CWE-636): a trusted folder whose settings
   file names the variable but is refused by the CLI counts as holding it, and the old login can then be used there, as in 2.5.2.
 - HTML pages of a reply or a file are untrusted and shown without scripts or remote content, in a sandboxed frame; measured in Chrome and looked at in

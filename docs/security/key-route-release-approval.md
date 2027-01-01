@@ -2,7 +2,7 @@
 
 Approved: 2027-01-01
 Owner: ifundeasy
-Commit: d0a86f80
+Commit: 653aadcf
 CLI range: 2.1.348 to 2.2.0
 
 Recorded by Claude Code for the owner's release request of 2027-01-01 ("rilis", and "Hanya ada 1 rilis ya di hari ini", about version 2.5.3 with every
@@ -16,8 +16,9 @@ command runs; a switch that stops half-way steps out of the looser mode or warns
 read again before every approval. The screen is read past the CLI's list of agents and past the rows a plugin of the CLI draws above the input box.
 Each draw of a command view numbers its actions anew, so a late click runs what the user saw or nothing.
 Review by two separate reviewers, 2027-01-01: security NO-GO on the first form (two regressions of existing guards, none High or Critical: on Windows a
-mode step without a question could reach Bypass), both fixed, then GO at f93eaac6, 453a1c0c, 42610bc0, d9537161 (plugin panel), 09eb0909 (viewer) and
-d0a86f80 (login of new sessions); code review GO for the same parts.
+mode step without a question could reach Bypass), both fixed, then GO at f93eaac6, 453a1c0c, 42610bc0, d9537161 (plugin panel), 09eb0909 (viewer),
+d0a86f80 (login of new sessions), 185acff0 (plugin rows that are set in)
+and 653aadcf (plugin panel keys and clicks; NO-GO on their first form, one Medium, fixed); code review GO for the same parts.
 
 Notes new in 2.5.3:
 - Sign in types /login into the session's terminal, only on a click; Familiar sees no credential.
@@ -32,8 +33,16 @@ Notes new in 2.5.3:
 - HTML pages of a reply or a file are untrusted and shown without scripts or remote content, in a sandboxed frame; measured in Chrome and looked at in
   VS Code 1.151.1. Stepping through a chat or a folder draws HTML and SVG without a further click, behind the same walls; a restored preview tab or a
   changed file is drawn again without a click. A folder's list can include files holding credentials.
-- Text drawn by a plugin of the CLI is untrusted and shown in the plugin panel; a plug icon stands before drawn buttons. A click on a drawn button only
-  opens the terminal, which can start a stopped session in the background. Familiar makes one extra read-only attach per turn end or tab opening.
+- Text drawn by a plugin of the CLI is untrusted and shown in the plugin panel; a plug icon stands before drawn buttons. Familiar makes one
+  extra read-only attach per turn end or tab opening.
+- The button at the composer writes Ctrl+X Ctrl+A (the CLI's own keys), once, only while the look right before it finds the CLI's hidden row with those
+  keys on it above the input box. Keys a row names are never written. On a permission dialog these keys do nothing (CLI 2.1.357).
+- A click on a plugin's drawn button writes one mouse click on its cell. A click that lands on a permission dialog would choose the option there (real CLI),
+  so it is written only in a session listed as idle, with no running turn on the screen looked at last, one press at a time, and only while the panel still
+  says what the page showed. Left open: a dialog that someone opens in another terminal within about 100 ms. A taken-over chat page can press a plugin's buttons.
+- Low (CWE-367): a plugin's question that changed only in a share, a duration or a time of day still takes the press that was meant for the one before.
+- Low (CWE-451): a grey row of a reply that ends in a mark like the CLI's at the right edge, with no status row under it, can show a part of the reply
+  in the plugin panel. No key route reads those rows, and no rewind is concluded above them.
 - Low (CWE-451, as in 2.5.2): a reply that imitates a CLI screen above a question, plan or trust dialog can be read as the rewind screen
   (cli-screens.js); Familiar then shows the wrong view, and no key grants anything.
 - A taken-over chat page can loosen a session up to Auto, or approve a plan into Auto, without a question of Visual Studio Code. Bypass always asks.

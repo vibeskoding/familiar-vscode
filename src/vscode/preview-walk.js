@@ -170,7 +170,8 @@ class FolderWalk {
   async load(entry) {
     const content = await this.read(entry.file, [this.folder]);
     if (content) return { ...content, id: entry.key };
-    return await fs.promises.stat(entry.file).catch(() => undefined) ? { unreadable: entry.label } : undefined;
+    // A link that leads to a network share counts as gone: it is not followed, not even to see whether it is there.
+    return (await inspect(entry.file, [this.folder])).state === 'exists' ? { unreadable: entry.label } : undefined;
   }
 }
 

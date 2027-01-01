@@ -9,6 +9,7 @@ const { setup, sid } = require('./panel-fixture');
 const { waitFor } = require('./harness');
 const { Transcript } = require('../core/transcript-fixture');
 const { tempDir, cleanup } = require('../core/helpers');
+const { FolderWalk } = require('../../src/vscode/preview-walk');
 
 test.after(cleanup);
 
@@ -197,6 +198,21 @@ test('a file opened from a folder steps through that folder by name; a file that
   } finally {
     t.cleanup();
   }
+});
+
+test('in a folder, a link to a network share is never asked for, and a file that cannot be drawn says so', { skip: process.platform === 'win32' && 'a link needs rights there' }, async (t) => {
+  const dir = tempDir('walk-share-');
+  fs.symlinkSync('//server.invalid/share/a.png', path.join(dir, 'share.png'));
+  fs.writeFileSync(path.join(dir, 'broken.png'), 'no picture');
+  const walk = new FolderWalk({ folder: dir, drawable: () => false, read: async () => undefined });
+  await walk.refresh();
+  assert.deepEqual(walk.entries.map((e) => e.label), ['broken.png', 'share.png']);
+  const asked = [];
+  const { stat } = fs.promises;
+  t.mock.method(fs.promises, 'stat', (file, ...rest) => { asked.push(String(file)); return stat(file, ...rest); });
+  assert.deepEqual(await walk.load(walk.entries[0]), { unreadable: 'broken.png' });
+  assert.equal(await walk.load(walk.entries[1]), undefined, 'the link counts as gone');
+  assert.deepEqual(asked, [fs.realpathSync(path.join(dir, 'broken.png'))], 'nothing goes to the link or where it leads');
 });
 
 test('an attached picture opens with the other pictures of the message; one whose file was removed is passed over', async () => {

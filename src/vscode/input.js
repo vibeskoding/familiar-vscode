@@ -207,13 +207,18 @@ class PanelInput {
     this.channel.drop(sessionId);
   }
 
-  /** Put the name of a stopped session into its transcript, unless it ends with it already. Rejects when it cannot: the job's record is then kept. */
-  async keepName(sessionId, name) {
+  /** How often Familiar pressed the mode key of the session in this window. */
+  modePresses(sessionId) {
+    return this.channel.pressCount(sessionId);
+  }
+
+  /** Put the name of the session into its transcript, unless it ends with it already; false when it cannot. `live`: a process may be writing it. */
+  async keepName(sessionId, name, live) {
     const clean = model.cleanName(name);
-    if (!clean) return;
+    if (!clean) return true;
     const file = await locateTranscript(sessionId, { configDir: this.configDir });
-    if (!file) throw new Error('the conversation file was not found');
-    if (await currentTitle(file) !== clean) await writeTitle(file, sessionId, clean);
+    if (!file) return false;
+    return await currentTitle(file) === clean || writeTitle(file, sessionId, clean, { live });
   }
 
   /** The records of the session's transcript, read without a listing: a restart under way waits for nothing of itself. */

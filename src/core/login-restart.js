@@ -4,6 +4,7 @@
 // again before the next message, and with which arguments (no `vscode` import).
 const model = require('./model');
 const { LOGIN_VARIABLES } = require('./login-env');
+const { MODES } = require('./composer-protocol');
 const { canStopSafely } = require('./tasks');
 
 /** What a job record's `providerEnv.CLAUDE_BG_SESSION_CREDENTIAL` says it was started with, and the variable that gave it. */
@@ -30,7 +31,9 @@ const FLAG_VALUE = /^[\w.[\]:/-]{1,100}$/;
 function holdsOldLogin(job, removedSince) {
   if (!job || !job.providerEnv) return false;
   const created = Date.parse(job.createdAt);
-  const removed = removedSince(Number.isFinite(created) ? created : 0);
+  // Without the time it was started, it cannot be said that a removal is later than it.
+  if (!Number.isFinite(created)) return false;
+  const removed = removedSince(created);
   const own = TOKEN_VARIABLE[job.providerEnv.CLAUDE_BG_SESSION_CREDENTIAL];
   return removed.some((name) => name === own || ALWAYS_HELD.includes(name));
 }
@@ -42,7 +45,8 @@ function holdsOldLogin(job, removedSince) {
  * whether its job is known to have no worktree of its own. A restart removes the job, which deletes a worktree: anything not known keeps it. O(1).
  */
 function restartPlan({ row, held, pending, sharesFolder }) {
-  if (row && (row.status === 'busy' || row.status === 'waiting' || ['working', 'waiting'].includes(model.stateOf(row)))) return 'later';
+  // A status this version does not know is not idle.
+  if (row && ((row.status !== undefined && row.status !== 'idle') || ['working', 'waiting'].includes(model.stateOf(row)))) return 'later';
   if (held) return 'elsewhere';
   const safe = canStopSafely(row || { state: 'done' }, pending);
   if (!safe.ok) return safe.unknown ? 'unknown' : 'background';
@@ -50,21 +54,20 @@ function restartPlan({ row, held, pending, sharesFolder }) {
 }
 
 /**
- * What a job's `respawnFlags` say, for a start again: `{ kept, skips, settings }`, or undefined when one of them is neither kept nor known to be safe to
- * leave out. Everything that restricts a session (tools, MCP servers, setting sources, a system prompt) is of that kind, so none is ever lost silently.
+ * What a job's `respawnFlags` say, for a start again: `{ kept, settings }`, or undefined when they are no list or one of them is neither kept nor known to
+ * be safe to leave out. Everything that restricts a session (tools, MCP servers, setting sources, a system prompt) is of that kind, so none is ever lost silently.
  * `ownSettings(value)` names the key of a settings file Familiar wrote itself, which it writes anew; any other `--settings` stays with the session.
  * O(flags).
  */
 function readFlags(given, ownSettings = () => undefined) {
-  const list = Array.isArray(given) ? given : [];
-  if (!list.every((item) => typeof item === 'string')) return undefined;
-  const read = { kept: [], skips: false, settings: undefined };
+  const list = given;
+  if (!Array.isArray(list) || !list.every((item) => typeof item === 'string')) return undefined;
+  const read = { kept: [], settings: undefined };
   // What follows `--` is the first prompt, not a flag.
   for (let i = 0; i < list.length && list[i] !== '--'; i += 1) {
     const [name, joined] = list[i].split(/=(.*)/s);
     if (joined === undefined && (KEPT_ALONE.includes(name) || DROPPED_ALONE.includes(name))) {
       if (KEPT_ALONE.includes(name)) read.kept.push([name]);
-      read.skips = read.skips || name === SKIP;
       continue;
     }
     if (name !== '--settings' && !KEPT_WITH_VALUE.includes(name) && !DROPPED_WITH_VALUE.includes(name)) return undefined;
@@ -75,7 +78,6 @@ function readFlags(given, ownSettings = () => undefined) {
       if (!read.settings) return undefined;
     } else if (KEPT_WITH_VALUE.includes(name)) {
       read.kept.push([name, value]);
-      read.skips = read.skips || (name === '--permission-mode' && value === BYPASS);
       // `--add-dir` takes more than one folder.
       while (name === '--add-dir' && joined === undefined && i + 1 < list.length && !list[i + 1].startsWith('-')) read.kept.push([name, list[i += 1]]);
     }
@@ -84,14 +86,15 @@ function readFlags(given, ownSettings = () => undefined) {
 }
 
 /**
- * The flags of a start again with `current` (`{ model, effort, permissionMode }` of now) in place of what the session started with, or undefined when it
- * may skip permissions and the mode it is in now is not known. In any other known mode it never starts skipping them: Bypass only stays a choice. O(flags).
+ * The flags of a start again with `current` (`{ model, effort, permissionMode }` of now) in place of what the session started with, or undefined without
+ * a mode of now that is known: any mode taken instead could let more run than the session does. Out of Bypass it never starts skipping permissions:
+ * Bypass only stays a choice. O(flags).
  */
 function flagsNow(read, current = {}) {
   const valid = (value) => typeof value === 'string' && FLAG_VALUE.test(value) && !value.startsWith('-');
-  const mode = valid(current.permissionMode) ? current.permissionMode : undefined;
-  if (!mode && read.skips) return undefined;
-  const strict = mode !== undefined && mode !== BYPASS;
+  const mode = current.permissionMode;
+  if (!MODES.includes(mode)) return undefined;
+  const strict = mode !== BYPASS;
   const kept = read.kept.map((flag) => (strict && flag[0] === SKIP ? [ALLOW_SKIP] : flag))
     .filter((flag, at, all) => flag[0] !== ALLOW_SKIP || all.findIndex((other) => other[0] === ALLOW_SKIP) === at);
   const now = [['--model', current.model], ['--effort', current.effort], ['--permission-mode', mode]].filter(([, value]) => valid(value));

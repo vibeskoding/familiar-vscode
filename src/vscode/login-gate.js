@@ -9,6 +9,8 @@ const { hasAttach } = require('../core/attach-scan');
 const { acquire } = require('../core/lock');
 
 const STOP_WAIT_MS = 10000;
+/** The longest the screen is waited for; a mode not read by then is not known. */
+const SCREEN_WAIT_MS = 15000;
 const START_WAIT_MS = 20000;
 /** Time the terminal Familiar typed through takes to end after it was closed. */
 const DETACH_WAIT_MS = 3000;
@@ -20,13 +22,13 @@ class LoginGate {
    * `deps`: `configDir`, `removedSince(time)` (login-state.js), `agents` (a listing: `listLight({ fresh })`), `claudePath()`, `jobs()` (`{ run(verb, jobId, cwd) }`,
    * with `rm` keeping the job's scratch files), `holder(sessionId)`, `release(sessionId)` (close the hidden terminal), `shown(jobId)` (this window shows
    * the job in a terminal), `records(sessionId)`, `say(sessionId, key, tone, action)`, `sleep(ms)`, `trusted()` (the workspace: without it nothing is
-   * looked at or run), `screenMode(sessionId)` (the mode on the session's screen, else undefined), `ownSettings(value)` (the key of a settings file
-   * Familiar wrote), `settingsArgs(key)` (writes it anew), `keepName(sessionId, name)` (puts the name into the transcript; rejects when it cannot).
-   * `run`, `attached`, `pending`, `lock` and `clock` are test seams.
+   * looked at or run), `screenMode(sessionId)` (the mode on the session's screen, else undefined), `presses(sessionId)` (how often Familiar pressed its
+   * mode key), `ownSettings(value)` (the key of a settings file Familiar wrote), `settingsArgs(key)` (writes it anew), `keepName(sessionId, name, live)`
+   * (puts the name into the transcript, false when it cannot). `run`, `attached`, `pending`, `lock`, `clock`, `isFolder` and `screenWaitMs` are test seams.
    */
   constructor({ run = host.run, attached = hasAttach, pending = pendingFor, lock = acquire, clock = Date.now, shown = () => false, trusted = () => false,
-    screenMode = async () => undefined, ownSettings = () => undefined, ...deps }) {
-    Object.assign(this, deps, { run, attached, pending, lock, clock, shown, trusted, screenMode, ownSettings });
+    screenMode = async () => undefined, presses = () => 0, ownSettings = () => undefined, isFolder = host.isDirectoryWithin, screenWaitMs = SCREEN_WAIT_MS, ...deps }) {
+    Object.assign(this, deps, { run, attached, pending, lock, clock, shown, trusted, screenMode, presses, ownSettings, isFolder, screenWaitMs });
     this.looks = new Map();
     this.restarts = new Map();
   }
@@ -60,7 +62,8 @@ class LoginGate {
     const read = row && await sources.readJobState(this.configDir, row.id);
     if (!read || !read.job || !holdsOldLogin(read.job, this.removedSince)) return undefined;
     const [holder, pending, sharesFolder] = await Promise.all([
-      this.holder(sessionId),
+      // A listing that fails does not say that nobody has it.
+      this.holder(sessionId).catch(() => 'unknown'),
       this.pending(row, { configDir: this.configDir }).catch(() => undefined),
       sources.jobSharesFolder(this.configDir, row.id),
     ]);
@@ -80,13 +83,34 @@ class LoginGate {
     const found = await this.look(sessionId);
     if (!found || found.plan === 'later') return true;
     if (found.plan !== 'restart') return this.leftAlone(sessionId, found.plan);
-    const restart = this.restart(sessionId);
+    // Read before the restart is registered: the reader asks for the session's row, and that waits for a restart under way. The mark is taken first, so
+    // that what happens from here on is seen before anything is stopped.
+    const mark = await this.markOf(sessionId);
+    const onScreen = found.row.pid ? await this.onScreen(sessionId) : undefined;
+    const restart = this.restart(sessionId, { mark, onScreen });
     this.restarts.set(sessionId, restart.then(() => undefined));
     try {
       return await restart;
     } finally {
       this.restarts.delete(sessionId);
     }
+  }
+
+  /** The mode on the screen of the session, or undefined: also when it is not read in time. */
+  async onScreen(sessionId) {
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(resolve, this.screenWaitMs); });
+    try {
+      return await Promise.race([this.screenMode(sessionId).catch(() => undefined), late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** What differs once a turn or a switch of the mode came: the presses of the mode key and the last record. */
+  async markOf(sessionId) {
+    const records = await this.records(sessionId);
+    return JSON.stringify([this.presses(sessionId), records[records.length - 1]]);
   }
 
   /** True when `done()` became true within `ms`. */
@@ -101,15 +125,14 @@ class LoginGate {
 
   /**
    * Stop the job, remove its record (the CLI keeps the gateway it was started with in it, and `respawn` uses it again), start the conversation anew under
-   * its id, name and flags. The transcript stays throughout, and the name is put into it before the record goes, so that a start that fails leaves a
-   * saved conversation under its name. Done under the session's start lock, after looking once more.
+   * its id, name and flags. The transcript stays throughout, and the name is put into it before the job is stopped, so that a start that fails leaves a
+   * saved conversation under its name. Done under the session's start lock, after looking once more; `seen` is `{ mark, onScreen }` of pass(). Every
+   * answer that is missing or changed leaves the session as it is (docs/chat-panel/spikes/login-change.md).
    */
-  async restart(sessionId) {
+  async restart(sessionId, seen) {
     const release = await this.lock(sessionId).catch(() => undefined);
     if (!release) return this.failed(sessionId);
     try {
-      // Read before the hidden terminal goes: a switch with Shift+Tab is on the screen and in no record until the next prompt.
-      const onScreen = await this.screenMode(sessionId).catch(() => undefined);
       this.release(sessionId);
       const first = await this.rowOf(sessionId);
       // Our own hidden terminal is closed; whatever still attaches is somebody else's. Where that cannot be seen (Windows), the session is left running.
@@ -121,19 +144,23 @@ class LoginGate {
       if (found.plan !== 'restart') return this.leftAlone(sessionId, found.plan);
       const { row, job, flags } = found;
       const records = await this.records(sessionId);
-      // A running session that may skip permissions is taken at its screen only; the records can be behind it.
-      const recorded = row.pid && flags.skips ? undefined : lastMode(records, sessionId);
-      const now = flagsNow(flags, { model: lastModel(records, sessionId), permissionMode: (row.pid && onScreen) || recorded });
+      if (!records.length) return this.leftAlone(sessionId, 'transcript');
+      // A running session is taken at its screen only: a switch with Shift+Tab is in no record until the next prompt.
+      const mode = row.pid ? seen.onScreen : lastMode(records, sessionId);
+      const now = flagsNow(flags, { model: lastModel(records, sessionId), permissionMode: mode });
       if (!now) return this.leftAlone(sessionId, 'mode');
+      if (!row.cwd || !await this.isFolder(row.cwd)) return this.leftAlone(sessionId, 'folder');
       const name = job.name || row.name;
       // Familiar's own settings file is written before anything is stopped: without it the session stays as it is.
       const own = flags.settings ? await this.settingsArgs(flags.settings).catch(() => undefined) : [];
       if (!own) return this.leftAlone(sessionId, 'flags');
       const args = restartArgs({ sessionId, name, flags: [...now, ...own] });
+      if (await this.markOf(sessionId) !== seen.mark) return this.leftAlone(sessionId, 'changed');
+      // The name goes into the conversation while the job still stands: when it cannot, nothing is stopped.
+      if (!await this.keepName(sessionId, name, Boolean(row.pid)).catch(() => false)) return this.leftAlone(sessionId, 'transcript');
       const jobs = this.jobs();
       if (row.pid) await jobs.run('stop', row.id, row.cwd);
       if (!await this.until(async () => !(await this.rowOf(sessionId) || {}).pid, STOP_WAIT_MS)) return this.failed(sessionId);
-      await this.keepName(sessionId, name);
       await jobs.run('rm', row.id, row.cwd);
       await this.run(this.claudePath(), args, { cwd: row.cwd, timeoutMs: RESUME_TIMEOUT_MS });
       return await this.until(async () => Boolean((await this.rowOf(sessionId) || {}).pid), START_WAIT_MS) || this.failed(sessionId);
@@ -155,4 +182,4 @@ class LoginGate {
   }
 }
 
-module.exports = { LoginGate, STOP_WAIT_MS, START_WAIT_MS };
+module.exports = { LoginGate, STOP_WAIT_MS, START_WAIT_MS, SCREEN_WAIT_MS };

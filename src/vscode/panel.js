@@ -59,6 +59,7 @@ const { PanelDiffs } = require('./panel-diffs');
 const { PanelSessions, plainLabel } = require('./panel-sessions');
 const { Router } = require('./panel-router');
 const { PanelSessionStates } = require('./panel-session-states');
+const sessionState = require('../core/session-state');
 const { Transcripts, openFile } = require('./panel-transcript');
 const { PreviewPanel } = require('./panel-preview');
 const { PlanReviewPanel } = require('./panel-plan');
@@ -397,9 +398,11 @@ class ChatPanels {
     if (!this.login || typeof input.useLoginGate !== 'function' || !jobs) return undefined;
     const gate = new LoginGate({
       configDir: this.configDir, removedSince: (since) => this.login.removedSince(since), agents: input.agents, claudePath: () => input.claudePath(), jobs: () => jobs,
-      holder: (sessionId) => input.holder(sessionId), release: (sessionId) => input.release(sessionId), records: (sessionId) => input.recordsOnDisk(sessionId),
+      // Rejects when the listing does: the gate then takes the session as held.
+      holder: async (sessionId) => sessionState.holderOf(await input.agents.list({ maxAgeMs: 0 }), sessionId), release: (sessionId) => input.release(sessionId), records: (sessionId) => input.recordsOnDisk(sessionId),
       sleep: (ms) => this.life.sleep(ms), say: (sessionId, key, tone, action) => this.sayTo(sessionId, key, tone, action),
-      trusted: isTrusted, screenMode: (sessionId) => input.screenMode(sessionId), keepName: (sessionId, name) => input.keepName(sessionId, name),
+      trusted: isTrusted, screenMode: (sessionId) => input.screenMode(sessionId), presses: (sessionId) => input.modePresses(sessionId),
+      keepName: (sessionId, name, live) => input.keepName(sessionId, name, live),
       ownSettings: (file) => this.settingsKeyOf(file), settingsArgs: async (key) => (await this.cards.sessionSettings(key)).args,
     });
     input.useLoginGate(gate);

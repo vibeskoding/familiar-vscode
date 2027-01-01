@@ -41,9 +41,10 @@ const flagsOf = (given, current) => flagsNow(readFlags(given), current);
 
 test('the flags a session keeps are its own, with the model and mode of now', () => {
   const given = ['--model', 'sonnet', '--effort=high', '--add-dir', '/a b', '/c', '--agent', 'writer', '--name', 'x', '--resume=y', '--bg', '--', '--not-a-flag'];
-  assert.deepEqual(flagsOf(given), ['--model', 'sonnet', '--effort', 'high', '--add-dir', '/a b', '--add-dir', '/c', '--agent', 'writer']);
+  const plan = { permissionMode: 'plan' };
+  assert.deepEqual(flagsOf(given, plan), ['--model', 'sonnet', '--effort', 'high', '--add-dir', '/a b', '--add-dir', '/c', '--agent', 'writer', '--permission-mode', 'plan']);
   assert.deepEqual(flagsOf(['--model', 'sonnet', '--permission-mode', 'plan'], { model: 'claude-opus-5-5', permissionMode: 'acceptEdits' }), ['--model', 'claude-opus-5-5', '--permission-mode', 'acceptEdits']);
-  assert.deepEqual(flagsOf(undefined, { model: '<synthetic>', effort: '-x' }), []);
+  assert.deepEqual(flagsOf([], { model: '<synthetic>', effort: '-x', permissionMode: 'default' }), ['--permission-mode', 'default']);
   assert.deepEqual(restartArgs({ sessionId: SID, name: 'My work', flags: ['--model', 'opus'] }), ['--resume', SID, '--bg', '--name=My work', '--model', 'opus']);
 });
 
@@ -55,15 +56,19 @@ test('a flag that is neither kept nor safe to leave out, or a value that cannot 
   assert.equal(readFlags(['--settings', '/own/k.json'], (file) => (file === '/own/k.json' ? 'k' : undefined)).settings, 'k');
 });
 
-test('skipping permissions comes back only in the Bypass mode; in another it stays a choice, and with no mode known there is no start', () => {
+test('skipping permissions comes back only in the Bypass mode; in another it stays a choice', () => {
   const skip = '--dangerously-skip-permissions';
   const allow = '--allow-dangerously-skip-permissions';
   assert.deepEqual(flagsOf([skip], { permissionMode: 'plan' }), [allow, '--permission-mode', 'plan']);
   assert.deepEqual(flagsOf([allow, skip], { permissionMode: 'default' }), [allow, '--permission-mode', 'default']);
   assert.deepEqual(flagsOf([skip], { permissionMode: 'bypassPermissions' }), [skip, '--permission-mode', 'bypassPermissions']);
-  assert.equal(flagsOf([skip], {}), undefined);
-  assert.equal(flagsOf(['--permission-mode=bypassPermissions'], { permissionMode: '-x' }), undefined);
-  assert.deepEqual(flagsOf([allow], {}), [allow]);
+});
+
+test('without a known mode of now there are no flags, whatever the session started with', () => {
+  for (const given of [[], ['--model', 'sonnet'], ['--permission-mode', 'auto'], ['--dangerously-skip-permissions']]) {
+    for (const permissionMode of [undefined, '', '-x', 'dontAsk', 7]) assert.equal(flagsOf(given, { permissionMode }), undefined, `${given} ${permissionMode}`);
+  }
+  for (const given of [undefined, null, 'x', {}]) assert.equal(readFlags(given), undefined, `flags ${JSON.stringify(given)}`);
 });
 
 const user = (text, over = {}) => ({ type: 'user', uuid: `u-${text}`, message: { role: 'user', content: text }, ...over });

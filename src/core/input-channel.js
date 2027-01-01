@@ -132,6 +132,8 @@ class InputChannel {
     this.typedAt = new Map();
     /** How many walks of each session ended in a mode that may be looser than asked. */
     this.strays = new Map();
+    /** How often the mode key of each session was written. */
+    this.presses = new Map();
     this.now = now;
     this.timers = timers;
     this.sleeping = new Set();
@@ -1025,6 +1027,10 @@ class InputChannel {
     return this.using(sessionId, () => this.pressHeld(sessionId, wanted).catch(() => 'failed'));
   }
 
+  pressCount(sessionId) {
+    return this.presses.get(sessionId) || 0;
+  }
+
   async pressHeld(sessionId, wanted) {
     const got = await this.ensure(sessionId, { refuseWaiting: true });
     if (got.error === 'waiting') return 'waiting';
@@ -1033,6 +1039,7 @@ class InputChannel {
     // The walk may have run out of time while the terminal was opened.
     if (!wanted()) return 'failed';
     this.write(got.entry, frames.KEYS.cycleMode);
+    this.presses.set(sessionId, this.pressCount(sessionId) + 1);
     await this.sleep(FLUSH_MS);
     return 'sent';
   }

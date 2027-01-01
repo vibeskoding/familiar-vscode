@@ -48,15 +48,46 @@ No public command clears the stored gateway (`claude respawn --help` offers only
   next message, only when it is idle, runs no background work, no other window or terminal has it, and its job is known to have no worktree
   (`bgIsolation: "none"`, the rule of `core/sources.js` `jobSharesFolder`).
 - The flags come back as follows. `--model`, `--effort`, `--permission-mode`, `--add-dir`, `--agent` and the two skip-permissions flags are kept, with
-  the model and mode of now. The mode of a running session is read from its screen (a Shift+Tab is in no record until the next prompt). In any mode but
-  Bypass, `--dangerously-skip-permissions` becomes `--allow-dangerously-skip-permissions`; when a job may skip permissions and its mode cannot be read,
-  it is not started again. Familiar's own `--settings` file is written anew. A job with any other flag (tool lists, MCP configuration, setting sources, a
-  system prompt, someone else's `--settings`) is left alone, so no restriction is lost.
+  the model and mode of now. The mode of a running session is read from its screen (a Shift+Tab is in no record until the next prompt); without that
+  reading it is not started again, whatever it started with. In any mode but Bypass, `--dangerously-skip-permissions` becomes
+  `--allow-dangerously-skip-permissions`. Familiar's own `--settings` file is written anew. A job with any other flag (tool lists, MCP configuration,
+  setting sources, a system prompt, someone else's `--settings`) is left alone, so no restriction is lost.
 - Restricted Mode: nothing of the session is looked at, stopped or started.
 - Any other such session is left as it is, with a line that says it still uses the old login and one button that continues the conversation in a copy.
 - The name is put into the transcript (`custom-title`) before the job is removed. When the start after `rm` fails or times out, the conversation is listed
   as saved under its name, the message shows as not sent, and sending it again starts the session.
 - A working or waiting session goes on, and is started again before the first message after that.
+
+## Each step of a start again, and what happens without its answer
+
+"Left" means: nothing is stopped or removed, the message goes to the session as it is; where a reason is named the chat says it.
+
+| Step | Answer missing, old or wrong | Outcome |
+|---|---|---|
+| Workspace trust | not trusted, or not said | nothing is looked at |
+| Removed variables (memento) | none noted, or the memento is lost | left |
+| Listing of the session | fails, or has no background row of it | left |
+| Job record | unreadable, no `providerEnv`, no `createdAt` | left |
+| Status of the row | busy, waiting, working, or a value not known | left until the next message |
+| Holder (another window) | held, or the listing fails | left: `elsewhere` |
+| Background work | some, or cannot be counted | left: `background`, `unknown` |
+| Worktree | any `bgIsolation` but `"none"`, or unreadable | left: `worktree` |
+| Flags of the job | not a list, unknown flag, a value that cannot be read | left: `flags` |
+| Screen mode | unreadable, not read in 15 s, not one of the five modes | left: `mode` |
+| Session lock | held by another window | the message stays, nothing stopped |
+| Attached terminals | one attached, or they cannot be seen (Windows) | left: `elsewhere`, `unseen` |
+| Second look under the lock | any of the above since the first | as above |
+| Transcript | no records | left: `transcript` |
+| Folder of the session | missing | left: `folder` |
+| Familiar's settings file | cannot be written | left: `flags` |
+| A turn or mode press since the screen was read | the last record or the press count differs | left: `changed` |
+| Name into the transcript | cannot be written | left: `transcript` |
+| `stop` | refused, or the process does not end in 10 s | nothing removed; the message stays |
+| `rm` | refused | the stopped job stays; the message stays; the next send tries again |
+| `--resume --bg` | fails or times out, or no process in 20 s | the conversation is saved under its name; the message stays; sending it again starts it |
+
+Not closed: a turn or a switch made between the last check and `stop` (milliseconds, and only from a process that attached after the attach check). A
+model id of the old provider is passed on as `--model`; where the new login does not know it, the start or the first reply says so.
 
 ## Decided: what counts as left over in Visual Studio Code's environment
 

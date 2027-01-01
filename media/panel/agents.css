@@ -1789,6 +1789,10 @@ body.vscode-high-contrast .dgs-card {
   background: var(--familiar-cv-warn);
 }
 
+.cv-meter[data-level="error"] .cv-meter-fill {
+  background: var(--familiar-cv-error);
+}
+
 .cv-none {
   margin: 0;
   padding: var(--familiar-cv-empty-pad);

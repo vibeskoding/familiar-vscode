@@ -128,6 +128,8 @@ const OUTBOUND = Object.freeze({
   'command.view': {
     seq: { int: [0, 1e9] }, title: { string: 200 }, heading: { optional: { string: 200 } }, icon: { optional: { string: 40 } }, tone: { optional: { enum: ['error'] } },
     note: { optional: { string: 2000 } }, sections: { array: 'object', max: MAX_MENU_SECTIONS }, buttons: { array: 'object', max: MAX_MENU_SECTIONS },
+    // A newer `command.view` of the same `seq` follows (a value still being read): a view the user closes meanwhile stays closed.
+    more: { optional: 'boolean' },
     // One field for a value the user types (a step of an add flow); its text goes back with the next action.
     input: { optional: { shape: { label: { string: 200 }, placeholder: { optional: { string: 200 } }, value: { optional: { string: MAX_FIELD_TEXT } } } } },
   },

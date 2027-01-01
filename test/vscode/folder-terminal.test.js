@@ -219,7 +219,8 @@ test('sidebar command: the folder the transcript last named, the row\'s own when
   }
 });
 
-const HOSTILE = ['${pathSeparator}lnk', 'a ${env:HOME}', 'x${'];
+/** Names a folder can have; Windows allows no colon in one. */
+const HOSTILE = ['${pathSeparator}lnk', 'a ${userHome}', 'x${', ...(process.platform === 'win32' ? [] : ['a ${env:HOME}'])];
 const PLAIN = ['$HOME', 'a{b}', '$ {c}', '{$'];
 const VARIABLE = /holds \$\{, which Visual Studio Code would replace/;
 

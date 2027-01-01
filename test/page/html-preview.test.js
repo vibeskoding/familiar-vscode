@@ -94,13 +94,21 @@ async function frameOf(page) {
     if (exceptionDetails) throw new Error(`frame: ${exceptionDetails.text}`);
     return result.value;
   };
-  // The sandbox runs no script in the frame, so no event of the frame can be awaited there: it is asked until it has loaded.
+  await loaded(page, frame);
+  return frame;
+}
+
+/**
+ * The framed page has loaded, and it is the one that holds `mark`. The sandbox runs no script in the frame, so no event of the frame can
+ * be awaited there: it is asked. A question that meets the change from one page to the next is asked again.
+ */
+async function loaded(page, frame, mark = 'document.body') {
   const end = Date.now() + 10000;
-  while (await frame('document.readyState') !== 'complete') {
-    if (Date.now() > end) throw new Error('the framed page did not load');
+  const asked = `location.href === 'about:srcdoc' && document.readyState === 'complete' && Boolean(${mark})`;
+  while (!await frame(asked).catch(() => false)) {
+    if (Date.now() > end) throw new Error(`the framed page did not load: ${asked}`);
     await pause(page);
   }
-  return frame;
 }
 
 /** Long enough for a request the page had started to arrive, or to be refused. */
@@ -190,10 +198,12 @@ test('with the tidying taken out, the frame still runs nothing, requests nothing
   try {
     await send(htmlMessage('<p>tidied</p>'));
     await page.waitFor("document.querySelector('.dgv-stage iframe')");
+    // The tidied page has loaded before it is replaced: its load event can still be on its way, and would be taken for the one of the raw source.
+    const frame = await frameOf(page);
     attacker.hits.length = 0;
     const raw = framed((hostile(attacker.origin) + hostile(`${viewers.origin}/leak`)).replaceAll('<!DOCTYPE html>', ''), NONCE);
     await page.evaluate(`new Promise((done) => { const f = document.querySelector('.dgv-stage iframe'); f.onload = () => done(true); f.srcdoc = ${JSON.stringify(raw)}; })`);
-    const frame = await frameOf(page);
+    await loaded(page, frame, "document.querySelector('#submit')");
     for (const selector of ['#far-link', '#script-link', '#submit']) await clickInFrame(page, frame, selector);
     await pause(page, 1000);
     assert.equal(await frame("document.querySelectorAll('script').length > 0"), true, 'the raw source is what the frame holds');

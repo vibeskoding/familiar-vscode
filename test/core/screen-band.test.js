@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { readScreen, parseReply, parseStatus } = require('../../src/core/screen-reply');
+const { readScreen, parseReply, parseStatus, inputBoxTop, aboveBand, MAX_BAND_ROWS } = require('../../src/core/screen-reply');
 const { modeOfRows } = require('../../src/core/mode-screen');
 const { boxText } = require('../../src/core/prompt-box');
 const { readRewound } = require('../../src/core/rewound');
@@ -96,6 +96,29 @@ test('the mark counts at the right edge and in column 0 only: a reply that write
     const reply = parseReply(await rowsOf([f.said('press [-]'), f.more(second), '', ...foot], width), width);
     assert.equal(reply.lines.length, 2, second);
   }
+});
+
+test('with no band, a row of the CLI that ends with the mark at the right edge cuts nothing: a prompt, a shell line, a reply row', async () => {
+  const { width, foot } = parts('band-120');
+  const filled = (head) => `${head}${' '.repeat(width - head.length - 3)}[-]`;
+  for (const row of [filled('❯ pasted'), filled('! make'), filled('✻ Fake… (1s · ↓ 9 tokens)')]) {
+    const rows = await rowsOf([...REPLY, row, ...foot], width);
+    assert.equal(parseStatus([...rows], width), row.startsWith('✻') ? '9' : null, row);
+    assert.equal(aboveBand(rows, inputBoxTop(rows, width)), inputBoxTop(rows, width), row);
+  }
+});
+
+test('the band is looked for a bounded way up, and never above a prompt the CLI highlights', async () => {
+  const { width, foot } = parts('band-120');
+  const header = `not a band${' '.repeat(width - 13)}[-]`;
+  const filler = (n) => Array.from({ length: n }, (_, i) => f.more(`line ${i}`));
+  const near = await rowsOf([header, ...filler(MAX_BAND_ROWS - 1), ...foot], width);
+  assert.equal(aboveBand(near, inputBoxTop(near, width)), 0);
+  const far = await rowsOf([header, ...filler(MAX_BAND_ROWS), ...foot], width);
+  assert.equal(aboveBand(far, inputBoxTop(far, width)), inputBoxTop(far, width));
+  const prompted = await rowsOf([header, f.prompt('and then'), ...REPLY, ...foot], width);
+  assert.equal(aboveBand(prompted, inputBoxTop(prompted, width)), inputBoxTop(prompted, width));
+  assert.equal(parseReply(prompted, width).text, TEXT);
 });
 
 for (const [name, closable] of [['dialog-model-120', 'model'], ['dialog-plan-110', undefined], ['dialog-trust', undefined]]) {

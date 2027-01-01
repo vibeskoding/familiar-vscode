@@ -1,5 +1,6 @@
 'use strict';
 const test = require('node:test');
+const { planKey } = require('../../src/core/plan-review');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
@@ -680,10 +681,28 @@ test('plan: an ExitPlanMode call is a plan row with its Markdown, open, and an o
   const { s } = await sessionOf(t);
   const rows = (await all(s))[1].rows;
   assert.deepEqual(rows.map((r) => r.kind), ['plan', 'plan', 'plan', 'plan']);
-  assert.deepEqual([rows[0].body, rows[0].open, rows[0].outcome], [{ t: 'plan', md: '# Plan\n1. one\n2. two' }, true, undefined]);
+  assert.deepEqual([rows[0].body.t, rows[0].body.md, rows[0].open, rows[0].outcome], ['plan', '# Plan\n1. one\n2. two', true, undefined]);
+  assert.deepEqual([rows[0].body.use.call, rows[0].body.use.to], [waiting.id, undefined]);
+  assert.ok(rows[1].body.use.from < rows[1].body.use.to, 'the call and its result: which answer was about it');
   assert.deepEqual([rows[1].outcome, rows[2].outcome], ['approved', 'rejected']);
   assert.equal(rows[3].body.md, long, 'a long plan is whole in the window');
   assert.equal(await s.resultOf(1, 3, 'plan'), long);
+});
+
+test('plan: an approval that ran another text shows it, marked, by the key of the plan asked about', async () => {
+  const t = new Transcript();
+  t.user('plan it');
+  const call = t.tool('ExitPlanMode', { plan: 'asked' });
+  const long = `changed\n${'é'.repeat(LONG_TEXT + 5)}`;
+  t.result(call.id, 'User has approved your plan', { extra: { toolUseResult: { plan: long, planWasEdited: true } } });
+  const same = t.tool('ExitPlanMode', { plan: 'kept' });
+  t.result(same.id, 'User has approved your plan', { extra: { toolUseResult: { plan: 'kept' } } });
+  const { s } = await sessionOf(t);
+  const [edited, kept] = (await all(s))[1].rows;
+  assert.deepEqual([edited.edited, edited.body.md, edited.body.use.plan], [true, long, planKey('asked')]);
+  assert.deepEqual([kept.edited, kept.body.md], [undefined, 'kept']);
+  assert.equal(await s.resultOf(1, 0, 'plan'), long, 'the whole text is the one that ran');
+  assert.deepEqual([(await s.latestPlan()).text, await s.planEntry()], ['kept', 1]);
 });
 
 test('plan: the Markdown of a plan reaches the page as written (the verbatim renderer shows the tokens, Copy needs the characters)', async () => {

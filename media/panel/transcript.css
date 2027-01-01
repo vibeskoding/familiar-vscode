@@ -2658,6 +2658,7 @@ body.vscode-dark:not(.vscode-high-contrast) .lnc {
 
 .plan-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--familiar-crd-gap);
   margin-block-end: var(--familiar-crd-gap);
@@ -2668,7 +2669,7 @@ body.vscode-dark:not(.vscode-high-contrast) .lnc {
 }
 
 .plan-outcome {
-  flex: 1 1 auto;
+  flex: 1 1 12em;
   min-width: 0;
   color: var(--familiar-muted);
   font-size: var(--familiar-crd-small-size);
@@ -2676,6 +2677,18 @@ body.vscode-dark:not(.vscode-high-contrast) .lnc {
 
 .plan-block[data-outcome="approved"] .plan-outcome {
   color: var(--familiar-crd-added);
+}
+
+.plan-block[data-by="hook"] .plan-outcome {
+  color: var(--familiar-fg);
+}
+
+.plan-edited {
+  flex: none;
+  padding-inline: var(--familiar-crd-gap);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
+  border-radius: var(--familiar-ui-control-radius);
+  font-size: var(--familiar-crd-small-size);
 }
 
 .plan-open {

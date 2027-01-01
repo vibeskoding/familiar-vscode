@@ -1,6 +1,8 @@
 'use strict';
-// The script of the plan review tab (host: vscode/panel-plan.js). The host sends `{ type: 'show', session, key, plan, comments, review,
-// status, route, busy, outcome, feedback }` each time the plan, its comments or its card change. The plan is drawn by the chat page's
+// The script of the plan review tab (host: vscode/panel-plan.js). The host sends `{ type: 'show', session, key, plan, original?, comments,
+// review, status, route, busy, rev, edit, state, autoMode, outcome, feedback }` each time the plan, its comments or its card change. It has
+// the plan card's words and answers: approve, say what should change and keep planning (Enter sends, Shift+Enter is a new line), and "Edit
+// plan"; an approval names the text on screen by `rev`. The plan is drawn by the chat page's
 // Markdown renderer (a closed list of tags). A comment is made on selected text, or on the paragraph in focus by keyboard; the commented text
 // is painted with the CSS Highlight API, so the drawn plan is never edited. Every string of the host reaches the page as text.
 // Complexity: O(text nodes of the plan) per selection, O(comments * text) to place the highlights after a change.
@@ -29,7 +31,7 @@ const root = document.getElementById('dgv');
 const page = new AbortController();
 createCodeBlocks({ post: (type, body) => post(type, body), t }).listen(page.signal);
 
-const state = { data: undefined, drawn: '', nodes: [], starts: [], full: '', ranges: new Map(), box: undefined, noteTimer: undefined };
+const state = { data: undefined, drawn: '', drawnText: '', nodes: [], starts: [], full: '', ranges: new Map(), box: undefined, noteTimer: undefined };
 const post = (type, body = {}) => api.postMessage({ type, key: state.data && state.data.key, ...body });
 const button = (label, onClick, cls = 'dgv-button') => {
   const el = h('button', { type: 'button', class: cls, text: label });
@@ -54,11 +56,14 @@ const send = button(t('pln.send'), () => answer(hasFeedback() ? 'feedback' : 're
 const approve = button(t('pln.approve'), () => answer('approve'), 'dgv-button pln-primary');
 const auto = button(t('pln.auto'), () => answer('auto'));
 const terminal = button(t('pln.open.terminal'), () => post('terminal'));
+const edit = button(t('pln.plan.edit'), () => post('plan.edit'));
+const changed = h('p', { class: 'pln-state', role: 'status' });
 const sentTitle = h('h2', { class: 'pln-list-title', text: t('pln.sent') });
 const sentText = h('pre', { class: 'pln-message' });
 const sent = h('section', { class: 'pln-sent' }, sentTitle, sentText);
-const actions = h('div', { class: 'pln-actions' }, send, approve, auto, terminal);
-const footer = h('footer', { class: 'pln-footer' }, status, note, preview, tooLong, sent, actions);
+const actions = h('div', { class: 'pln-actions' }, approve, auto, edit, terminal);
+const change = h('div', { class: 'pln-change' }, note, send);
+const footer = h('footer', { class: 'pln-footer' }, status, changed, sent, preview, tooLong, actions, change);
 root.append(body, footer, pop);
 
 const hasFeedback = () => Boolean(state.data) && (state.data.comments.length > 0 || note.value.trim() !== '');
@@ -80,7 +85,7 @@ function answer(choice) {
   flushNote();
   for (const el of [send, approve, auto]) el.disabled = true;
   status.textContent = t('pln.sending');
-  post('answer', { choice });
+  post('answer', { choice, rev: state.data.rev });
 }
 
 function syncFooter() {
@@ -99,6 +104,10 @@ function syncFooter() {
   auto.textContent = t({ acceptEdits: 'pln.autoEdits', bypassPermissions: 'pln.autoBypass' }[autoMode] || 'pln.auto');
   auto.hidden = !hook;
   approve.disabled = auto.disabled = Boolean(busy);
+  edit.hidden = !(hook && state.data.edit);
+  edit.disabled = Boolean(busy);
+  changed.hidden = !(pending && state.data.state);
+  changed.textContent = changed.hidden ? '' : t(`pln.state.${state.data.state}`);
   terminal.hidden = !(pending && (route === 'waiting' || route === 'read'));
   sent.hidden = !feedback;
   sentText.textContent = feedback || '';
@@ -342,9 +351,11 @@ function drawList() {
 
 function show(msg) {
   state.data = msg;
+  // Another plan, or the same one edited: it is drawn again.
   const fresh = state.drawn !== msg.key;
-  if (fresh) {
+  if (fresh || state.drawnText !== msg.plan) {
     state.drawn = msg.key;
+    state.drawnText = msg.plan;
     closeBox(false);
     pop.hidden = true;
     markdownInto(doc, msg.plan, { render: renderMarkdown });
@@ -353,7 +364,7 @@ function show(msg) {
     body.scrollTop = 0;
   }
   if (fresh || document.activeElement !== note) note.value = msg.review.note;
-  api.setState({ session: msg.session, plan: msg.plan });
+  api.setState({ session: msg.session, plan: msg.plan, ...(msg.original ? { original: msg.original } : {}) });
   drawList();
   paint();
   syncFooter();
@@ -365,6 +376,11 @@ note.addEventListener('input', () => {
   syncFooter();
 });
 note.addEventListener('blur', flushNote);
+note.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  if (!send.hidden && !send.disabled && hasFeedback()) answer('feedback');
+});
 
 window.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'show') show(event.data);

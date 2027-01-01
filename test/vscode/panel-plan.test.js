@@ -260,7 +260,7 @@ hookTest('/plan with no card shows the transcript plan with how it ended; with n
   const done = await setup({ latest: { text: PLAN, outcome: 'rejected', feedback: `${FEEDBACK_HEADER}\n\nx` } });
   await done.router.dispatch(done.entry, { v: 1, type: 'plan.review' });
   await done.page({ type: 'ready' });
-  assert.deepEqual([done.last().status, done.last().outcome, done.last().feedback.startsWith(FEEDBACK_HEADER)], ['done', 'Kept planning', true]);
+  assert.deepEqual([done.last().status, done.last().outcome, done.last().feedback.startsWith(FEEDBACK_HEADER)], ['done', 'Sent back', true]);
   const none = await setup();
   await none.router.dispatch(none.entry, { v: 1, type: 'plan.review' });
   await settle();

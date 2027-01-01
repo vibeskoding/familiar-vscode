@@ -206,14 +206,18 @@ test('parsePicks: the page\'s two strings, strictly', () => {
   assert.equal(model.parsePicks('1', '[1,2,3,4,5]'), undefined);
 });
 
-test('plan card: title with a step count only when the plan has a numbered list; the first lines, the rest counted', () => {
+test('plan card: title with a step count only when the plan has a numbered list; the whole text, marked', () => {
   const steps = make(12, 'ExitPlanMode', { plan: '# Plan\n1. one\n2. two\n3) three\n- bullet' });
   assert.equal(model.present(steps).title, 'Plan ready for review · 3 steps');
   const none = make(13, 'ExitPlanMode', { plan: 'Just do it.\nCarefully.' });
   assert.equal(model.present(none).title, 'Plan ready for review');
-  const long = make(14, 'ExitPlanMode', { plan: Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n') });
-  assert.equal(model.present(long).plan.rows.length, 12);
-  assert.equal(model.present(long).plan.more, 18);
+  const text = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n');
+  const long = make(14, 'ExitPlanMode', { plan: text });
+  const shown = model.present(long).plan;
+  assert.deepEqual([shown.text, shown.rev.length, shown.edit], [text, 16, undefined], 'all of it, and no file to edit without a file');
+  const rev = shown.rev;
+  model.setPlan(long, `${text}\nmore`);
+  assert.notEqual(model.present(long).plan.rev, rev, 'a changed text has another mark');
   assert.equal(model.countSteps('1. a'), 1);
   assert.equal(model.countSteps('12345. a'), undefined);
   assert.equal(model.countSteps(''), undefined);

@@ -695,18 +695,32 @@ class TranscriptSession {
   }
 
   /**
-   * The newest plan the session submitted on its current branch: `{ text, outcome?, feedback? }`, or undefined. O(plan records) to find it,
+   * The newest plan the session submitted on its current branch: `{ text, use, outcome?, feedback?, edited? }`, or undefined. O(plan records) to find it,
    * then one read of that record and the few after it that hold its result.
    */
   latestPlan() {
     return this.locked(async () => {
       const ix = this.index;
-      let at = -1;
-      for (const r of ix.planRecs) if (ix.chainPos[r] > at) at = ix.chainPos[r];
+      const at = this.newestPlanAt();
       if (at < 0) return undefined;
       const recs = ix.chain.slice(at, at + 1 + RESULT_LOOKAHEAD);
       const docs = await this.readDocs(recs.filter((r) => !ix.big[r] || r === ix.chain[at]));
       return items.planOf(recs.map((r) => docs.get(r)).filter(Boolean));
+    });
+  }
+
+  /** The place of the newest plan call on the current branch, or -1. O(plan records). */
+  newestPlanAt() {
+    let at = -1;
+    for (const r of this.index.planRecs) if (this.index.chainPos[r] > at) at = this.index.chainPos[r];
+    return at;
+  }
+
+  /** The entry that holds the newest plan, or -1. O(plan records + log entries). */
+  planEntry() {
+    return this.locked(() => {
+      const at = this.newestPlanAt();
+      return at < 0 ? -1 : this.index.entryOfRecord(this.index.chain[at]);
     });
   }
 

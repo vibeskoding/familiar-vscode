@@ -14,6 +14,7 @@ const { copy } = require('./card-copy');
 const { WAIT_SECONDS } = require('./hook-settings');
 const { dirParts } = require('./header-dir');
 const { visibleInputLine } = require('./visible-text');
+const { planKey } = require('./plan-review');
 
 /**
  * A request whose input text is longer than this is drawn as a large card: the head and the tail of the text, how many characters are
@@ -30,7 +31,6 @@ const SUBJECT_CHARS = 80;
 const TITLE_CHARS = 120;
 const PREVIEW_LINES = 60;
 const PREVIEW_LINE_CHARS = 300;
-const PLAN_LINES = 12;
 const MAX_QUESTIONS = 4;
 const MAX_OPTIONS = 12;
 const QUESTION_CHARS = 1000;
@@ -249,13 +249,35 @@ function build({ id, request, folders = [], home = os.homedir() }) {
   }
   const plan = typeof request.toolInput.plan === 'string' ? request.toolInput.plan : '';
   if (!plan) return raw();
-  const steps = countSteps(plan);
-  const all = lines(plan);
-  if (plan.length > MAX_INPUT_CHARS) card.large = { hidden: Math.max(1, plan.length - all.slice(0, PLAN_LINES).reduce((n, l) => n + l.length, 0)) };
-  const title = steps === undefined ? copy('card.plan.title') : `${copy('card.plan.title')} · ${copy('card.plan.steps', { n: steps })}`;
-  card.subject = oneLine(all.find((l) => l.trim()) || '', SUBJECT_CHARS);
-  card.view = { title, plan: { rows: all.slice(0, PLAN_LINES), more: Math.max(0, all.length - PLAN_LINES) } };
+  card.view = {};
+  setPlan(card, plan);
   return card;
+}
+
+/**
+ * The text a plan card shows: the one asked about, or the plan file's after an edit. A plan past MAX_INPUT_CHARS shows its head and tail and
+ * is a large card until this text was opened in full. O(length).
+ */
+function setPlan(card, plan) {
+  const steps = countSteps(plan);
+  const shown = plan.length > MAX_INPUT_CHARS ? headTail(plan) : { shown: plan, hidden: 0 };
+  const title = steps === undefined ? copy('card.plan.title') : `${copy('card.plan.title')} · ${copy('card.plan.steps', { n: steps })}`;
+  card.planText = plan;
+  card.planRev = planKey(plan);
+  card.large = shown.hidden ? { hidden: shown.hidden } : undefined;
+  card.opened = false;
+  card.subject = oneLine(lines(plan).find((l) => l.trim()) || '', SUBJECT_CHARS);
+  card.view = { ...card.view, title, plan: { text: shown.shown } };
+}
+
+/** The plan of a card as the page draws it: its text, the mark of that text (an approval names it), and what the host knows of the plan's file. */
+function planView(card) {
+  const out = { ...card.view.plan, rev: card.planRev };
+  // Edit opens the file the CLI will read, so only a card that still answers through the CLI's hook offers it.
+  if (card.planFile && card.source === undefined) out.edit = true;
+  if (card.planSource) out.source = card.planSource;
+  if (card.planNote) out.note = card.planNote;
+  return out;
 }
 
 /** True when `choice` of `card` grants something that the user could not read in full: a large card whose full text was not opened yet. */
@@ -301,6 +323,7 @@ function notice({ id, sessionId, calls }) {
 /** The message form of a card: plain data the page draws, with every string already filled in. The stored request stays on the host. */
 function present(card) {
   const out = { id: card.id, kind: card.kind, toolName: card.toolName, state: card.state, t: card.t, subject: card.subject, ...card.view };
+  if (out.plan) out.plan = planView(card);
   if (card.agent) out.asker = copy('card.asker', { name: oneLine(card.agent, TITLE_CHARS) });
   // A screen of the CLI may be open: the card offers to close it (the host looks at it before any key).
   if (card.screen) out.screen = true;
@@ -465,5 +488,5 @@ class CardStore {
 }
 
 module.exports = {
-  NO_REQUEST, notice, MAX_INPUT_CHARS, PENDING_STATES, GRANTS, idMs, headTail, requestDocument, grantLocked, normalizeQuestions, countSteps, editPreview, hiddenFields, editDocument, visibleText, build, present, outcomeText, expiryText, EXPIRY_CAUSES, questionAnswers, parsePicks, outcomeOf, CardStore,
+  NO_REQUEST, notice, setPlan, MAX_INPUT_CHARS, PENDING_STATES, GRANTS, idMs, headTail, requestDocument, grantLocked, normalizeQuestions, countSteps, editPreview, hiddenFields, editDocument, visibleText, build, present, outcomeText, expiryText, EXPIRY_CAUSES, questionAnswers, parsePicks, outcomeOf, CardStore,
 };

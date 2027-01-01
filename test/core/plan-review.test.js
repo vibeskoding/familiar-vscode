@@ -106,10 +106,17 @@ test('the transcript shows a refusal reason as feedback only when Familiar sent 
   const use = (id, plan) => ({ message: { content: [{ type: 'tool_use', id, name: 'ExitPlanMode', input: { plan } }] } });
   const done = (id, content, isError) => ({ message: { content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }] } });
   const feedback = `${review.FEEDBACK_HEADER}\n\n1. On:\n> a\n\nb`;
-  assert.deepEqual(items.planOf([use('t1', 'old'), done('t1', feedback, true)]), { text: 'old', outcome: 'rejected', feedback });
-  assert.deepEqual(items.planOf([use('t1', 'old'), done('t1', feedback, true), use('t2', 'new')]), { text: 'new' });
-  assert.deepEqual(items.planOf([use('t1', 'p'), done('t1', [{ type: 'text', text: 'The user does not want to proceed' }], true)]), { text: 'p', outcome: 'rejected' });
-  assert.deepEqual(items.planOf([use('t1', 'p'), done('t1', 'User has approved your plan.')]), { text: 'p', outcome: 'approved' });
+  const found = (call, text, more) => ({ text, use: { call, plan: review.planKey(text) }, ...more });
+  assert.deepEqual(items.planOf([use('t1', 'old'), done('t1', feedback, true)]), found('t1', 'old', { outcome: 'rejected', feedback }));
+  assert.deepEqual(items.planOf([use('t1', 'old'), done('t1', feedback, true), use('t2', 'new')]), found('t2', 'new'));
+  assert.deepEqual(items.planOf([use('t1', 'p'), done('t1', [{ type: 'text', text: 'The user does not want to proceed' }], true)]), found('t1', 'p', { outcome: 'rejected' }));
+  assert.deepEqual(items.planOf([use('t1', 'p'), done('t1', 'User has approved your plan.')]), found('t1', 'p', { outcome: 'approved' }));
+  // The CLI's result names the plan it went on with: an edited one is shown, known by the one it was asked about.
+  const ran = (plan) => ({ ...done('t1', 'User has approved your plan.'), toolUseResult: { plan }, timestamp: '2027-01-01T00:00:05.000Z' });
+  const edited = items.planOf([{ ...use('t1', 'asked'), timestamp: '2027-01-01T00:00:00.000Z' }, ran('changed')]);
+  assert.deepEqual(edited, { text: 'changed', use: { call: 't1', plan: review.planKey('asked'), from: Date.parse('2027-01-01T00:00:00.000Z'), to: Date.parse('2027-01-01T00:00:05.000Z') }, outcome: 'approved', edited: true });
+  assert.equal(items.planOf([use('t1', 'asked'), ran('asked')]).edited, undefined);
+  assert.equal(items.planOf([use('t1', 'asked'), { ...ran('changed'), message: done('t1', 'x', true).message }]).text, 'asked', 'a refused call ran nothing');
   assert.equal(items.planOf([done('t1', 'x')]), undefined);
 });
 

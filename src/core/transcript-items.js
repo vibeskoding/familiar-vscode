@@ -17,7 +17,7 @@ const { resultImageSources } = require('./transcript-images');
 const { contentOf } = require('./queued-command');
 const { visibleText, visibleLine, visibleInput, visibleInputLine } = require('./visible-text');
 const { fromTodoWrite, STATE_OF } = require('./todo-list');
-const { isFeedback } = require('./plan-review');
+const { isFeedback, planKey } = require('./plan-review');
 
 /** Characters of a command, an input value or a command's output sent with a row; the full text is a request. */
 const MAX_FIELD = 4000;
@@ -239,13 +239,40 @@ function cleanRow(row) {
 
 /**
  * The plan of an ExitPlanMode call (FC-CRD-04): the whole Markdown text, like a reply, and the outcome once the call has a result: `approved`, or
- * `rejected` when the result is an error (the user kept planning). No result: still waiting.
+ * `rejected` when the result is an error (the user kept planning). No result: still waiting. An approved plan shows the text the CLI went on
+ * with (`edited` when it is not the one asked about); `use` is how the host finds how it was answered (core/card-outcomes.js).
  */
 function planBody(row, input, res) {
-  row.body = { t: 'plan', md: str(input.plan) };
+  const asked = str(input.plan);
+  const ran = res && ranPlan(res.block, res.extra);
+  row.body = { t: 'plan', md: ran || asked, use: { call: row.id, plan: planKey(asked) } };
   row.open = true;
+  if (ran && ran !== asked) row.edited = true;
   if (res) Object.assign(row, planOutcome(res.block));
 }
+
+/** The plan an approval went on with, when the result names one (the CLI's `toolUseResult.plan`); an edited one differs from the input. */
+function ranPlan(result, extra) {
+  return result.is_error !== true && isObject(extra) && typeof extra.plan === 'string' && extra.plan ? extra.plan : undefined;
+}
+
+/** `planOutcome` and the approved text of the result of call `id` among `docs`, or undefined when there is none. O(blocks). */
+function planResult(docs, id) {
+  for (const doc of docs) {
+    for (const block of blocksOf(doc)) {
+      if (block.type === 'tool_result' && block.tool_use_id === id) return { ...planOutcome(block), ran: ranPlan(block, doc.toolUseResult), at: timeOf(doc) };
+    }
+  }
+  return undefined;
+}
+
+/** The times of a plan's call and result on its `use`, when the records have them: which answer was about this call. */
+function timePlan(use, from, to) {
+  if (from) use.from = from;
+  if (to) use.to = to;
+}
+
+const timeOf = (doc) => (doc && typeof doc.timestamp === 'string' && Date.parse(doc.timestamp)) || undefined;
 
 /** How the review ended: `approved`, or `rejected` with the user's feedback when the reason of the refusal is one Familiar sent. */
 function planOutcome(result) {
@@ -254,19 +281,22 @@ function planOutcome(result) {
   return { outcome: 'rejected', ...(isFeedback(reason) ? { feedback: reason } : {}) };
 }
 
-/** The newest ExitPlanMode call among `docs` (in order), as `{ text, outcome?, feedback? }`, or undefined. O(blocks). */
+/** The newest ExitPlanMode call among `docs` (in order), as `{ text, use, outcome?, feedback?, edited? }` (as a plan row has them), or undefined. O(blocks). */
 function planOf(docs) {
   let call;
-  let found;
+  let asked;
+  let at;
   for (const doc of docs) {
     for (const block of blocksOf(doc)) {
       if (block.type === 'tool_use' && block.name === 'ExitPlanMode' && isObject(block.input) && str(block.input.plan)) {
-        call = block.id;
-        found = { text: block.input.plan };
-      } else if (found && block.type === 'tool_result' && block.tool_use_id === call) Object.assign(found, planOutcome(block));
+        [call, asked, at] = [block.id, block.input.plan, timeOf(doc)];
+      }
     }
   }
-  return found;
+  if (asked === undefined) return undefined;
+  const { ran, at: to, ...outcome } = planResult(docs, call) || {};
+  const use = { call: str(call).slice(0, 80), plan: planKey(asked), ...(at ? { from: at } : {}), ...(to ? { to } : {}) };
+  return { text: ran || asked, use, ...outcome, ...(ran && ran !== asked ? { edited: true } : {}) };
 }
 
 function failureRow(row, text) {
@@ -403,7 +433,7 @@ function toolRows(docs, ctx, { limit = docs.length, base = 0 } = {}) {
   const results = new Map();
   for (const { doc } of docs) {
     for (const block of blocksOf(doc)) {
-      if (block.type === 'tool_result' && typeof block.tool_use_id === 'string') results.set(block.tool_use_id, { block, extra: doc.toolUseResult });
+      if (block.type === 'tool_result' && typeof block.tool_use_id === 'string') results.set(block.tool_use_id, { block, extra: doc.toolUseResult, at: timeOf(doc) });
     }
   }
   const rows = [];
@@ -414,6 +444,7 @@ function toolRows(docs, ctx, { limit = docs.length, base = 0 } = {}) {
       let row;
       if (block.type === 'tool_use' || block.type === 'server_tool_use' || block.type === 'mcp_tool_use') row = toolRow(block, results.get(block.id), ctx);
       else if (block.type === 'thinking' || block.type === 'redacted_thinking') row = thinkRow(time, nextTime);
+      if (row && row.body && row.body.t === 'plan') timePlan(row.body.use, time, (results.get(block.id) || {}).at);
       if (row) rows.push({ ...row, ri: base + rows.length });
     }
   });
@@ -598,7 +629,7 @@ function fullPart(docs, part) {
       if (block.type !== 'tool_use' || !isObject(block.input)) continue;
       if (part === 'msg') return visibleInput(str(block.input.message) || str(block.input.content));
       // As written, like `latestPlan`: the plan is drawn verbatim and known by its text.
-      if (part === 'plan') return str(block.input.plan);
+      if (part === 'plan') return (planResult(docs.map((d) => d.doc), block.id) || {}).ran || str(block.input.plan);
       if (part === 'desc') return visibleInputLine(describeFull(str(block.name), block.input, toolKind(str(block.name))));
       if (part === 'hook') {
         for (const { doc: later } of docs) {

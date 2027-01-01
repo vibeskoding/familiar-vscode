@@ -8,6 +8,7 @@ const hook = require('./hook-protocol');
 const approvals = require('./approvals');
 
 const CARD_ID_CHARS = 40;
+const PLAN_REV_CHARS = 16;
 /** What the card region says when no card is open: nothing, "no approvals needed" (the mode asks for none) or "approvals are unavailable" (no signing key). */
 const NOTICES = Object.freeze(['none', 'bypass', 'nokey']);
 const CHOICES = Object.freeze(['once', 'session', 'always', 'no', 'tell', 'approve', 'auto', 'revise', 'feedback', 'skip', 'answer']);
@@ -19,10 +20,14 @@ const INBOUND = Object.freeze({
   'card.answer': {
     id: { string: CARD_ID_CHARS }, choice: { enum: CHOICES }, note: { optional: { string: hook.LIMITS.NOTE_CHARS } },
     picks: { optional: { string: MAX_PICKS_CHARS } }, others: { optional: { string: MAX_OTHERS_CHARS } },
+    // The mark of the plan text that was on screen when an approval was pressed.
+    rev: { optional: { string: PLAN_REV_CHARS } },
   },
   'card.retry': { id: { string: CARD_ID_CHARS } },
   'card.terminal': { id: { string: CARD_ID_CHARS } },
   'card.open': { id: { string: CARD_ID_CHARS } },
+  // "Edit plan": the host opens the file the request itself named; the page names the card only.
+  'card.plan.edit': { id: { string: CARD_ID_CHARS } },
   // Plan review: reopen the latest plan in its tab (`/plan`), and keep the general note typed on a plan card.
   'plan.review': {},
   'plan.note': { id: { string: CARD_ID_CHARS }, note: { string: hook.LIMITS.DECISION_BYTES } },

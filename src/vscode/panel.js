@@ -336,6 +336,15 @@ class ChatPanels {
       latestPlan: (entry) => this.transcripts.latestPlan(entry), note: (entry, key) => this.composer.note(entry, key, 'info'),
     }).register(this.router);
     this.cards.onPlanChange = (entry) => this.planReview.planChanged(entry);
+    // How a plan was answered shows on its row of the transcript and in the review tab.
+    this.transcripts.plans = this.cards.outcomes;
+    this.cards.onPlanOutcome = (sessionId) => {
+      for (const entry of this.entries.values()) {
+        if (String(entry.state.sessionId).toLowerCase() !== sessionId) continue;
+        this.transcripts.refreshPlan(entry).catch(NOOP);
+        this.planReview.planChanged(entry);
+      }
+    };
     // The cards start once the signing key is known (a read of the secret storage); until then a session gets no hook and keeps its terminal dialog.
     if (context.secrets && context.globalStorageUri) {
       const lockFile = path.join(context.globalStorageUri.fsPath, 'hook', 'keys.lock');

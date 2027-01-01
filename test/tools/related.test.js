@@ -163,6 +163,12 @@ test('the parts of a CI run hold every test exactly once, and a part that is not
     assert.deepEqual(parts.flatMap((part) => part.page).sort(), [...all.page].sort(), name);
     assert.match(yaml, /FAMILIAR_TEST_PART: \$\{\{ matrix\.part \}\}\n\s+run: npm run test:related\n/, name);
   }
+  const release = read('.github/workflows/release.yml');
+  const shared = ['unit', .../^ +part: \[(.+)\]$/m.exec(release)[1].split(', ')].map((part) => partOf(all, part));
+  assert.deepEqual([shared.flatMap((part) => part.unit).sort(), shared.flatMap((part) => part.page).sort()], [[...all.unit].sort(), [...all.page].sort()]);
+  assert.match(release, /FAMILIAR_TEST_PART: unit\n\s+run: npm run test:related\n/);
+  assert.match(release, /FAMILIAR_TEST_PART: \$\{\{ matrix\.part \}\}\n\s+run: npm run test:related\n/);
+  assert.match(release, /needs: \[gate, package, page-tests\]/, 'nothing is published before every part passed');
   for (const unset of [undefined, '']) assert.deepEqual(partOf(all, unset), { unit: all.unit, page: all.page });
   assert.deepEqual(partOf({ unit: ['u'], page: ['p'] }, 'page 2/3'), { unit: [], page: [] });
   for (const wrong of ['page', 'units', 'page 0/3', 'page 4/3', 'page 1/0', 'page 1/3 ', 'page 1/3\n', 'unit, page 1/3']) assert.throws(() => partOf(all, wrong), /FAMILIAR_TEST_PART/, wrong);
@@ -179,6 +185,6 @@ test('every workflow that tests runs the related tests against a full history', 
   }
   const release = read('.github/workflows/release.yml');
   assert.match(release, /node tools\/test\/related\.js base --release >> "\$GITHUB_OUTPUT"/);
-  assert.match(release, /FAMILIAR_TEST_BASE: \$\{\{ needs\.gate\.outputs\.test_base \}\}\n\s+run: npm run test:related\n/);
+  assert.equal(release.match(/FAMILIAR_TEST_BASE: \$\{\{ needs\.gate\.outputs\.test_base \}\}\n\s+FAMILIAR_TEST_PART: .+\n\s+run: npm run test:related\n/g).length, 2);
   assert.equal(path.isAbsolute(ROOT), true);
 });

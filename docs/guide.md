@@ -240,7 +240,7 @@ What stays in the terminal and why: [command-views.md](command-views.md). Secret
 - A running session takes a new or changed token, API key, address or account at its next request. It keeps a token, key or address you **removed** from the settings.
 - The chat of such a session says **This session still uses the old login**, once after the change or with your next message, which still goes to it. Press **Continue in a copy** to go on with the login of now; the session itself is not stopped or removed.
 - A turn refused for the login offers **Sign in** (`/login` in the session's terminal). After the login changed, **Retry** sends that message once more.
-- What Familiar starts never mixes two logins: when Visual Studio Code was started from a session's shell, the login variables that shell passed on are left out where your settings hold a token or key of their own, or held one of those variables before. A token your own shell exports beside only a base URL or a provider setting stays.
+- What Familiar starts never mixes two logins: when Visual Studio Code was started from a session's shell, the login variables that shell passed on are left out where your settings hold a token, key or address of their own, or held one of those variables before. A token your own shell exports beside only a provider setting stays. To use an exported token with an address in the settings, put the token in the settings too, or start Visual Studio Code outside a session.
 
 ### More in the Familiar panel
 

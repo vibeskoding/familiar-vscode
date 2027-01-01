@@ -69,10 +69,11 @@ an automatic start is a public CLI command that clears the stored gateway of a j
 ## Decided: what counts as left over in Visual Studio Code's environment
 
 What Familiar starts loses a login variable only when a session's shell passed it on (`CLAUDECODE` or `CLAUDE_CODE_SESSION_ID` is set), the user
-settings do not set it now, and either those settings set a secret now (a token, a key or a bearer token), or one of the passed-on credential,
+settings do not set it now, and either those settings set a secret (a token, a key or a bearer token) or an address now, or one of the passed-on credential,
 provider or address variables was theirs before (`core/login-env.js`). Then all of them go, headers, certificates and identifiers too, so that two
-logins are never mixed. Otherwise everything stays: a provider flag or a base URL in the settings is the usual companion of a token the user's own shell
-exports. Until the settings are read, everything passed on is left out. Claude Code sets `CLAUDECODE` in the shells, hooks, status line commands and
+logins are never mixed. Otherwise everything stays: a provider flag in the settings is the usual companion of a token the user's own shell
+exports, and it sends nothing to another host. An address is not treated that way, although it can be such a companion too: nothing tells an exported token from
+a left-over one, and a wrong guess would send a token to another host (security review, 2027-01-01). Until the settings are read, everything passed on is left out. Claude Code sets `CLAUDECODE` in the shells, hooks, status line commands and
 stdio MCP servers it starts (https://code.claude.com/docs/en/env-vars, read 2027-01-01).
 
 A linked `settings.json` (dotfiles) is followed, and the folder it leads to is watched. A file that cannot be read keeps the names and the filter as
@@ -80,8 +81,8 @@ they were; the file times are still compared.
 
 - Not covered: a Visual Studio Code that a session opened in a way that sets no marker (an external editor opened by the CLI itself, not measured). It keeps
   the old variables until it is closed and opened again.
-- Not covered: a token the settings held before Familiar first read them, passed on to a Visual Studio Code whose settings now hold only another base URL.
-  Nothing tells it from the user's own export, so it stays.
+- The price: an exported token for an address in the settings is left out too, in a Visual Studio Code that a session's shell started. The token then belongs
+  in the settings, or Visual Studio Code is started outside a session.
 - Not covered: a link that is pointed at another folder while Visual Studio Code runs is read at once, but edits of the new target are seen only after
   the window is reloaded.
 - The other way round: the same page says IDE extensions set `CLAUDECODE` in their integrated terminals. A Visual Studio Code started from one, by a user

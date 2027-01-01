@@ -16,7 +16,7 @@ test.after(cleanup);
 const memento = (map = new Map()) => ({ map, get: (k) => map.get(k), update: async (k, v) => { map.set(k, v); } });
 
 test('only a login the user settings hold or held is taken out of what a session\'s shell passed on; the user\'s own export stays', () => {
-  const { staleNames, CREDENTIAL_VARIABLES, COMPANION_VARIABLES, SECRET_VARIABLES } = loginEnv;
+  const { staleNames, CREDENTIAL_VARIABLES, COMPANION_VARIABLES, SECRET_VARIABLES, ADDRESS_VARIABLES } = loginEnv;
   const env = { CLAUDECODE: '1', ANTHROPIC_AUTH_TOKEN: 'made-up', ANTHROPIC_BASE_URL: 'http://gateway.invalid', PATH: '/bin' };
   const both = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'];
   // The user's own gateway or provider export, in a Visual Studio Code a session's shell started: no evidence, so it stays.
@@ -26,8 +26,15 @@ test('only a login the user settings hold or held is taken out of what a session
   assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ANTHROPIC_API_KEY: 'made-up' }, configured: ['ANTHROPIC_AUTH_TOKEN'] }), ['ANTHROPIC_API_KEY']);
   assert.deepEqual(staleNames({ env, removed: ['ANTHROPIC_AUTH_TOKEN'] }), both, 'one name of the settings takes the whole login with it');
   assert.deepEqual(staleNames({ env: { ...env, CLAUDECODE: undefined, CLAUDE_CODE_SESSION_ID: 'x' }, configured: both }), [], 'what the settings set now the CLI applies itself');
-  // Only an address or a provider flag in the settings: the token the user exports for it stays.
-  for (const configured of [['ANTHROPIC_BASE_URL'], ['CLAUDE_CODE_USE_BEDROCK'], ['ANTHROPIC_PROFILE', 'ANTHROPIC_CUSTOM_HEADERS']]) {
+  // An address in the settings: a token of unknown origin, or its headers, never goes to it.
+  assert.ok(ADDRESS_VARIABLES.length >= 6);
+  for (const address of ADDRESS_VARIABLES) {
+    const passedOn = { CLAUDECODE: '1', ANTHROPIC_AUTH_TOKEN: 'made-up', ANTHROPIC_CUSTOM_HEADERS: 'made-up' };
+    assert.deepEqual(staleNames({ env: passedOn, configured: [address] }), ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS'], address);
+    assert.deepEqual(staleNames({ env: { ...passedOn, CLAUDECODE: undefined }, configured: [address] }), [], `${address}: no session marker, the user's own token`);
+  }
+  // Only a provider flag or a profile in the settings: the token the user exports for it stays.
+  for (const configured of [['CLAUDE_CODE_USE_BEDROCK'], ['ANTHROPIC_PROFILE', 'ANTHROPIC_CUSTOM_HEADERS']]) {
     assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ANTHROPIC_AUTH_TOKEN: 'made-up', AWS_BEARER_TOKEN_BEDROCK: 'made-up' }, configured }), [], configured.join());
   }
   // A secret in the settings: an inherited address or header of another login never gets it.

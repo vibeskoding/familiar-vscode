@@ -64,7 +64,7 @@ function wholeChat() {
   fs.writeFileSync(outside, bytes('far'));
   const tr = new Transcript();
   tr.add('user', { message: { role: 'user', content: [{ type: 'text', text: 'two' }, block('one'), block('two')] } });
-  tr.text(`A drawing:\n\n\`\`\`mermaid\nflowchart LR\n  A --> B\n\`\`\`\n\nand [far](${outside})`);
+  tr.text(`A drawing:\n\n\`\`\`mermaid\nflowchart LR\n  A --> B\n\`\`\`\n\nand [far](${outside.replaceAll('\\', '/')})`);
   const write = tr.tool('Write', { file_path: path.join(dir, 'page.html'), content: '<p>page</p>' });
   tr.result(write.id, 'ok');
   const read = tr.tool('Read', { file_path: path.join(dir, 'shot.png') });

@@ -19,6 +19,8 @@ const drawable = (input) => {
   return Boolean(found && found.format.preview && found.format.trust !== 'never');
 };
 const env = { drawable, resolve: (written) => path.resolve('/work', written) };
+/** A path of the session's folder as this system writes it. */
+const at = (name) => path.resolve('/work', name);
 const keys = (list) => list.entries.map((e) => e.key);
 
 test('the files shown: pictures and what a format of the chat draws, by name; programs and plain text are not', () => {
@@ -35,7 +37,7 @@ test('a reply lists its drawable blocks and its linked files in reading order; o
     '```\nno language\n```',
   ].join('\n\n');
   const found = entriesOf({ i: 4, kind: 'assistant', text }, env);
-  assert.deepEqual(found.map((e) => [e.kind, e.file || e.lang]), [['file', '/work/out/shot.png'], ['file', '/work/report.html'], ['block', 'mermaid'], ['file', '/work/out/My file.svg']]);
+  assert.deepEqual(found.map((e) => [e.kind, e.file || e.lang]), [['file', at('out/shot.png')], ['file', at('report.html')], ['block', 'mermaid'], ['file', at('out/My file.svg')]]);
   assert.ok(found.every((e) => e.item === 4));
   assert.deepEqual(entriesOf({ i: 0, kind: 'assistant', text: '' }, env), []);
 });
@@ -50,7 +52,7 @@ test('a tool group lists the files it writes and the pictures its results hold; 
     { row: 5, name: 'Edit', file: undefined, pics: [] },
   ];
   const found = entriesOf({ i: 7, kind: 'tools', rows }, env);
-  assert.deepEqual(found.map((e) => [e.kind, e.key]), [['file', 'f:/work/a.html'], ['tool', 'f:/work/b.png'], ['tool', 't:7:4:1'], ['tool', 't:7:4:2']]);
+  assert.deepEqual(found.map((e) => [e.kind, e.key]), [['file', `f:${at('a.html')}`], ['tool', `f:${at('b.png')}`], ['tool', 't:7:4:1'], ['tool', 't:7:4:2']]);
   assert.equal(found[1].alias, 't:7:2:1');
 });
 

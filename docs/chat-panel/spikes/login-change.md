@@ -49,7 +49,7 @@ No public command clears the stored gateway (`claude respawn --help` offers only
   The line stays until it is answered or closed. The message goes to the session as it is. `core/login-held.js` decides from the job record (`createdAt`, the marker in `providerEnv`) and the names
   removed from the settings; no value is read.
 - Right before the first background session it starts after a removal, it restarts the background service once (below).
-- A turn refused for the login offers **Sign in**, and after a change **Retry** (that message once more), not where the session keeps a removed login.
+- A turn refused for the login offers **Sign in**, and after each write of the settings or the sign-in file **Retry** (that message once more), not where the session keeps a removed login.
 - Restricted Mode: nothing is listed or read for this.
 
 ## A copy, and new sessions, after a removal (live, 2027-01-01)

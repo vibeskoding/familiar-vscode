@@ -257,7 +257,7 @@ const COPY = Object.freeze({
   'usage.none.busy': 'Another window is reading them. Press Refresh in a moment',
   'usage.none.empty': 'This account has no plan limits to show',
   'login.old': 'This session still uses the old login. To use the new one, continue in a copy',
-  'login.retry.offer': 'The login changed. The last message got no answer',
+  'login.retry.offer': 'Your settings or sign-in changed. The last message got no answer',
   'cmp.login.copy': 'Continue in a copy',
   'cmp.login.close': 'Close',
   'cmp.login.retry': 'Retry',

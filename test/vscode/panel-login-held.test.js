@@ -55,9 +55,18 @@ async function open({ records = REFUSED, settings, job } = {}) {
   await new Promise((resolve) => setImmediate(resolve));
   await t.panels.login.queue;
   await waitFor(() => [...t.panels.entries.values()].some((entry) => t.panels.recordsOf(entry).length === records.length), 'the records of the tab');
-  const rewrite = () => {
-    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ theme: 'dark' }));
+  let written = 0;
+  /** The user settings written with `value`, each time at another time; resolves once the write was looked at. */
+  const rewrite = async (value) => {
+    const file = path.join(dir, 'settings.json');
+    const before = t.panels.login.changedAt;
+    written += 1;
+    fs.writeFileSync(file, JSON.stringify(value));
+    fs.utimesSync(file, written, written);
     fire('settings');
+    await waitFor(() => t.panels.login.changedAt > before, 'the change seen');
+    await t.panels.login.queue;
+    await new Promise((resolve) => setTimeout(resolve, 100));
   };
   return { t, panel, sent, typed, watches, change, takeOut, rewrite };
 }
@@ -81,15 +90,26 @@ test('after the login changed a refused turn is offered again, and Retry sends t
   }
 });
 
-test('a settings file written again with the same account, names and stored login offers nothing', async () => {
-  const { t, panel, rewrite } = await open({ settings: { theme: 'light' } });
+const withToken = (token) => ({ env: { ANTHROPIC_AUTH_TOKEN: token } });
+
+test('a token replaced under the same name offers Retry, once for each write', async () => {
+  const { t, panel, rewrite } = await open({ settings: withToken('made-up') });
   try {
-    const before = t.panels.login.changedAt;
-    rewrite();
-    await waitFor(() => t.panels.login.changedAt > before, 'the change seen');
-    await t.panels.login.queue;
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    assert.equal(offers(panel).length, 0);
+    await rewrite(withToken('another made-up'));
+    assert.deepEqual(offers(panel).map((m) => m.text), ['Your settings or sign-in changed. The last message got no answer']);
+    await rewrite(withToken('a third made-up'));
+    assert.equal(offers(panel).length, 2);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a write while no turn was refused says nothing', async () => {
+  const { t, panel, rewrite } = await open({ records: REFUSED.slice(0, 1), settings: withToken('made-up') });
+  try {
+    const before = panel.got('composer.notice').length;
+    await rewrite(withToken('another made-up'));
+    assert.equal(panel.got('composer.notice').length, before);
   } finally {
     t.cleanup();
   }

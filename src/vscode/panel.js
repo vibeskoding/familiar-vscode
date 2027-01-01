@@ -432,25 +432,25 @@ class ChatPanels {
     await this.composer.send(entry, { text: failed.prompt, clientId: `retry-${failed.key}`.slice(0, 64), attachments: [] });
   }
 
-  /** What an open chat is told after a change: that its session keeps the old login, else, with `offer`, that a message it refused can be sent again. */
-  async tellLogin(entry, offer) {
+  /** What an open chat is told after a change: that its session keeps the old login, else that a message it refused can be sent again. */
+  async tellLogin(entry) {
     const { sessionId } = entry.state;
     if (!sessionId) return;
     // A session that keeps the old login would refuse the message again: it gets that line, not Retry.
-    if (this.loginHeld && await this.loginHeld.tell(sessionId) || !offer) return;
+    if (this.loginHeld && await this.loginHeld.tell(sessionId)) return;
     const failed = findRefused(this.recordsOf(entry));
     if (failed && failed.prompt && !this.retried.has(failed.key)) this.composer.note(entry, 'login.retry.offer', 'info', undefined, 'retry');
   }
 
   /** Another login, or other variables in the settings: the model list, the limits, the footers and the session list are the ones of the login now. */
-  onLogin({ account, names, stored }) {
+  onLogin({ account, names }) {
     if (names && this.loginHeld) {
       this.loginHeld.forget();
       // A line said for the names before goes; a session that still holds a removed one says it again.
       for (const entry of this.entries.values()) this.post(entry, panelProtocol.message('composer.notice', { text: '', tone: 'info', action: 'fork' }));
     }
-    // A settings file written again with the same account, names and stored login is no reason to offer a refused message.
-    for (const entry of this.entries.values()) this.tellLogin(entry, Boolean(account || names || stored)).catch(NOOP);
+    // Each write of the settings or the sign-in file: a token replaced under its name changes neither the account nor a name, and may let a refused message through.
+    for (const entry of this.entries.values()) this.tellLogin(entry).catch(NOOP);
     if (!account && !names) return;
     if (this.caps) this.caps.refresh({ force: true }).catch(NOOP);
     this.planUsage.reset();

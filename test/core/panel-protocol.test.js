@@ -322,3 +322,11 @@ test('wide chat: the page may only ask with a boolean, and the host says the set
   assert.equal(protocol.message('panel.wide', { wide: true }).wide, true);
   assert.throws(() => protocol.message('panel.wide', { wide: 'yes' }));
 });
+
+test('transcript.scroll: the saved line is optional, cleaned and bounded', () => {
+  const ask = (line) => protocol.parseInbound({ v: protocol.PROTOCOL_VERSION, type: 'transcript.scroll', scroll: { anchor: 1, offset: 2, stick: false, line } });
+  const line = { path: [0, 3], above: -40, height: 80 };
+  assert.deepEqual(ask({ ...line, evil: 1 }).msg.scroll.line, line);
+  assert.equal(ask({ ...line, path: Array(64).fill(0) }).ok, true);
+  for (const bad of [{ ...line, path: Array(65).fill(0) }, { ...line, path: [-1] }, { ...line, height: 0 }, { ...line, above: 1.5 }, 'x']) assert.equal(ask(bad).ok, false, JSON.stringify(bad));
+});

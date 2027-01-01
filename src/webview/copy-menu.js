@@ -17,6 +17,7 @@ function createCopyMenu() {
     anchor.setAttribute('aria-expanded', 'false');
     document.removeEventListener('pointerdown', onOutside, true);
     document.removeEventListener('scroll', onScroll, true);
+    window.removeEventListener('resize', onResize);
     if (focusBack) anchor.focus();
   }
 
@@ -27,6 +28,9 @@ function createCopyMenu() {
   const onScroll = (event) => {
     if (event.target !== menu) close(false);
   };
+
+  /** A new width moves the button from under the menu. */
+  const onResize = () => close(false);
 
   function onKey(event) {
     const items = [...menu.children];
@@ -75,6 +79,7 @@ function createCopyMenu() {
       button.setAttribute('aria-expanded', 'true');
       document.addEventListener('pointerdown', onOutside, true);
       document.addEventListener('scroll', onScroll, true);
+      window.addEventListener('resize', onResize);
       menu.firstElementChild.focus();
     },
     close: () => close(false),

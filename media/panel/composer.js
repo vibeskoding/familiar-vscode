@@ -2610,15 +2610,10 @@
   window.addEventListener('familiar:retry', (event) => {
     if (isObject(event.detail) && typeof event.detail.clientId === 'string') post('composer.retry', { clientId: event.detail.clientId });
   });
-  // Wide chat changed the column and not the window: the box, its footer, the header's narrow steps and an open popover are measured again.
-  window.addEventListener('familiar:widened', () => {
-    renderAll();
-    if (head.dir) layoutHeader();
-    if (popKind === 'mode') placeAbove(el.mode);
-    else if (popKind === 'ttl') placeAbove(el.clock);
-  });
   window.addEventListener('resize', () => {
     renderAll();
+    // The header's own size does not change with the column (wide chat): its narrow steps are taken here.
+    if (head.dir) layoutHeader();
     if (popKind === 'mode') placeAbove(el.mode);
     else if (popKind === 'ttl') placeAbove(el.clock);
   });

@@ -999,8 +999,6 @@
   el.list.addEventListener('change', onDraft);
   el.list.addEventListener('scroll', refresh);
   window.addEventListener('resize', refresh);
-  // Wide chat changes the cards' width and not the window's.
-  window.addEventListener('familiar:widened', refresh);
   if (typeof ResizeObserver === 'function') {
     new ResizeObserver(() => {
       fitList();

@@ -235,14 +235,15 @@
 
   /**
    * Wide chat, as the host's setting says. The transcript takes `familiar:width` to keep the reader's place around the change; without one the
-   * change is made here. The scripts that measure widths hear `familiar:widened` after it.
+   * change is made here. The column changed and the window did not, so what measures or places by width is told as for a new size: `resize` (popovers,
+   * composer, cards, Copy link) and `familiar:layout` (header popovers, selection bar, the end of the chat).
    */
   function showWide(wide) {
     el.wide.setAttribute('aria-pressed', String(wide));
     setLabel(el.wide, wide ? el.wide.dataset.labelOn : el.wide.dataset.label);
     const apply = () => document.documentElement.toggleAttribute('data-wide', wide);
     if (window.dispatchEvent(new CustomEvent('familiar:width', { cancelable: true, detail: { apply } }))) apply();
-    window.dispatchEvent(new CustomEvent('familiar:widened'));
+    for (const type of ['resize', 'familiar:layout']) window.dispatchEvent(new CustomEvent(type));
   }
 
   function togglePane(open) {

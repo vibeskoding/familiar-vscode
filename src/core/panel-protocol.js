@@ -150,7 +150,9 @@ const LINE_NO = { optional: { int: [1, 2147483647] } };
 const MAX_TEXT_CHARS = 67108864;
 const MAX_ITEMS_PER_MESSAGE = 100;
 /** The anchor of a restored scroll: the entry at the top of the view and how far its top lies above the view's top edge. */
-const SCROLL = { anchor: { int: [0, MAX_INDEX] }, offset: { int: [-1000000, 1000000] }, stick: 'boolean' };
+/** The line at the top of the view, for a page drawn in another width (webview/list.js `saved`): child numbers down from the anchor item, its top against the view's and its height. */
+const SCROLL_LINE = { path: { array: { int: [0, 1000000] }, max: 64 }, above: { int: [-1000000000, 1000000000] }, height: { int: [1, 1000000000] } };
+const SCROLL = { anchor: { int: [0, MAX_INDEX] }, offset: { int: [-1000000, 1000000] }, stick: 'boolean', line: { optional: { shape: SCROLL_LINE } } };
 /** The cut fields of a row that can be asked for whole: a tool output, a command, a message to another agent, a hook's text, a description. */
 const PARTS = Object.freeze(['out', 'err', 'cmd', 'msg', 'hook', 'desc', 'plan']);
 const EPOCH = { int: [0, 2147483647] };

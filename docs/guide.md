@@ -1,6 +1,6 @@
 # Familiar guide
 
-The detailed reference for Familiar 2.1.2: every view, bullet, command, setting and limit. For a short introduction and the install steps, read the [README](../README.md); for a 10-minute walk-through, read [Getting started](getting-started.md).
+The detailed reference for Familiar 2.5.3: every view, bullet, command, setting and limit. For a short introduction and the install steps, read the [README](../README.md); for a 10-minute walk-through, read [Getting started](getting-started.md).
 
 > In folklore, a familiar is a spirit bound to its master that keeps working while the master sleeps.
 
@@ -161,6 +161,19 @@ A session you start from the Familiar panel gets an approval hook for that one s
 
 Both are user settings only; a workspace cannot set them.
 
+Cards need Linux or macOS. A `PreToolUse` or `PermissionRequest` hook of your own can answer a request, also the approval of a plan, before anyone is asked; then no card shows. Check `/hooks`; see [troubleshooting](troubleshooting.md#no-approval-or-plan-card).
+
+### Plans in the Familiar panel
+
+When Claude finishes a plan, in **Plan only** or after it went into planning by itself in another mode, the plan shows as a card in the chat, drawn like a reply. Nothing is carried out before you answer.
+
+- **Approve.** **Approve, ask before edits** is always there. **Approve, use auto mode**, **Approve, edit freely** and **Approve, bypass permissions** show as the session allows. The button you press sets the mode the session goes on in, also when it was in another one before; the one with Bypass asks first.
+- **Edit.** **Edit plan** opens the plan's file in the editor. Save it, and the card shows the new text and **Edited by you**; what you approve is the text on the card. When the file changed after you read it, or has unsaved changes, Familiar does not approve and says what to do.
+- **Improve.** Write what should change under **What should change?** and press **Send feedback**: Claude goes on planning with your words. **Keep planning** sends the plan back without a note.
+- **Comment.** **Open in a tab** shows the plan in a tab of its own, where you can select text and comment on it, then send all comments at once.
+
+After the answer, the row of the plan in the chat says how it was answered: approved and in which mode, sent back, edited before approval, or answered by a hook on this computer. A plan file that is a link, too large or not an ordinary file cannot be approved in the panel; open the terminal instead.
+
 ### The session menu of the Familiar panel
 
 The **⋯** button at the end of the panel header opens the session's menu: **Open in Terminal**, **Rename Session**, **Fork** (see below), **Dismiss Background** (asks first; runs `claude rm <id>`, which keeps the conversation and deletes the job's worktree only when Claude Code finds that safe; the job's `tmp/` files move to Familiar's trash first), **Change Directory**, **Add Directory**, **Manage Directory**, **Copy Title**, **Copy Session ID**, **Copy Directory** and **Delete Session** (the same question as in the sidebar). An item that cannot work now is dimmed and says why.
@@ -174,6 +187,8 @@ The **⋯** button at the end of the panel header opens the session's menu: **Op
 - **Esc.** It closes an open popover first, then stops the running turn, from anywhere in the tab. A turn the panel cannot stop says why. On an idle session, press **Esc** twice within 0.8 s: with an empty box it opens **/rewind**, otherwise it clears the draft (Ctrl+Z or Up brings it back).
 - **Auto-compact.** After a "Prompt is too long" error the CLI did not handle, Familiar sends `/compact` once and queues the message again (`familiar.autoCompact`).
 - **Enter** sends at once, also while a turn runs. The **Queue** button holds a message.
+- **Keys.** Ctrl+K (Cmd+K on a Mac) opens the command menu and Ctrl+F (Cmd+F) the chat's History. Ctrl+Enter (Cmd+Enter) sends the message at once, or the first queued one when the box is empty. Shift+Enter adds a line.
+- **Rewind in the terminal.** A conversation you restore in the terminal (Esc twice or `/rewind`) leaves the chat, History, the decision list and the saved copy within about a second, for a background session on Linux or macOS with a tested CLI version. Elsewhere it shows with your next message. The changes count keeps the edits, because your files stay as they are.
 - **Open in Terminal.** Ctrl+T (Cmd+T on a Mac) opens the session of the chat you are in in a terminal, on the session's own screen with the keyboard there; the chat tab stays open, and pressing it again shows the same terminal. A notice says why when it cannot: a new chat that has not started, a session open elsewhere, an untrusted window. With `familiar.attachInTerminal.enabled` off, outside a Familiar chat, and inside a terminal (Claude Code uses Ctrl+T there), the key keeps its usual job.
 - **History** searches the messages of this chat and jumps to the one you pick. Up and Down arrow in the message box recall what you sent.
 - **Links.** Ctrl+click (Cmd+click on a Mac) opens a path or URL, also inside code blocks; with `editor.multiCursorModifier` set to Ctrl/Cmd, use Alt (Option) instead. A plain click only selects.
@@ -214,7 +229,7 @@ What stays in the terminal and why: [command-views.md](command-views.md). Secret
 - **Choose.** Model and effort from the message box; the task list and the changes count in the header.
 - **Code in your messages.** Text between backticks and blocks between ` ``` ` or `~~~` lines show as code, as in a reply. Nothing else you type is formatted, and Copy gives exactly what you typed.
 - **Act on text.** Select it for **Copy**, **Quote** or **Side question**. Bookmark replies to find them later.
-- **Follow along.** The transcript updates as the session writes, file paths are clickable, and the tab shows a badge when the session needs you. A plan from a session started in the panel arrives as a card with **Approve plan** and **Keep planning**.
+- **Follow along.** The transcript updates as the session writes, file paths are clickable, and the tab shows a badge when the session needs you.
 
 ### The changes count in the Familiar panel
 
@@ -256,6 +271,8 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 | `familiar.cards.keyAnswers` | `true` | true / false; machine scope | A card answers a request the session is waiting on (no hook request) with one fixed key: allow once only for a one-line shell command, a file read or a web fetch whose request the session names exactly; every other request can only be denied. No key at all, not even Deny, is sent unless the session's screen, read at that moment, shows the dialog of that very request: a shell command, file read, web fetch, new file, plan or single question as drawn by CLI 2.1.348 or 2.1.357 on Linux or macOS. Anything else (another CLI version, Windows, another tool, a line too long for the screen) shows Open terminal. With sub-agents, a key is offered only while exactly one call of the whole session has no result; otherwise the card shows what is open, has no button and offers Open terminal. |
 | `familiar.cards.terminalSessions` | `true` | true / false; machine scope | Approval requests of Claude Code sessions started in a terminal of this editor are answered in the panel; one notice says so, once. **Familiar: Stop Approval Cards in Terminals** turns it off |
 | `familiar.cards.watchAll` | `false` | true / false; machine scope | Watch all sessions: adds a hook to your user-level Claude Code settings (all projects on this computer; with Remote-SSH, the remote one), so a permission request of any session can be answered in the panel while the session is open there. A copy of the file is saved first, your own hooks stay, project settings are not touched. **Watch all sessions** in the approvals popover adds it at once and says which file changed, with **Undo** and **Show file**; **Familiar: Watch All Sessions** (which other extensions and tasks can run too) and turning this setting on ask first. **Familiar: Stop Watching All Sessions** or turning the setting off removes exactly that hook. The hook does nothing when no Familiar window shows the request within 2 seconds, and after Familiar is uninstalled. Familiar refuses when the editor runs from an AppImage mount, a temporary folder, or a place another user can write. Running sessions normally pick a change up at once; restart one that does not. Not on Windows |
+| `familiar.composer.attachOpenFile` | `true` | true / false | Shows the open file as a chip above the message box and names it in the message when you send; the cross leaves it out of that message |
+| `familiar.composer.attachSelection` | `true` | true / false | The same for the text selected in the editor: the chip shows the number of lines and the message names that range |
 | `familiar.autoCompact` | `true` | `true`, `false` | After a "Prompt is too long" error the CLI did not handle, compact once and queue the failed message again |
 | `familiar.contextRing.threshold` | `0` | 0 to 100 | Share of the context window, in percent, from which the context ring shows in the session box |
 | `familiar.searchIndexMaxMB` | `64` | 8 to 1024 | Caps the memory the search index may use |

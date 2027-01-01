@@ -292,6 +292,7 @@ class ChatPanels {
     // The words of this chat: the History popover and the Up-arrow recall, from one text index per panel.
     const rewind = new PanelRewind({ transcripts: this.transcripts, rewound: this.rewound, input, composer: this.composer, post: (entry, message) => this.post(entry, message) }).register(this.router);
     // A bare slash command never ends on a screen only the terminal shows: the panel's own control or view instead.
+    this.composer.answerTimes = () => (this.cards.spool ? this.cards.spool.answeredAt : []);
     this.composer.commands = new PanelCommands({
       post: (entry, message) => this.post(entry, message), composer: this.composer, rewind, input, configDir,
       pickFolder: (entry) => this.pickFolder(entry), canPickFolder: (entry) => this.controlsOf(entry).addDir === 'enabled', openChanges: (entry) => this.onDiffClick(entry),

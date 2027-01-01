@@ -20,6 +20,8 @@ const stampOf = (st) => `${st.size}:${st.mtimeMs}:${st.ino}`;
 const FOLDER_MODE = 0o700;
 const FILE_MODE = 0o600;
 const NEWLINE = 0x0a;
+/** How many answer times are kept: enough for the transcript tail a reader looks at. */
+const ANSWERS_KEPT = 100;
 /** Decision and cancel files older than this are left over from a crashed run and are removed when a spool starts. */
 const STALE_MS = 10 * 60 * 1000;
 /** The scan while both folders are watched: only the fallback for an event the watcher missed, below the 2 s a hook waits for a window. */
@@ -69,6 +71,8 @@ class HookSpool {
     this.leaseSeconds = leaseSeconds;
     this.known = new Set();
     this.written = new Set();
+    /** When this spool wrote its last decisions (ms), so that a reader of the transcript tells them from another hook's. */
+    this.answeredAt = [];
     this.offset = 0;
     this.timers = [];
     this.watchers = [];
@@ -342,6 +346,7 @@ class HookSpool {
     try {
       await fs.promises.link(tmp, target);
       this.written.add(id);
+      this.answeredAt = [...this.answeredAt, Date.now()].slice(-ANSWERS_KEPT);
       return 'written';
     } catch (e) {
       if (e && e.code === 'EEXIST') return 'lost';

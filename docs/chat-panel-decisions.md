@@ -780,8 +780,17 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 
 **What the page can now trigger without a question of the host.** In a live session that is not open elsewhere: a switch to Ask first, Edit freely, Plan only or Auto (a walk the screen verifies, or one blind step that does not leave Plan), and the plan approvals that switch to Auto or to Edit freely. A script that took over the page could therefore loosen a session as far as Auto.
 
-**What it cannot.** Switch to Bypass, or step blind out of Plan, or approve a plan into Bypass: those need the click on the host's notification, which nothing the page sends stands for. Press into a session that waits for an answer, does not run or is open elsewhere. Pass a looser mode while a turn runs (the turn is read fresh before the walk). Start a second change while one is under way, or press twice from one reading.
+**What it cannot.** Switch to Bypass, or step blind out of Plan, or approve a plan into Bypass: those need the click on the host's notification, which nothing the page sends stands for. Press into a session that waits for an answer, does not run or is open elsewhere. Pass a looser mode while a turn runs. Start a second change of the same session while one is under way, or press twice from one reading.
 
-**Accepted limit.** In a session that has Bypass, the CLI's cycle leads through Bypass, for example from Plan to Auto. No turn runs during such a walk, but a walk that stops half-way (a lost screen, a prompt that appears) can leave the session in Bypass without a question; the footer then shows Bypass or "Mode unknown".
+**Passing through a looser mode.** In a session that has Bypass, the CLI's cycle leads through Bypass, for example from Plan to Auto. No question is asked for that (the owner wants one for Bypass only, and passing through it while no turn runs runs nothing). Instead:
+- A walk that does not reach its target while it stands in a mode looser than both ends goes on pressing, within the press bound, until it is out of it. When it cannot, or the screen says no mode after Bypass was on the way, a warning notification names the mode: "The session may now be in Bypass. Pick a mode again".
+- A closed tab does not stop a walk.
+- Whether a turn runs is read from a fresh listing before the walk and again before the press that enters a looser mode. A failed read, no job and any state other than done or idle at the first message count as running.
+
+**While a turn runs.** A switch that would pass a looser mode is held instead of refused: the mode button says "<mode> after this turn", and the host looks every 2 s for the turn's end and then makes the switch as any other. It lives with the tab; another pick replaces it, the current mode cancels it, and when the end of the turn is never seen nothing is pressed. A message already queued in Claude Code starts the next turn with no gap, so the switch then waits for that one too.
+
+**No blind step on a readable screen.** Where screens are supported (Linux, macOS) and this one says no mode, nothing is pressed. The one blind step remains on Windows only. The status line is found under the input box, whatever rows stand around it, and never in the list of running agents below.
+
+**The footer's truth.** Opening the mode menu reads the screen once and corrects the button. In Ask first, Edit freely and Auto the menu shows "A hook on this computer answers requests for you" when the transcript holds an allow decision of a `PermissionRequest` hook in the current mode that Familiar's own answers do not account for (`composer-session.js` `hookAllowed`).
 
 **Undo.** `git revert` the commit "Ask about the permission mode only where it can end in Bypass".

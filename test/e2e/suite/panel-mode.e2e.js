@@ -1,7 +1,8 @@
 'use strict';
-// The mode picker of the chat panel in a real window: a step that cannot end in Bypass is pressed at once; one that can is asked by the host in a
-// notification first (never a modal dialog); a press locks the picker. The fake session's screen says no mode, so every switch here is the one
-// blind step of Shift+Tab. Contract rules: FC-CMP-16 as superseded by D-mode-ask (docs/chat-panel-decisions.md).
+// The mode picker of the chat panel in a real window: a switch that cannot end in Bypass is made at once; one that can is asked by the host in a
+// notification first (never a modal dialog); a switch that would pass a looser mode while a turn runs waits for the turn to end. Where the
+// session's screen can be read (Linux, macOS) the fake attach draws it; elsewhere a switch is the one blind step of Shift+Tab, which locks the
+// picker. Contract rules: FC-CMP-16 as superseded by D-mode-ask (docs/chat-panel-decisions.md).
 const assert = require('node:assert/strict');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const vscode = require('vscode');
@@ -24,6 +25,10 @@ const QUESTION = 'Switch this session to';
 const job = (n, name) => ({ id: `0d0de00${n}`, sessionId: `77777777-7777-4777-8777-77777777777${n}`, name, state: 'done', status: 'idle', alive: true, ageMs: 60000, detail: 'Waiting for you', reply: 'Done.' });
 const STEP = job(1, 'Step to edit freely');
 const ASKED = job(2, 'Step into Bypass');
+const HELD = job(3, 'Wait for the turn');
+const UNREAD = job(4, 'A screen with no mode');
+// Familiar reads no screen on Windows: there the switch is the blind step.
+const READABLE = process.platform !== 'win32';
 
 describe('Chat panel: the mode picker (E4)', needs('e2', 'e3', 'e4'), () => {
   let page;
@@ -39,9 +44,15 @@ describe('Chat panel: the mode picker (E4)', needs('e2', 'e3', 'e4'), () => {
   });
   after(() => session.close());
 
-  /** The panel of a new job whose transcript runs in each of `modes` in turn, once its footer shows the last one. */
-  async function openInMode(row, modes, shown) {
+  const shownMode = (name) => page.wait(`the mode ${name}`, (d, w, text) => d.getElementById('cmp-mode-name').textContent.trim() === text, name);
+
+  /**
+   * The panel of a new job whose transcript runs in each of `modes` in turn, once its footer shows the last one. Its screen shows that mode
+   * too, with what `screen` adds to the fake CLI's row; `screen: null` draws a screen with no mode.
+   */
+  async function openInMode(row, modes, shown, screen = {}) {
     session.addBackground(row);
+    if (screen) session.setAgent(row.id, { mode: modes.at(-1), ...screen });
     seed(row, (t) => {
       basicConversation(t);
       for (const mode of modes) t.permissionMode(mode);
@@ -49,7 +60,7 @@ describe('Chat panel: the mode picker (E4)', needs('e2', 'e3', 'e4'), () => {
     await listedIdle(row);
     page = await PanelPage.open(row);
     await page.composerReady('the composer to know the session is live');
-    await page.wait(`the mode ${shown}`, (d, w, name) => d.getElementById('cmp-mode-name').textContent.trim() === name, shown);
+    await shownMode(shown);
   }
 
   /** Opens the picker and clicks the row named `title`. */
@@ -68,22 +79,44 @@ describe('Chat panel: the mode picker (E4)', needs('e2', 'e3', 'e4'), () => {
     const told = await page.inner((d) => d.getElementById('composer-region').innerText);
     throw new Error(`${err.message}\nattach log: ${JSON.stringify(session.attachLog())}\ncomposer: ${JSON.stringify(told)}`);
   });
+  const presses = () => frames().filter((f) => f.frame === 'cycleMode').length;
   const dialogShown = () => session.cdp().evaluate(() => Boolean(document.querySelector('.monaco-dialog-box')));
   const question = async () => (await session.ownNotices(QUESTION))[0];
 
-  it('a step that cannot end in Bypass is pressed at once, with no question, and the picker is then locked', async () => {
+  it('a switch that cannot end in Bypass is made at once, with no question', async () => {
     await openInMode(STEP, ['default'], 'Ask first');
     await pick('Edit freely');
     await pressed();
     assert.equal(attachedBytes(), `${ESC}[Z`, 'exactly one press of the cycle key');
     assert.equal(await question(), undefined, 'nothing was asked');
     assert.equal(await dialogShown(), false, 'and no dialog');
-    // The screen of this session says no mode, so the press cannot be confirmed and the host holds the lock: choosing again presses nothing.
+    if (READABLE) return shownMode('Edit freely');
+    // Without a readable screen the press cannot be confirmed and the host holds the lock: choosing again presses nothing.
     await page.click('#cmp-mode');
     await page.inner((d) => [...d.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.getAttribute('aria-disabled') === 'false' && r.getAttribute('aria-checked') !== 'true')?.click());
     await waitPast(SETTLE_AND_CONFIRM_MS, 'a second press would take up to 1 s to open its terminal');
-    assert.equal(frames().filter((f) => f.frame === 'cycleMode').length, 1, 'still one press');
-    await page.wait('what the user is told', (d) => /mode change sent|mode is not known yet/i.test(d.body.innerText));
+    assert.equal(presses(), 1, 'still one press');
+    return page.wait('what the user is told', (d) => /mode change sent|mode is not known yet/i.test(d.body.innerText));
+  });
+
+  it('a safer mode picked while a turn runs waits on the button and is made when the turn ends, with agents below the status line', { skip: !READABLE }, async () => {
+    await openInMode(HELD, ['acceptEdits'], 'Edit freely', { agentTree: 2 });
+    session.setAgent(HELD.id, { state: 'working', status: 'busy' });
+    await pick('Ask first');
+    await shownMode('Ask first after this turn');
+    await waitPast(SETTLE_AND_CONFIRM_MS, 'a press that would be written takes up to 1 s to open its terminal');
+    assert.equal(presses(), 0, 'nothing is pressed while the turn runs');
+    session.setAgent(HELD.id, { state: 'done', status: 'idle' });
+    await waitFor('the walk to Ask first', () => presses() === 4, { timeoutMs: SEND_BOUND_MS });
+    await shownMode('Ask first');
+    assert.equal(await question(), undefined, 'nothing was asked');
+  });
+
+  it('a screen that says no mode gets no press: the user is told', { skip: !READABLE }, async () => {
+    await openInMode(UNREAD, ['default'], 'Ask first', null);
+    await pick('Edit freely');
+    await page.wait('what the user is told', (d) => d.body.innerText.includes('The mode could not be read from the session. Try again'));
+    assert.equal(presses(), 0);
   });
 
   it('a step into Bypass is asked in a notification, not a dialog: closed writes nothing, Switch presses once', async () => {

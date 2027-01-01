@@ -71,6 +71,7 @@ module.exports = {
   'diagram-tokens': require('./diagram-tokens'),
   'diagram-viewer': require('./diagram-viewer'),
   'dialog-reader': require('./dialog-reader'),
+  'agent-tree': require('./agent-tree'),
   'mode-screen': require('./mode-screen'),
   'session-screen': require('./session-screen'),
   'dialog-signatures': require('./dialog-signatures'),

@@ -4,6 +4,8 @@
 // a permission prompt, the trust dialog and a question carry none of these titles, and the caller also needs the session's row to say
 // "dialog open", never a prompt that waits for an answer. A screen that is not read here is left to the terminal.
 
+const { startsAgentTree } = require('./agent-tree');
+
 const TITLES = Object.freeze([
   ['rewind', /^Rewind$/],
   ['settings', /^Settings\s+Status\s+Config\s+Usage\s+Stats$/],
@@ -32,9 +34,11 @@ const ASKS = /\bDo you (?:want|trust)\b/i;
 /** A footer can wrap on a narrow terminal. */
 const FOOTER_ROWS = 3;
 
-/** The name of the closable screen on `rows` (`[{ text }]`), or undefined. O(rows x titles). */
+/** The name of the closable screen on `rows` (`[{ text }]`), or undefined; a tree of running agents below it is left out. O(rows x titles). */
 function closableScreen(rows) {
-  const lines = rows.map((r) => r.text.trimEnd()).filter((l) => l.trim());
+  const drawn = rows.map((r) => r.text.trimEnd()).filter((l) => l.trim());
+  const tree = drawn.findIndex(startsAgentTree);
+  const lines = tree < 0 ? drawn : drawn.slice(0, tree);
   let footer = -1;
   for (let i = lines.length - 1; i >= Math.max(0, lines.length - FOOTER_ROWS); i -= 1) {
     if (FOOTER.test(lines[i])) {

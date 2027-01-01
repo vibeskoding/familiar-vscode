@@ -50,7 +50,11 @@ The mode button in the chat panel's footer shows the session's permission mode. 
 
 A switch happens at once. Familiar asks first only where the switch can end in Bypass: a switch to Bypass, **Approve, bypass permissions** on a plan, and, where it cannot read the session's screen (always on Windows), the step out of Plan only, whose next mode may be Bypass. The question is a VS Code notification; no answer within 60 seconds means no.
 
-On Linux and macOS any mode can be picked, and Familiar reads the session's screen before and after each Shift+Tab it presses. While a turn runs it refuses a switch that would pass through a looser mode. On Windows the mode changes one step at a time, and the footer reads "Mode unknown" until your next message shows it. In a session that is not running, or that is open elsewhere, the other modes are off and say why.
+On Linux and macOS any mode can be picked, and Familiar reads the session's screen before and after each Shift+Tab it presses; when the screen says no mode, it presses nothing and asks you to try again. Opening the menu reads the screen once, so the button follows a mode you changed in the terminal. While a turn runs, a switch that would pass through a looser mode waits: the button says, for example, **Ask first after this turn**, and Familiar makes the switch when the turn has ended. Pick another mode to replace it, or the current mode to cancel it; closing the tab cancels it too. If a switch stops half-way in a looser mode than both the one it started from and the one you picked, Familiar steps out of it, and warns you when it cannot.
+
+In Ask first, Edit freely and Auto you expect to be asked. A permission hook of your own can answer every request instead, and then no card appears; the menu says so with **A hook on this computer answers requests for you**.
+
+On Windows the mode changes one step at a time, and the footer reads "Mode unknown" until your next message shows it. In a session that is not running, or that is open elsewhere, the other modes are off and say why.
 
 ### Background
 

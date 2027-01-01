@@ -245,6 +245,33 @@ for (const [what, extra, reason] of [
   });
 }
 
+for (const [width, height] of [[900, 800], [320, 700]]) {
+  test(`at ${width} px a switch that waits for the turn is on the mode button and its row, and the hook line is whole`, { skip }, async () => {
+    const page = await open(width, height);
+    try {
+      await page.post(CYCLE({ mode: 'acceptEdits', modeAfterTurn: 'default', hookAnswers: true }));
+      const button = "document.getElementById('cmp-mode')";
+      await page.waitFor(`${button}.getAttribute('aria-label').includes('Ask first after this turn')`, { what: 'the waiting switch' });
+      assert.equal(await page.evaluate(`${button}.title`), 'Ask first after this turn');
+      assert.equal(await page.evaluate(`document.documentElement.scrollWidth <= ${width} && document.getElementById('cmp-footer').scrollWidth <= document.getElementById('cmp-footer').clientWidth`), true, 'the footer does not run over');
+      if (width > 320) assert.equal(await page.evaluate("document.getElementById('cmp-mode-name').innerText"), 'Ask first after this turn');
+      await shot(page, `mode-waiting-${width}`);
+      await page.evaluate(`${button}.click(), true`);
+      await page.waitFor("document.querySelector('#cmp-pop[data-kind=\\\"mode\\\"] .cmp-mode-note')", { what: 'the mode picker with its note' });
+      const rows = await page.evaluate(MODE_ROWS);
+      assert.equal(rows[0][1], 'After this turn');
+      assert.equal(await page.evaluate("document.querySelector('.cmp-mode-note').textContent"), 'A hook on this computer answers requests for you');
+      assert.equal(await page.evaluate("document.querySelector('#cmp-pop [role=\\\"listbox\\\"]').getAttribute('aria-describedby')"), 'cmp-mode-note');
+      assert.equal(await page.evaluate("[...document.querySelectorAll('.cmp-mode-note, .cmp-mode-line')].every((n) => n.scrollWidth <= n.clientWidth)"), true, 'no line is cut off');
+      const pop = await rect(page, '#cmp-pop');
+      assert.ok(pop.left >= -TOLERANCE && pop.right <= width + TOLERANCE && pop.top >= -TOLERANCE, 'inside the panel');
+      await shot(page, `mode-waiting-menu-${width}`);
+    } finally {
+      await page.close();
+    }
+  });
+}
+
 // The model picker (two steps, the effort slider, the Ultracode switch) is covered by test/page/model-picker.test.js.
 
 test('at 320 px the popovers stay inside the panel and the rows do not wrap', { skip }, async () => {

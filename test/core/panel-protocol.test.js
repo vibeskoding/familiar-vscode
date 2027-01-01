@@ -316,11 +316,11 @@ test('events: the new typed events keep their type', () => {
   for (const type of ['chat.started', 'session.followed', 'session.moved']) assert.ok(Object.values(protocol.EVENTS).includes(type), type);
 });
 
-test('wide chat: the page may only ask with a boolean, and the host says the setting as a boolean', () => {
-  const ask = (wide) => protocol.parseInbound({ v: protocol.PROTOCOL_VERSION, type: 'panel.setWide', wide }).ok;
-  assert.deepEqual([true, false, 'true', 1, null, undefined].map(ask), [true, true, false, false, false, false]);
-  assert.equal(protocol.message('panel.wide', { wide: true }).wide, true);
-  assert.throws(() => protocol.message('panel.wide', { wide: 'yes' }));
+test('chat width: the page asks with one of three names, and the host says one of them', () => {
+  const ask = (width) => protocol.parseInbound({ v: protocol.PROTOCOL_VERSION, type: 'panel.setWidth', width }).ok;
+  assert.deepEqual(['normal', 'wide', 'full', 'huge', true, null, undefined].map(ask), [true, true, true, false, false, false, false]);
+  assert.equal(protocol.message('panel.width', { width: 'full' }).width, 'full');
+  assert.throws(() => protocol.message('panel.width', { width: 'yes' }));
 });
 
 test('transcript.scroll: the saved line is optional, cleaned and bounded', () => {

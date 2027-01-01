@@ -10,7 +10,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
-- Chat panel: **wide chat**. A button in the header lets the messages, tables, code, cards and message box use the whole panel instead of a column of at most 720 px, and a second press goes back. It is remembered in the user setting `familiar.chatWide`, every open panel follows at once, and the line you are reading stays in view. The button shows only where the panel is wide enough for it to change something.
+- Chat panel: **Wide Chat** and **Full Width** in the chat's `⋯` menu. They widen the column of messages, tables, code, cards and message box from at most 720 px to at most 1080 px, or to the whole panel; pressing the checked one goes back. The choice belongs to the session and is remembered; `familiar.chatWidth` is the width of sessions without one. The line you are reading stays in view.
+
+### Changed
+
+- Chat panel: in a table, Markdown or CSV, a short value such as a date, an amount, an id or a short name stays on one line, and longer text wraps only down to about 16 characters. A table that then does not fit scrolls sideways in its own box, fading out at the side that has more; the box takes the keyboard while it scrolls.
 
 ## [2.5.3] - 2027-01-01
 

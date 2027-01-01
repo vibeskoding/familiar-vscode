@@ -23,7 +23,7 @@
 | "I want to try another approach without losing this one." | **Fork** copies the conversation into a new session, from the chat or the sidebar. |
 | "How much of my plan is left?" | **Usage** in the command menu shows each limit and when it resets; **Status** shows which account is signed in. |
 | "My plugin shows its progress only in the terminal." | The **Plugin panel**, a tray behind the message box, shows what plugins draw there (Linux and macOS). |
-| "My table scrolls, and half the panel is empty." | **Wide chat**: a button in the header lets the chat and the message box use the whole panel. |
+| "My table scrolls, and half the panel is empty." | **Wide Chat** and **Full Width** in the chat's menu give each session the width its tables need. |
 | "Sometimes I need the terminal." | **Ctrl+Shift+T** (**Cmd+Shift+T** on a Mac) opens the chat's session there. The chat stays open. |
 | "I can't type while it is busy." | Send or queue the next message. **Esc** stops the turn. |
 | "Which one is waiting for me?" | A colour for every state, and one notice per wait when a session needs input. |

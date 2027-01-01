@@ -1,6 +1,8 @@
 /* A table or a tree of data, drawn with monospace characters so column widths are exact. */
 
 .data-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   padding-inline: var(--familiar-dg-side-pad);
   text-align: start;
 }
@@ -45,7 +47,8 @@
   text-align: end;
 }
 
-/* A table drawn whole wraps to the box; `snug` is the step of table-fit.js before the box scrolls. A word stays whole, long text may break. */
+/* A table drawn whole wraps its long text to the box and keeps a short value on one line; `snug` is the step of table-fit.js before the box
+   scrolls. */
 .data-scroll.wraps {
   white-space: normal;
 }
@@ -53,10 +56,11 @@
 .data-scroll.wraps :is(th, td) {
   box-sizing: border-box;
   vertical-align: top;
-  white-space: pre-wrap;
+  white-space: pre;
 }
 
 .data-scroll.wraps .long {
+  white-space: pre-wrap;
   min-width: var(--familiar-tx-cell-min-width);
   overflow-wrap: anywhere;
 }

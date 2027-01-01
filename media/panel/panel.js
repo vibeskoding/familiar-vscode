@@ -9,7 +9,7 @@
   const byId = (id) => document.getElementById(id);
   const el = {
     panel: byId('panel'), title: byId('title'), pill: byId('pill'), added: byId('pill-added'), removed: byId('pill-removed'),
-    bookmark: byId('bookmark'), newChat: byId('new-chat'), wide: byId('wide'),
+    bookmark: byId('bookmark'), newChat: byId('new-chat'),
     pane: byId('pane'), paneClose: byId('pane-close'),
   };
   // What the host put there at init (and VS Code hands back after a reload); the host validates it again.
@@ -80,11 +80,12 @@
     pop.style.left = '0px';
     pop.style.maxWidth = `${room}px`;
     if (fit !== 'content') pop.style.width = `${Math.min(token('pop-width'), room)}px`;
+    // Before the width is read: a popover that scrolls is wider by its scrollbar.
+    pop.style.maxHeight = `${POP_HEIGHT_SHARE * box.height}px`;
     const width = pop.offsetWidth;
     const right = Math.min(Math.max(at.right, box.left + margin + width), box.right - margin);
     pop.style.left = `${right - width - head.left}px`;
     pop.style.top = `${at.bottom - head.top + token('pop-gap')}px`;
-    pop.style.maxHeight = `${POP_HEIGHT_SHARE * box.height}px`;
   }
 
   /** Place the shown popover `pop` (a child of the header) under `anchor`; `fit: 'content'` keeps its own width (a menu of short rows). */
@@ -234,14 +235,16 @@
   }
 
   /**
-   * Wide chat, as the host's setting says. The transcript takes `familiar:width` to keep the reader's place around the change; without one the
+   * The width of the chat, as the host says (the session's choice or the setting). The transcript takes `familiar:width` to keep the reader's place around the change; without one the
    * change is made here. The column changed and the window did not, so what measures or places by width is told as for a new size: `resize` (popovers,
    * composer, cards, Copy link) and `familiar:layout` (header popovers, selection bar, the end of the chat).
    */
-  function showWide(wide) {
-    el.wide.setAttribute('aria-pressed', String(wide));
-    setLabel(el.wide, wide ? el.wide.dataset.labelOn : el.wide.dataset.label);
-    const apply = () => document.documentElement.toggleAttribute('data-wide', wide);
+  function showWidth(width) {
+    for (const row of document.querySelectorAll('#session-menu [data-choice]')) row.setAttribute('aria-checked', String(row.dataset.choice === width));
+    const apply = () => {
+      if (width === 'normal') delete document.documentElement.dataset.width;
+      else document.documentElement.dataset.width = width;
+    };
     if (window.dispatchEvent(new CustomEvent('familiar:width', { cancelable: true, detail: { apply } }))) apply();
     for (const type of ['resize', 'familiar:layout']) window.dispatchEvent(new CustomEvent(type));
   }
@@ -293,8 +296,8 @@
       if (typeof msg.title === 'string') showTitle(msg.title);
     },
     controls: (msg) => showControls(msg),
-    'panel.wide'(msg) {
-      if (typeof msg.wide === 'boolean') showWide(msg.wide);
+    'panel.width'(msg) {
+      if (['normal', 'wide', 'full'].includes(msg.width)) showWidth(msg.width);
     },
     // The host moved something the page keeps for a reload (a folder, a job id): save it, show nothing.
     state(msg) {
@@ -311,8 +314,6 @@
 
   const enabled = (button) => button.getAttribute('aria-disabled') !== 'true';
   el.pill.addEventListener('click', () => post('diff.open'));
-  // The button shows the setting, not the press: it changes when the host says the setting did.
-  el.wide.addEventListener('click', () => post('panel.setWide', { wide: el.wide.getAttribute('aria-pressed') !== 'true' }));
   // The slot is shared with the Agents pane (agents.js), so the Bookmarks pane's own state decides, not the slot's mark.
   // A keyboard user (a click with no pointer: detail 0) lands in the pane, which is after the whole transcript in the tab order; Escape comes back here.
   el.bookmark.addEventListener('click', (event) => {

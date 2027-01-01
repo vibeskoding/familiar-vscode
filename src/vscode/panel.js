@@ -29,6 +29,8 @@ const panelHistory = require('../core/panel-history');
 const panelHtml = require('../core/panel-html');
 const panelProtocol = require('../core/panel-protocol');
 const lineHeight = require('../core/line-height');
+const { normalizeWidth } = require('../core/chat-width');
+const { ChatWidths } = require('./chat-widths');
 const panelTrust = require('../core/panel-trust');
 const { BookmarkReader } = require('../core/bookmark-reader');
 const { ChatWire } = require('../core/chat-wire');
@@ -96,8 +98,8 @@ const unavailableStarter = Object.freeze({ available: false, start: async () => 
 /** True when `row` is a session with a running process (a terminal, a panel or a background job). */
 const isLive = (row) => Boolean(row.pid || model.isRunningJob(row));
 
-/** The wide chat setting: only `true` widens. */
-const wideSetting = () => cfg().get('chatWide') === true;
+/** The width of a session with no choice of its own. */
+const widthSetting = () => normalizeWidth(cfg().get('chatWidth'));
 
 /** One open panel: its webview, what the host knows about the session, and what to dispose with it. */
 /** The chat line height setting, a number in range or the default. */
@@ -172,6 +174,7 @@ class ChatPanels {
     this.activeChanged = new vscode.EventEmitter();
     this.onDidChangeActive = this.activeChanged.event;
     this.bookmarks = new Bookmarks(context.globalState);
+    this.widths = new ChatWidths(context.globalState);
     // The reply being written, read from the screen of a working session whose panel is visible (panel-stream.js).
     this.stream = new PanelStream({
       post: (entry, message) => this.post(entry, message),
@@ -259,8 +262,11 @@ class ChatPanels {
         this.update(entry, { bookmarksOpen: msg.open });
         this.bookmarkPanes.onPane(entry, msg.open);
       })
-      // Written to the user's settings; the configuration event tells every panel of every window.
-      .on('panel.setWide', (_entry, msg) => cfg().update('chatWide', msg.wide, vscode.ConfigurationTarget.Global))
+      .on('panel.setWidth', (entry, msg) => {
+        const saved = this.widths.set(entry.key, msg.width);
+        this.tellWidth(entry);
+        return saved;
+      })
       .on('addDir.pick', (entry) => this.pickFolder(entry))
       .on('panel.reload', (entry) => this.reloadPage(entry))
       .on('panel.focus', (entry, msg) => { entry.pageFocused = msg.focused; })
@@ -514,7 +520,11 @@ class ChatPanels {
       vscode.window.tabGroups.onDidChangeTabs((e) => this.composer.onTabs(e).catch(NOOP)),
       vscode.workspace.onDidChangeConfiguration((e) => this.onSettings(e)),
       vscode.window.onDidChangeWindowState(({ focused }) => {
-        for (const entry of this.entries.values()) this.post(entry, panelProtocol.message('window.focus', { focused }));
+        for (const entry of this.entries.values()) {
+          this.post(entry, panelProtocol.message('window.focus', { focused }));
+          // Another window may have chosen a width for the session meanwhile.
+          this.tellWidth(entry);
+        }
       }),
       this.events,
       this.activeChanged,
@@ -526,7 +536,7 @@ class ChatPanels {
 
   /**
    * A settings change, in one listener: the modifier that opens a link follows the editor's multi-cursor setting, streaming follows its
-   * switch, and the chat line height and wide chat apply to every open panel (a page opened later builds with it), all at once. O(open panels).
+   * switch, and the chat line height and chat width apply to every open panel (a page opened later builds with it), all at once. O(open panels).
    */
   onSettings(e) {
     if (e.affectsConfiguration('editor.multiCursorModifier')) for (const entry of this.entries.values()) this.transcripts.sendPaths(entry);
@@ -535,14 +545,25 @@ class ChatPanels {
       const message = panelProtocol.message('panel.lineHeight', { percent: Math.round(lineHeightSetting() * 100) });
       for (const entry of this.entries.values()) this.post(entry, message);
     }
-    if (e.affectsConfiguration('familiar.chatWide')) {
-      const message = panelProtocol.message('panel.wide', { wide: wideSetting() });
+    if (e.affectsConfiguration('familiar.chatWidth')) {
       for (const entry of this.entries.values()) {
-        this.post(entry, message);
-        // A hidden tab is shown with the page it was last given: that one is drawn anew, so its first paint has the width.
+        this.tellWidth(entry);
         this.renewPage(entry);
       }
     }
+  }
+
+  /** The session's own choice, else the setting. */
+  widthOf(entry) {
+    return this.widths.of(entry.key) || widthSetting();
+  }
+
+  /** Send the page its width when it shows another one (the setting, a choice, or another window's choice read now). O(1). */
+  tellWidth(entry) {
+    const width = this.widthOf(entry);
+    if (!entry.ready || entry.told === width) return;
+    entry.told = width;
+    this.post(entry, panelProtocol.message('panel.width', { width }));
   }
 
   trustOf(cwd) {
@@ -754,9 +775,12 @@ class ChatPanels {
   rekey(entry, key) {
     const holder = this.entries.get(key);
     if (holder && holder !== entry) return false;
+    // The tab keeps its width under its new id.
+    this.widths.move(entry.key, key).catch(NOOP);
     this.entries.delete(entry.key);
     entry.key = key;
     this.entries.set(key, entry);
+    this.tellWidth(entry);
     return true;
   }
 
@@ -811,7 +835,8 @@ class ChatPanels {
   }
 
   /** The session was deleted or dismissed: its tab, the viewers opened from it and its changes tab close; `purge` also discards what was held. */
-  sessionGone({ sessionId, purge }) {
+  sessionGone({ sessionId, purge, reason }) {
+    if (reason === REASONS.deleted) this.widths.forget(sessionId).catch(NOOP);
     const entry = this.entries.get(sessionId);
     if (entry) {
       if (!purge) this.dismissed.set(sessionId, entry.state);
@@ -871,7 +896,7 @@ class ChatPanels {
     entry.ready = false;
     entry.panel.webview.options = this.webviewOptions();
     entry.names = this.namesIn(entry);
-    entry.wide = wideSetting();
+    entry.drawn = this.widthOf(entry);
     entry.panel.webview.html = this.html(entry.panel, entry.state, entry.draftKey);
   }
 
@@ -885,7 +910,7 @@ class ChatPanels {
    * over its messages; the same for a page drawn in another width. A page on screen is told by messages, and is renewed when it is hidden.
    */
   renewPage(entry) {
-    if (!entry.disposed && !entry.panel.visible && (entry.names !== this.namesIn(entry) || entry.wide !== wideSetting())) this.reloadPage(entry);
+    if (!entry.disposed && !entry.panel.visible && (entry.names !== this.namesIn(entry) || entry.drawn !== this.widthOf(entry))) this.reloadPage(entry);
   }
 
   /** A new tab for `state`, or undefined (and one notice) when the page cannot be built. */
@@ -923,7 +948,7 @@ class ChatPanels {
     const html = this.html(panel, state);
     const entry = new Entry(panelProtocol.keyOfState(state), panel, state);
     entry.names = this.namesIn(entry);
-    entry.wide = wideSetting();
+    entry.drawn = this.widthOf(entry);
     panel.webview.options = this.webviewOptions();
     panel.iconPath = this.badge.iconOf(entry);
     panel.webview.html = html;
@@ -965,7 +990,7 @@ class ChatPanels {
       starting: Boolean(state.draftId && !state.sessionId),
       csp: renderCsp(),
       lineHeight: lineHeightSetting(),
-      wide: wideSetting(),
+      width: this.widths.of(panelProtocol.keyOfState(state)) || widthSetting(),
       client: this.copies.pageFacts(state, draftKey),
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },
     });
@@ -1060,8 +1085,9 @@ class ChatPanels {
     entry.wire = new ChatWire(held);
     entry.handed = held && held.sent;
     this.sendInit(entry);
-    // The setting may have changed after this page was built, while it could not be told.
-    if (entry.wide !== wideSetting()) this.post(entry, panelProtocol.message('panel.wide', { wide: wideSetting() }));
+    // The width may have changed after this page was built, here or in another window.
+    entry.told = entry.drawn;
+    this.tellWidth(entry);
     // A page starts as one that is looked at; `state` is not there in every test editor.
     if (vscode.window.state && !vscode.window.state.focused) this.post(entry, panelProtocol.message('window.focus', { focused: false }));
     if (this.reporter) this.reporter.tellPanel(entry);
@@ -1082,7 +1108,10 @@ class ChatPanels {
 
   /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */
   onViewState(entry, visible) {
-    if (visible) this.revived();
+    if (visible) {
+      this.revived();
+      this.tellWidth(entry);
+    }
     this.composer.onVisible(entry, visible);
     this.agentsPanes.onVisible(entry, visible);
     if (!visible) {
@@ -1100,6 +1129,8 @@ class ChatPanels {
 
   drop(entry) {
     this.sessions.forgetStarted(entry);
+    // A draft that never got a session: nothing will ask for its choice again.
+    if (entry.key.startsWith('draft:')) this.widths.forget(entry.key).catch(NOOP);
     this.composer.drop(entry);
     this.digest.drop(entry);
     this.chat.drop(entry);

@@ -5,21 +5,16 @@
 // (monospace characters), and the box scrolls.
 const { h } = require('../../dom');
 const { mountVirtualRows } = require('./virtual');
-const { columnAlignment } = require('../../table-columns');
+const { columnAlignment, cellWidth, lengthClass } = require('../../table-columns');
 
 /** Columns drawn at first, and added by each "more columns". */
 const COLUMN_STEP = 100;
 const MIN_COLUMN_CHARS = 3;
 /** Rows up to which every row is in the page and cells wrap. */
 const WRAP_ROWS = 200;
-/** A cell longer than this many characters may break anywhere, as a long path in a Markdown table does. */
-const LONG_CELL = 24;
-/** East Asian wide and emoji characters take two monospace cells. */
-const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]|[\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/gu;
 
 /** A cell on one line: a line break inside it is shown as an arrow. */
 const oneLine = (text) => (text === undefined ? '' : text.replace(/\r\n|\n|\r/g, '↵'));
-const cellWidth = (text) => text.length + (text.match(WIDE) || []).length;
 
 /** The character width of each of the first `columns` columns. O(cells). */
 function widths({ header, rows }, columns) {
@@ -47,7 +42,7 @@ function tableView(model, { t, resized }, { full = false } = {}) {
   const wraps = model.rows.length <= WRAP_ROWS;
   let aligned = [];
   const table = h('table', { class: 'data-table', 'aria-rowcount': String(model.rows.length + 1) }, colgroup, h('thead', {}, head), body);
-  const scroller = h('div', { class: `data-scroll${full ? ' full' : ''}${wraps ? ' wraps' : ''}`, tabindex: '0', role: 'region', 'aria-label': t('render.data.table', { rows: model.rows.length, columns: model.columns }) }, table);
+  const scroller = h('div', { class: `data-scroll${full ? ' full' : ''}${wraps ? ' wraps' : ''}`, tabindex: wraps ? undefined : '0', role: 'region', 'aria-label': t('render.data.table', { rows: model.rows.length, columns: model.columns }) }, table);
   const more = h('button', { type: 'button', class: 'link-button data-more' });
   const node = h('div', { class: 'data-view' }, scroller, more);
 
@@ -56,7 +51,7 @@ function tableView(model, { t, resized }, { full = false } = {}) {
     cell.style.height = `${height}px`;
     return h('tr', { 'aria-hidden': 'true', class: 'data-space' }, cell);
   };
-  const cellClass = (tag, c, text) => [aligned[c], text.length > LONG_CELL ? 'long' : ''].filter(Boolean).join(' ') || undefined;
+  const cellClass = (tag, c, text) => [aligned[c], lengthClass(text)].filter(Boolean).join(' ') || undefined;
   const cells = (tag, values) => Array.from({ length: columns }, (_, c) => {
     const text = wraps ? values[c] || '' : oneLine(values[c]);
     return h(tag, { text, class: cellClass(tag, c, text) });

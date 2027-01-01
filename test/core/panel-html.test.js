@@ -68,9 +68,9 @@ test('the page carries the protocol version and the tokens, and no literal colou
   assert.deepEqual(tokens.literalColours(page.replace(tokens.toFixedCss(), '')), [], 'the only literals are the fixed colours per theme kind');
 });
 
-test('the header has the buttons in the contract order: the left group (folder, worktree, branch, diff, pull request), then task list, wide chat, bookmark, history, approvals, new chat, menu (owner 2026-12-23)', () => {
+test('the header has the buttons in the contract order: the left group (folder, worktree, branch, diff, pull request), then task list, bookmark, history, approvals, new chat, menu (owner 2026-12-23)', () => {
   const page = html();
-  const order = ['dir', 'gt-wt', 'gt-branch', 'pill', 'gt-pr', 'title', 'todo', 'wide', 'bookmark', 'history', 'approvals', 'new-chat', 'session-menu-button'].map((id) => page.indexOf(` id="${id}"`));
+  const order = ['dir', 'gt-wt', 'gt-branch', 'pill', 'gt-pr', 'title', 'todo', 'bookmark', 'history', 'approvals', 'new-chat', 'session-menu-button'].map((id) => page.indexOf(` id="${id}"`));
   assert.ok(order.every((i) => i > 0), 'all present');
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'in order');
   assert.equal(new Set(ids(page)).size, ids(page).length, 'ids are unique');
@@ -80,35 +80,33 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
   const page = html();
   // A dialog's close also carries the shared .ui-icon-button class (glyph.js, panel.css UI primitives).
   const buttons = [...page.matchAll(/<button\b[^>]*class="(?:ui-icon-button )?icon-button"[^>]*>/g)].map((m) => m[0]);
-  assert.equal(buttons.length, 10, 'task list, approvals, decisions, wide chat, bookmark, history, new chat, session menu, pane close and dialog close');
+  assert.equal(buttons.length, 9, 'task list, approvals, decisions, bookmark, history, new chat, session menu, pane close and dialog close');
   for (const b of buttons) {
     assert.match(b, /type="button"/);
     assert.match(b, /aria-label="[^"]+"/);
     assert.match(b, /title="[^"]+"/);
   }
   const header = page.split('<footer')[0];
-  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 14, 'the nine icon buttons, the pane close, the folder glyph and the three git tag glyphs');
+  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 13, 'the eight icon buttons, the pane close, the folder glyph and the three git tag glyphs');
   assert.match(page, /<aside class="pane" id="pane" aria-labelledby="pane-title" tabindex="-1" hidden>/);
   assert.ok(!page.includes('agents-pane'), 'the Agents popup is built on its first open: no markup, no element in the page at rest');
   assert.match(page, /id="bookmark"[^>]*aria-pressed="false"[^>]*aria-controls="pane"/);
 });
 
-test('wide chat is in the page from its first paint: the root carries it and the button says what a press does', () => {
-  const normal = html();
-  assert.match(normal, /<html lang="en">/);
-  assert.match(normal, /id="wide" aria-label="Use the full width" title="Use the full width" aria-pressed="false"/);
-  const wide = html({ wide: true });
-  assert.match(wide, /<html lang="en" data-wide>/);
-  assert.match(wide, /id="wide" aria-label="Use the normal width" title="Use the normal width" aria-pressed="true"/);
-  for (const other of [undefined, 'true', 1]) assert.match(html({ wide: other }), /<html lang="en">/, String(other));
-});
-
-test('the widths below which the wide chat button hides are the column and pane tokens', () => {
-  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'panel', 'panel.css'), 'utf8');
-  const px = (name) => Number.parseFloat(tokens.SIZES[name]);
-  const narrow = px('column-max') + 2 * px('column-margin');
-  assert.ok(css.includes(`@media (max-width: ${narrow}px) {\n  .header .actions [id="wide"]`));
-  assert.ok(css.includes(`@media (min-width: 640px) and (max-width: ${narrow + px('pane-width')}px) {\n  .panel[data-pane="open"] .header .actions [id="wide"]`));
+test('the width of the chat is in the page from its first paint: the root carries it and the menu row is checked', () => {
+  const rows = (page) => ['wide', 'full'].map((choice) => new RegExp(`role="menuitemcheckbox" aria-checked="(\\w+)" data-choice="${choice}"`).exec(page)[1]);
+  for (const other of [undefined, 'normal', 'huge', true]) {
+    const page = html({ width: other });
+    assert.match(page, /<html lang="en">/, String(other));
+    assert.deepEqual(rows(page), ['false', 'false'], String(other));
+  }
+  for (const [width, checked] of [['wide', ['true', 'false']], ['full', ['false', 'true']]]) {
+    const page = html({ width });
+    assert.match(page, new RegExp(`<html lang="en" data-width="${width}">`));
+    assert.deepEqual(rows(page), checked);
+  }
+  const names = [...html().matchAll(/data-item="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(names.slice(names.indexOf('manageDir'), names.indexOf('manageDir') + 3), ['manageDir', 'wideChat', 'fullWidth'], 'directly under Manage Directory');
 });
 
 test('the tooltips are the catalogue strings, including the toggled and disabled variants', () => {
@@ -182,7 +180,7 @@ test('every icon exists with a path, draws in currentColor, and is not a spark, 
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 57, 'our own wide chat glyph, our own phone of the HTML view, five own glyphs of the tool bar of the viewer (minus, fit, source, preview, monitor), eleven own glyphs of the command views (plug, hook, sliders, gauge, pulse, server, compress, forward, lock, list, rewind), the wrap glyph of a code block, our own help glyph of the Explain button, our own picture marker of the History list, three own glyphs of the queue item (bin, pencil, arrow up), our own decisions fork of the header button, five header icons and nineteen of the transcript, with the solid bookmark, rewind, our own message-log, our own checklist glyph of the task list button, the diagram expand and copy-sheets glyphs, our own quote glyph and our own two shields of the approvals button');
+  assert.equal(Object.keys(icons.ICONS).length, 56, 'our own phone of the HTML view, five own glyphs of the tool bar of the viewer (minus, fit, source, preview, monitor), eleven own glyphs of the command views (plug, hook, sliders, gauge, pulse, server, compress, forward, lock, list, rewind), the wrap glyph of a code block, our own help glyph of the Explain button, our own picture marker of the History list, three own glyphs of the queue item (bin, pencil, arrow up), our own decisions fork of the header button, five header icons and nineteen of the transcript, with the solid bookmark, rewind, our own message-log, our own checklist glyph of the task list button, the diagram expand and copy-sheets glyphs, our own quote glyph and our own two shields of the approvals button');
   for (const name of ['bookmark', 'history', 'add', 'ellipsis', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning', 'discard', 'bookmark-solid', 'message-log', 'expand', 'copy-sheets', 'quote']) assert.ok(icons.ICONS[name], name);
   assert.match(icons.svg('add'), /viewBox="0 0 16 16"/);
 });

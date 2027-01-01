@@ -187,7 +187,7 @@ test('sessionPayload: working keeps the clock (decision D-clock); no row means n
   assert.equal(sessionInfo.sessionPayload({ row: undefined, records: [], nowMs: T0, extensionVersion: '' }).tokens, null);
 });
 
-test('modeStep: one step along the order of the CLI, from a known mode only; only leaving Plan or landing on Bypass needs the confirmation', () => {
+test('modeStep: one step along the order of the CLI, from a known mode only; every step of a session with Bypass needs the confirmation, no other', () => {
   const ring = composer.MODES;
   assert.deepEqual(ring, ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto'], 'the order observed on the screen, 2026-12-22');
   const modes = ['default', 'acceptEdits', 'plan', 'auto'];
@@ -195,15 +195,15 @@ test('modeStep: one step along the order of the CLI, from a known mode only; onl
   assert.deepEqual(sessionInfo.modeStep({ modes, current: 'auto', target: 'default' }), { ok: true, next: 'default', needsConfirm: false }, 'it wraps');
   assert.deepEqual(sessionInfo.modeStep({ modes, current: 'default', target: 'plan' }), { ok: false, reason: 'far', next: 'acceptEdits' });
   assert.deepEqual(sessionInfo.modeStep({ modes, current: 'default', target: 'default' }), { ok: false, reason: 'same' });
-  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'plan', target: 'auto' }), { ok: true, next: 'auto', needsConfirm: true });
+  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'plan', target: 'auto' }), { ok: true, next: 'auto', needsConfirm: false }, 'this session cannot enter Bypass');
   for (const current of [null, undefined, '', 'unknown', 'constructor']) assert.deepEqual(sessionInfo.modeStep({ modes, current, target: 'default' }), { ok: false, reason: 'unknown' }, String(current));
   const withBypass = sessionInfo.modesOf('bypassPermissions');
   assert.deepEqual(sessionInfo.modeStep({ modes: withBypass, current: 'plan', target: 'bypassPermissions' }), { ok: true, next: 'bypassPermissions', needsConfirm: true });
-  assert.deepEqual(sessionInfo.modeStep({ modes: withBypass, current: 'bypassPermissions', target: 'auto' }), { ok: true, next: 'auto', needsConfirm: false });
+  assert.deepEqual(sessionInfo.modeStep({ modes: withBypass, current: 'bypassPermissions', target: 'auto' }), { ok: true, next: 'auto', needsConfirm: true });
   for (const current of withBypass) {
     const next = withBypass[(withBypass.indexOf(current) + 1) % withBypass.length];
     const step = sessionInfo.modeStep({ modes: withBypass, current, target: next });
-    assert.equal(step.needsConfirm, next === 'bypassPermissions' || current === 'plan', current);
+    assert.equal(step.needsConfirm, true, current);
   }
   assert.deepEqual(sessionInfo.modeOffer(modes, 'acceptEdits'), { modeNext: 'plan' });
   assert.deepEqual(sessionInfo.modeOffer(modes, null), { modeNext: null });

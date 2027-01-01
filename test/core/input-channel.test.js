@@ -2341,6 +2341,33 @@ test('a walk that does not end in its time is given up: it is told to press no m
   channel.dispose();
 });
 
+for (const [what, outcome] of [['stops in a looser mode', async () => ({ result: 'stuck', mayBeLooser: true })], ['breaks', async () => { throw new Error('screen gone'); }]]) {
+  test(`a message that waits behind a walk that ${what} is not sent, once: the one sent after the walk is written`, async () => {
+    const { channel, log } = setup();
+    const middle = gate();
+    const walk = channel.exclusive(SID, async () => { await middle.closed; return outcome(); }, 60000);
+    const waiting = channel.send(SID, 'waits', { clientId: 'm1' });
+    for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    middle.open();
+    await walk;
+    assert.deepEqual(await waiting, { status: 'failed', reason: 'looser', wrote: false });
+    assert.deepEqual(log.writes, []);
+    assert.equal((await channel.send(SID, 'after', { clientId: 'm2' })).status, 'sent');
+    assert.deepEqual(log.writes, [paste('after')]);
+    channel.dispose();
+  });
+}
+
+test('a message that waits behind a walk that ends well is written', async () => {
+  const { channel, log } = setup();
+  const walk = channel.exclusive(SID, async () => ({ result: 'done', mayBeLooser: false }), 60000);
+  const waiting = channel.send(SID, 'waits', { clientId: 'm1' });
+  await walk;
+  assert.equal((await waiting).status, 'sent');
+  assert.deepEqual(log.writes, [paste('waits')]);
+  channel.dispose();
+});
+
 test('a press whose walk has run out of time is not written', async () => {
   const { channel, log } = setup();
   assert.equal(await channel.pressMode(SID, () => false), 'failed');
@@ -2366,14 +2393,42 @@ test('two windows: a walk takes the walk lock once; while the other window walks
   there.channel.dispose();
 });
 
-test('a message just typed counts as a turn starting for a few seconds, whatever the transcript says', async () => {
-  const { channel, clock } = setup();
-  assert.equal(channel.turnStarting(SID), false);
-  await channel.send(SID, 'hello', { clientId: 'm1' });
-  assert.equal(channel.turnStarting(SID), true);
-  clock.t += 7999;
-  assert.equal(channel.turnStarting(SID), true);
+test('a message just typed counts as a turn starting until a reply or a stop is on record, for a few seconds at most', async () => {
+  const { channel, clock, world } = setup();
+  const answered = () => world.records.push({ type: 'assistant', timestamp: iso(clock.t), message: { model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1 } } });
+  assert.equal(await channel.turnStarting(SID), false);
+  answered();
   clock.t += 1;
-  assert.equal(channel.turnStarting(SID), false);
+  await channel.send(SID, 'hello', { clientId: 'm1' });
+  assert.equal(await channel.turnStarting(SID), true, 'the reply before it does not count');
+  clock.t += 7999;
+  assert.equal(await channel.turnStarting(SID), true);
+  clock.t += 1;
+  assert.equal(await channel.turnStarting(SID), false);
+  await channel.send(SID, 'again', { clientId: 'm2' });
+  answered();
+  assert.equal(await channel.turnStarting(SID), false, 'answered');
+  await channel.send(SID, 'more', { clientId: 'm3' });
+  clock.t += 1;
+  world.records.push({ type: 'user', timestamp: iso(clock.t), message: { role: 'user', content: '[Request interrupted by user]' } });
+  assert.equal(await channel.turnStarting(SID), false, 'stopped');
   channel.dispose();
 });
+
+test('a transcript that cannot be read keeps a message just typed counting as a turn', async () => {
+  const { channel } = setup();
+  await channel.send(SID, 'hello', { clientId: 'm1' });
+  channel.deps.probe = async () => { throw new Error('unreadable'); };
+  assert.equal(await channel.turnStarting(SID), true);
+  channel.dispose();
+});
+
+for (const [text, starts] of [['/model sonnet', false], ['/context', false], ['/compact', false], ['/review the diff', true], ['/goal fix the tests', true], ['!ls', true]]) {
+  test(`typing ${text} ${starts ? 'opens' : 'does not open'} the window of a turn starting`, async () => {
+    const { channel } = setup();
+    channel.deps.checkText = async (sessionId, typed) => cmd.check(typed);
+    await channel.send(SID, text);
+    assert.equal(channel.typedAt.has(SID), starts);
+    channel.dispose();
+  });
+}

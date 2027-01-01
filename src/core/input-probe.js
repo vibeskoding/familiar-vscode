@@ -109,6 +109,9 @@ function interruptedSince(records, sinceMs) {
   return records.some((r) => inputKind(r) === 'interrupt' && Date.parse(r.timestamp) >= sinceMs);
 }
 
+/** True when a reply or a stop has been written at or after `sinceMs`: what a message sent then started is on record. O(n). */
+const repliedSince = (records, sinceMs) => records.some((r) => (cacheClock.isReply(r) || inputKind(r) === 'interrupt') && Date.parse(r.timestamp) >= sinceMs);
+
 /**
  * True when the last prompt has no reply and no interrupt marker after it: a stop before the first token restores the prompt text into
  * the box, so the next paste would be glued to it (finding S2). Then the panel sends Ctrl+U first. O(n), one backward scan.
@@ -236,4 +239,4 @@ function sessionInfo(records, set) {
   };
 }
 
-module.exports = { matchKey, commandSays, queuedText, commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, lastPrompt, sessionInfo, effortOnScreen, effortToldSince };
+module.exports = { matchKey, commandSays, queuedText, commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, repliedSince, draftMayRemain, lastPrompt, sessionInfo, effortOnScreen, effortToldSince };

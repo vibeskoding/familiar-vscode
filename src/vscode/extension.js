@@ -277,6 +277,7 @@ function activate(context) {
     // The /mcp view's Approve: the plain CLI in the session's folder, which asks to approve a pending .mcp.json server (mcp.md, "Server status").
     // No prompt and no flag: the user answers the CLI's own dialogs. One terminal per folder, shown again while it is open.
     openCli: (folder) => terminals.open(`cli:${folder}`, `claude · ${path.basename(folder)}`, [], folder),
+    loginChanged: () => refreshEverything(),
   });
   const activeSession = new ActiveSession({ panels, terminals, data });
   // Switch Session: the header's History popover lists this chat's messages, so sessions are switched, renamed, archived and deleted here and in the sidebar.

@@ -14,6 +14,7 @@ const { INERT_ARGS, prepareDiscoveryDir, emptyDir } = require('./cli-capabilitie
 const { atLeast } = require('./cliversion');
 const { STATUS_FROM, readAccount, loginKey } = require('./account-status');
 const { loginStamp } = require('./login-source');
+const loginEnv = require('./login-env');
 const { acquire } = require('./lock');
 
 /** The first CLI whose `/usage` carries `usage_report` (Agent SDK 0.3.273, the same section of the docs). */
@@ -190,7 +191,7 @@ const readJson = async (file) => {
  */
 class PlanUsage {
   constructor({
-    claudePath, dir, file, configDir, env = () => process.env, cliVersion = () => undefined, clock = Date.now, log = () => undefined,
+    claudePath, dir, file, configDir, env = () => loginEnv.current(), cliVersion = () => undefined, clock = Date.now, log = () => undefined,
     account = readAccount, probe = probeUsage, prepare = freshDir, stamp = loginStamp, lock = acquire,
   }) {
     Object.assign(this, { claudePath, dir, file, configDir, env, cliVersion, clock, log, readAccountWith: account, probe, prepare, stamp, lock });

@@ -3,6 +3,7 @@
 // was checked of it are in core/fork-session.js. The original is only read: it may run here, in a terminal or in another window, or be stopped.
 const vscode = require('vscode');
 const { host, text } = require('../core');
+const loginEnv = require('../core/login-env');
 const { FORK_TIMEOUT_MS, forkName, forkArgs, forkEnv, forkResult } = require('../core/fork-session');
 const { copy } = require('../core/panel-copy');
 const { labelOf } = require('../core/panel-history');
@@ -80,7 +81,7 @@ class SessionFork {
       if (this.panels.trustOf(cwd) !== TRUSTED) return { reason: copy('smn.fork.outside') };
       const program = this.claudePath();
       started = true;
-      const out = await this.runner(program, forkArgs(sessionId, name), { cwd, env: forkEnv(process.env), timeoutMs: FORK_TIMEOUT_MS, signal: this.life.signal, group: true });
+      const out = await this.runner(program, forkArgs(sessionId, name), { cwd, env: forkEnv(loginEnv.current()), timeoutMs: FORK_TIMEOUT_MS, signal: this.life.signal, group: true });
       const result = forkResult(out, sessionId);
       if (!result.ok) return { reason: result.reason || copy('smn.fork.noAnswer'), started };
       if (!await findTranscript(result.sessionId, { configDir, hint: cwd })) return { reason: copy('smn.fork.notSaved'), started };

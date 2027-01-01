@@ -16,6 +16,7 @@ const os = require('os');
 const path = require('path');
 const ids = require('./ids');
 const { spawnPlan } = require('./host');
+const loginEnv = require('./login-env');
 const { spawn } = require('child_process');
 const models = require('./models');
 
@@ -312,7 +313,7 @@ function converse({ plan, cwd, timeoutMs, probeMs, spawner, seed, clock, onIniti
     }
     let child;
     try {
-      child = spawner(plan.file, plan.args, { ...plan.options, cwd, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+      child = spawner(plan.file, plan.args, { ...plan.options, cwd, env: loginEnv.current(), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     } catch (err) {
       reject(err);
       return;

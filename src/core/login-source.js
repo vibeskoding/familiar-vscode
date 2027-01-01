@@ -5,13 +5,9 @@
 const fs = require('fs');
 const path = require('path');
 const { boundedText } = require('./claude-settings');
+const { CREDENTIAL_VARIABLES } = require('./login-env');
 
 const CREDENTIALS_FILE = '.credentials.json';
-/** The variables of a settings `env` block (or of an environment) that choose the credential or the address requests go to. */
-const CREDENTIAL_VARIABLES = Object.freeze([
-  'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_BASE_URL',
-  'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY',
-]);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 

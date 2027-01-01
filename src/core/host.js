@@ -7,6 +7,7 @@ const path = require('path');
 const timers = require('timers');
 const ids = require('./ids');
 const model = require('./model');
+const loginEnv = require('./login-env');
 const { openRegular } = require('./util');
 
 const EXEC_TIMEOUT_MS = 30000;
@@ -249,8 +250,10 @@ async function isDirectory(dir) {
 async function run(file, args, { cwd, timeoutMs = EXEC_TIMEOUT_MS, maxBuffer = MAX_BUFFER_BYTES, env, signal, group = false } = {}) {
   if (cwd !== undefined && !await isDirectory(cwd)) throw missingFolderError(cwd);
   const plan = await spawnPlan(file, args);
-  if (group && process.platform !== 'win32') return runInGroup(plan, { cwd, env, maxBuffer, signal, windowsHide: true, shell: false }, timeoutMs);
-  const options = { ...plan.options, cwd, env, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer, signal, windowsHide: true, shell: false };
+  // Without an `env` the program gets ours, less a credential left over from an earlier login (login-env.js).
+  const given = env || loginEnv.current();
+  if (group && process.platform !== 'win32') return runInGroup(plan, { cwd, env: given, maxBuffer, signal, windowsHide: true, shell: false }, timeoutMs);
+  const options = { ...plan.options, cwd, env: given, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer, signal, windowsHide: true, shell: false };
   return new Promise((resolve, reject) => {
     cp.execFile(plan.file, plan.args, options, (err, stdout, stderr) => {
       if (err) reject(runError(err, stderr, timeoutMs, plan.file, stdout));

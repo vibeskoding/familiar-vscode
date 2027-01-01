@@ -4,6 +4,7 @@ const fs = require('fs');
 const vscode = require('vscode');
 const { host } = require('../core');
 const { requireTrust } = require('./cli');
+const loginEnv = require('../core/login-env');
 
 /** Opens and reuses one terminal per key; the map is bounded by the terminals the user has open. */
 class Terminals {
@@ -32,7 +33,7 @@ class Terminals {
     try {
       const launch = await this.plan(this.program(), args);
       const terminal = vscode.window.createTerminal({
-        name: title, shellPath: launch.file, shellArgs: launch.args, cwd: cwd && fs.existsSync(cwd) ? cwd : undefined,
+        name: title, shellPath: launch.file, shellArgs: launch.args, cwd: cwd && fs.existsSync(cwd) ? cwd : undefined, env: loginEnv.terminalEnv(undefined),
         iconPath: new vscode.ThemeIcon('terminal'),
         location: panel ? vscode.TerminalLocation.Panel : vscode.TerminalLocation.Editor,
       });

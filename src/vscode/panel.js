@@ -339,7 +339,8 @@ class ChatPanels {
     }).register(this.router);
     this.router
       .on('login.signIn', (entry) => this.composer.commands.inTerminal(entry, 'login')?.run())
-      .on('login.retry', (entry) => this.retry(entry));
+      .on('login.retry', (entry) => this.retry(entry))
+      .on('login.seen', (entry) => this.loginHeld?.close(entry.state.sessionId));
     this.chat = new PanelChat({ post: (entry, message) => this.post(entry, message) }).register(this.router);
     // The decision digest: counts, inline cards and the dialog's rows from the transcript, and the one-click answers through the composer's send path.
     this.digest = new PanelDigest({
@@ -431,21 +432,25 @@ class ChatPanels {
     await this.composer.send(entry, { text: failed.prompt, clientId: `retry-${failed.key}`.slice(0, 64), attachments: [] });
   }
 
-  /** What an open chat is told after a change: that its session keeps the old login, else that a message it refused can be sent again. */
-  async tellLogin(entry) {
+  /** What an open chat is told after a change: that its session keeps the old login, else, with `offer`, that a message it refused can be sent again. */
+  async tellLogin(entry, offer) {
     const { sessionId } = entry.state;
     if (!sessionId) return;
     // A session that keeps the old login would refuse the message again: it gets that line, not Retry.
-    if (this.loginHeld && await this.loginHeld.tell(sessionId)) return;
+    if (this.loginHeld && await this.loginHeld.tell(sessionId) || !offer) return;
     const failed = findRefused(this.recordsOf(entry));
     if (failed && failed.prompt && !this.retried.has(failed.key)) this.composer.note(entry, 'login.retry.offer', 'info', undefined, 'retry');
   }
 
   /** Another login, or other variables in the settings: the model list, the limits, the footers and the session list are the ones of the login now. */
-  onLogin({ account, names }) {
-    if (names && this.loginHeld) this.loginHeld.forget();
-    // Also a new token under the same name: what the CLI says of the account does not change, what was refused may go through now.
-    for (const entry of this.entries.values()) this.tellLogin(entry).catch(NOOP);
+  onLogin({ account, names, stored }) {
+    if (names && this.loginHeld) {
+      this.loginHeld.forget();
+      // A line said for the names before goes; a session that still holds a removed one says it again.
+      for (const entry of this.entries.values()) this.post(entry, panelProtocol.message('composer.notice', { text: '', tone: 'info', action: 'fork' }));
+    }
+    // A settings file written again with the same account, names and stored login is no reason to offer a refused message.
+    for (const entry of this.entries.values()) this.tellLogin(entry, Boolean(account || names || stored)).catch(NOOP);
     if (!account && !names) return;
     if (this.caps) this.caps.refresh({ force: true }).catch(NOOP);
     this.planUsage.reset();
@@ -1015,6 +1020,7 @@ class ChatPanels {
     this.composer.onReady(entry).catch(NOOP);
     this.digest.onReady(entry);
     this.cards.onReady(entry).catch(NOOP);
+    if (this.loginHeld && entry.state.sessionId) this.loginHeld.again(entry.state.sessionId);
     if (entry.showDirs) {
       entry.showDirs = false;
       this.post(entry, panelProtocol.message('dirs.show', {}));

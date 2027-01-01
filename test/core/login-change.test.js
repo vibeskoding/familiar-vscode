@@ -118,7 +118,7 @@ test('nothing is reported while the files stay; a new stored login and a removed
   w.write('settings.json', { env: {} });
   w.write('.credentials.json', { never: 'read' });
   await w.state.check();
-  assert.deepEqual(w.seen, [{ account: true, names: true }]);
+  assert.deepEqual(w.seen, [{ account: true, names: true, stored: true }]);
   assert.ok(w.state.changedAt > before);
   assert.deepEqual(w.state.removedSince(before).sort(), ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL']);
   assert.deepEqual(w.state.removedSince(w.clock.t), []);
@@ -157,7 +157,7 @@ test('a CLI that gives no account and no files at all are looked past; a setting
   assert.deepEqual(w.seen.at(-1), { account: true, names: false }, 'nothing known to compare with counts as changed');
   w.write('.credentials.json', {});
   await w.state.check();
-  assert.deepEqual(w.seen.at(-1), { account: false, names: false }, 'a token refresh is no other login');
+  assert.deepEqual(w.seen.at(-1), { account: false, names: false, stored: true }, 'a token refresh is no other login');
 });
 
 test('the login noted before is compared after a restart, without asking at activation', async () => {
@@ -169,7 +169,7 @@ test('the login noted before is compared after a restart, without asking at acti
   assert.equal(again.asked.count, 0);
   again.write('.credentials.json', {});
   await again.state.check();
-  assert.deepEqual(again.seen, [{ account: false, names: false }]);
+  assert.deepEqual(again.seen, [{ account: false, names: false, stored: true }]);
 });
 
 test('a storage write that fails leaves the filter on and the look undone; the next one notes it', async () => {
@@ -233,7 +233,7 @@ test('a link that leads nowhere counts as no settings file: other changes are no
   await w.state.check();
   w.write('.credentials.json', {});
   await w.state.check();
-  assert.deepEqual(w.seen, [{ account: false, names: false }]);
+  assert.deepEqual(w.seen, [{ account: false, names: false, stored: true }]);
 });
 
 test('with a settings file that cannot be read the times are still compared, and no name counts as removed', async () => {
@@ -248,7 +248,7 @@ test('with a settings file that cannot be read the times are still compared, and
   try {
     w.write('.credentials.json', {});
     await w.state.check();
-    assert.deepEqual([w.seen, w.state.removedSince(0)], [[{ account: false, names: false }], []]);
+    assert.deepEqual([w.seen, w.state.removedSince(0)], [[{ account: false, names: false, stored: true }], []]);
     assert.deepEqual(loginEnv.current(env), { CLAUDECODE: '1' }, 'what was left out stays left out');
   } finally {
     fs.chmodSync(file, 0o600);

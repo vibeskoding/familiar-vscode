@@ -46,10 +46,24 @@ No public command clears the stored gateway (`claude respawn --help` offers only
 - A changed or added credential needs nothing: the session follows it.
 - After a removal, Familiar only says so: a background session whose job started before the removal, and used what was removed, shows **This session
   still uses the old login** with **Continue in a copy**, once per session and login change, when the change is noticed and when a message goes to it.
-  The message goes to the session as it is. `core/login-held.js` decides from the job record (`createdAt`, the marker in `providerEnv`) and the names
+  The line stays until it is answered or closed. The message goes to the session as it is. `core/login-held.js` decides from the job record (`createdAt`, the marker in `providerEnv`) and the names
   removed from the settings; no value is read.
 - A turn refused for the login offers **Sign in**, and after a change **Retry** (that message once more), not where the session keeps a removed login.
 - Restricted Mode: nothing is listed or read for this.
+
+## A copy, and new sessions, after a removal (live, 2027-01-01)
+
+Familiar's own code for the line and for Fork, then `--resume <copy> --bg`, against a scratch config folder and fake gateways. The background service
+was started while the token was in the settings.
+
+| What was taken out or changed | Copy, first message | With `claude daemon stop --any --keep-workers` first |
+|---|---|---|
+| The token; the gateway address stays | **Still the removed token** (a new background session too) | The stored login |
+| The token; the address changed to another gateway | The stored login at the new gateway | The same |
+| The token and the address | **The stored login, sent to the removed gateway** (one run) | Nothing reaches the removed gateway |
+
+The copy's job record says `CLAUDE_BG_SESSION_CREDENTIAL: none`, so Familiar cannot tell. A pre-warmed process of the background service
+(`--bg-spare`) carried the token variable after the removal; the service process did not. A headless `-p` run used the stored login.
 
 ## Decision (2027-01-01): Familiar never stops or removes a session for a login change
 
@@ -93,4 +107,4 @@ they were; the file times are still compared.
 - macOS (the login is in the Keychain: no file time changes) and Windows.
 - Bedrock, Vertex, Foundry and the other provider variables, and custom headers: their removal is treated as that of an address.
 - `apiKeyHelper` changes.
-- Whether a copy (Fork) of such a session takes the login of now: a new job did after `rm` and `--resume --bg`; a fork was not measured.
+- Where the third row of the copy table sends a request that does not reach the removed gateway: the default address was unreachable in the try.

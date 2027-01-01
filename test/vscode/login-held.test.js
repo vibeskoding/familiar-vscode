@@ -40,6 +40,20 @@ test('a session with a removed login says so once, for looks side by side too, a
   assert.deepEqual(w.said, [SID, SID]);
 });
 
+test('a new page is told again, until the line was answered or closed', async () => {
+  const w = world();
+  await w.held.tell(SID);
+  assert.equal(await w.held.again(SID), true);
+  assert.deepEqual(w.said, [SID, SID]);
+  w.held.close(SID);
+  assert.equal(await w.held.again(SID), true);
+  assert.equal(await w.held.tell(SID), true);
+  assert.equal(w.said.length, 2);
+  w.held.forget();
+  await w.held.tell(SID);
+  assert.equal(w.said.length, 3, 'another change is another line');
+});
+
 test('with no chat on screen it is not said, and it is said once one is', async () => {
   const w = world({ shown: false });
   assert.equal(await w.held.tell(SID), true);

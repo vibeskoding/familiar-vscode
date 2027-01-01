@@ -664,6 +664,8 @@
 
   /** The reason the session waits as the host last said it (a command's screen in the terminal), shown instead of the general one while it waits. */
   let waitText = '';
+  /** The line about a removed login: it comes back after any other note until it is answered or closed. */
+  let loginLine = '';
 
   /** The notice line. A waiting strip (FC-SND-10) is muted with an info glyph and the terminal step as a link (G-12); other tones are plain text. */
   function notice(text, tone, action) {
@@ -674,7 +676,12 @@
       text = waitText || t('cmp.note.waiting');
       tone = 'wait';
       action = 'terminal';
+    } else if (!text && loginLine) {
+      text = loginLine;
+      tone = 'info';
+      action = 'fork';
     }
+    el.notice.dataset.login = String(action === 'fork' && Boolean(text));
     el.notice.hidden = !text;
     el.notice.dataset.tone = tone || 'info';
     if (tone === 'wait' && text) {
@@ -696,12 +703,27 @@
       });
       el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), retry);
       return;
-    } else if ((action === 'fork' || action === 'retry') && text) {
-      // About the login: it stays until it is answered or the next note. One button, and it loses nothing.
-      const button = h('button', { cls: 'link-button', text: t(action === 'fork' ? 'cmp.login.copy' : 'cmp.login.retry'), attrs: { type: 'button' } });
+    } else if (action === 'fork' && text) {
+      // The line stays until it is answered or closed; the copy loses nothing.
+      const answered = () => {
+        loginLine = '';
+        post('login.seen');
+        notice('', 'info');
+      };
+      const copy = h('button', { cls: 'link-button', text: t('cmp.login.copy'), attrs: { type: 'button' } });
+      copy.addEventListener('click', () => {
+        post('menu.run', { item: 'fork' });
+        answered();
+      });
+      const close = h('button', { cls: 'cmp-btn', attrs: { type: 'button', 'aria-label': t('cmp.login.close'), title: t('cmp.login.close') } }, [icon('close')]);
+      close.addEventListener('click', answered);
+      el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), copy, close);
+      return;
+    } else if (action === 'retry' && text) {
+      // It stays until it is answered or the next note.
+      const button = h('button', { cls: 'link-button', text: t('cmp.login.retry'), attrs: { type: 'button' } });
       button.addEventListener('click', () => {
-        if (action === 'fork') post('menu.run', { item: 'fork' });
-        else post('login.retry');
+        post('login.retry');
         notice('', 'info');
       });
       el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), button);
@@ -710,6 +732,13 @@
       el.notice.replaceChildren(h('span', { cls: 'cmp-notice-text', text }), h('button', { cls: 'mini-button report-link', attrs: { type: 'button', 'data-report': 'composer', 'aria-label': 'Report this problem' } }));
     } else el.notice.textContent = text;
     if (text && (tone !== 'wait' || !session.waiting)) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
+  }
+
+  /** The host's line about a removed login; an empty one takes it away. The reason a session waits stays in front of it. */
+  function loginNotice(text) {
+    const shown = el.notice.dataset.login === 'true';
+    loginLine = text;
+    if (session.waiting !== true && (text || shown)) notice('', 'info');
   }
 
   // ---------- popovers ----------
@@ -2317,6 +2346,8 @@
     'transcript.items': delivered,
     init(msg) {
       saveDraft();
+      // Another session, or a new page: the host says the line again where it holds.
+      if (loginLine) loginNotice('');
       if (isObject(msg.state) && !msg.state.sessionId) el.text.focus();
     },
     'composer.session': (msg) => {
@@ -2424,7 +2455,8 @@
         // A picture the host refused never gets a name: its chip and token go.
         for (const chip of allChips().filter((c) => c.ref && !c.id)) dropUnnamed(chip.ref);
       }
-      notice(String(msg.text || ''), msg.tone, msg.action);
+      if (msg.action === 'fork') loginNotice(String(msg.text || ''));
+      else notice(String(msg.text || ''), msg.tone, msg.action);
     },
     // The host's held queue: a message it holds is no waiting bubble (its item is drawn above the box), and a bubble drawn for one that was held after all goes.
     'queue.items': (msg) => {

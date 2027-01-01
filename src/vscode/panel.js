@@ -423,8 +423,7 @@ class ChatPanels {
     const rows = async () => (input.agents ? input.agents.listLight({ maxAgeMs: 10000 }).catch(() => []) : []);
     return new LoginOverride({
       login: this.login, own: path.join(context.globalStorageUri.fsPath, 'login-settings'), log: (line) => console.warn(`Familiar: ${line}`),
-      // A folder that is not open here counts too: its session takes the address from its settings, and must then keep the token that goes with it.
-      trusted: (cwd) => this.trustOf(cwd) !== panelTrust.WINDOW_UNTRUSTED, warn: () => notify.warn(panelCopy.copy('login.unwritten')),
+      trust: (cwd) => this.trustOf(cwd), warn: () => notify.warn(panelCopy.copy('login.unwritten')),
       cards: () => (this.cards && this.cards.storageDir ? this.cards.settingsRoot : undefined),
       jobs: {
         of: async (sessionId) => jobRecordId(await rows(), sessionId, this.configDir),

@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { emptyableNames, emptyEnv, folderNames, settingsFlag, writeEnv } = require('../core/login-override');
 const loginEnv = require('../core/login-env');
+const { WINDOW_UNTRUSTED } = require('../core/panel-trust');
 
 /** The CLI verbs that can start the process of a job again, each followed by the job id. */
 const WAKING_VERBS = Object.freeze(['respawn', 'attach']);
@@ -16,16 +17,16 @@ class LoginOverride {
   /**
    * `login` (a LoginState); `own` (the folder of the files Familiar writes for a start that has none, one per session folder); `cards()` (the folder
    * of the approval hook's settings files, or undefined); `jobs`: `of(sessionId)` (the id of its recorded job, or undefined) and `record(jobId)`
-   * (`{ cwd, respawnFlags }`, or undefined); `trusted(cwd)` (false when that folder's own files must not be believed); `env()` (what Familiar passes on);
+   * (`{ cwd, respawnFlags }`, or undefined); `trust(cwd)` (the verdict of panel-trust.js on that folder); `env()` (what Familiar passes on);
    * `log(line)`; `warn()` tells the user that a session may use the old login; `places` for `folderNames` (a test seam).
    */
-  constructor({ login, own, cards = () => undefined, jobs, trusted = () => false, env = () => loginEnv.current(), log = () => undefined, warn = () => undefined, places }) {
-    Object.assign(this, { login, own, cards, jobs, trusted, env, log, warn, places });
+  constructor({ login, own, cards = () => undefined, jobs, trust = () => WINDOW_UNTRUSTED, env = () => loginEnv.current(), log = () => undefined, warn = () => undefined, places }) {
+    Object.assign(this, { login, own, cards, jobs, trust, env, log, warn, places });
     this.queue = Promise.resolve();
     /** The jobs the user was told about: an attach comes with every message, and is told once. */
     this.told = new Set();
-    /** True while a file may still hold a name that is back: `apply` is under way, or could not write one. */
-    this.behind = false;
+    /** The names that may stand empty in a file of Familiar; undefined until `apply` went through every file once. */
+    this.standing = undefined;
     this.applied = 0;
   }
 
@@ -34,10 +35,15 @@ class LoginOverride {
     return emptyableNames(removed, this.env());
   }
 
+  /** True when a file may still empty a name that is not among `names` any more: it is back. O(names). */
+  behind(names) {
+    return !this.standing || [...this.standing].some((name) => !names.includes(name));
+  }
+
   /** The block that empties `names` for a session in `cwd`: without those its folder's own settings hold. */
   async envFor(cwd, names) {
     if (!names.length) return undefined;
-    const held = await folderNames(cwd, { ...this.places, trusted: this.trusted(cwd) });
+    const held = await folderNames(cwd, { ...this.places, trust: this.trust(cwd) });
     return emptyEnv(names.filter((name) => !held.includes(name)));
   }
 
@@ -54,6 +60,7 @@ class LoginOverride {
 
   /** `write` for the start or wake of a session: a file that could not be brought up to date is told to the user, once for `job`. True when it holds `env`. */
   async put(file, env, { job, ...options } = {}) {
+    if (this.standing) for (const name of Object.keys(env || {})) this.standing.add(name);
     const done = await this.write(file, () => env, options);
     if (done === undefined) this.tell(job);
     return done === true;
@@ -69,7 +76,6 @@ class LoginOverride {
   async apply() {
     this.applied += 1;
     const turn = this.applied;
-    this.behind = true;
     const keep = this.names(await this.login.removedNow());
     let whole = true;
     const takeOut = (held) => emptyEnv(Object.keys(held || {}).filter((name) => keep.includes(name)));
@@ -77,7 +83,7 @@ class LoginOverride {
       const names = folder ? await fs.promises.readdir(folder).catch(() => []) : [];
       for (const name of names.filter((each) => each.endsWith('.json'))) whole = await this.write(path.join(folder, name), takeOut) !== undefined && whole;
     }
-    if (turn === this.applied) this.behind = !whole;
+    if (whole && turn === this.applied) this.standing = new Set(keep);
   }
 
   /** Bring the file a recorded job starts with, when it is Familiar's, up to `names` in its folder (`cwd` when the record names none). */
@@ -108,7 +114,7 @@ class LoginOverride {
     if (!waking && !args.includes('--bg')) return args;
     // A start looks at the names in the settings as they are now. A wake takes what the watch on them noted: an attach does not wait for a look.
     const names = this.names(waking ? undefined : await this.login.removedNow());
-    if (!names.length && !this.behind) return args;
+    if (!names.length && !this.behind(names)) return args;
     if (waking) {
       await this.ready(args[1], cwd, names);
       return args;

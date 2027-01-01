@@ -7,10 +7,11 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { LOGIN_VARIABLES } = require('./login-env');
+const { LOGIN_VARIABLES, SECRET_VARIABLES } = require('./login-env');
 const { boundedText } = require('./claude-settings');
 const { localRoot } = require('./settings-places');
 const { realpathNoShare } = require('./safe-path');
+const { TRUSTED, WINDOW_UNTRUSTED } = require('./panel-trust');
 const compactWindow = require('./compact-window');
 const { writeAtomic } = require('./approval-plugin');
 
@@ -47,17 +48,22 @@ async function namesIn(file, trusted) {
 }
 
 /**
- * The login names that settings a session in `cwd` reads besides the user's own hold: the managed ones and, in a folder whose files are `trusted`, its
- * `.claude/settings.json` and `settings.local.json` (also the local file of the repository's root, where the CLI reads it). O(files).
+ * The names `.claude/settings.json` and `settings.local.json` of `cwd` hold (also the local file of the repository's root, where the CLI reads it), by
+ * `trust`, a verdict of panel-trust.js on the folder. None in Restricted Mode. A folder no trust decision covers counts only with a secret of its own:
+ * beside it an emptied token would leave the folder's address with the login stored on this computer, and so would an address that comes alone. O(files).
  */
-async function folderNames(cwd, { trusted = false, managedDir = compactWindow.MANAGED_DIRS[process.platform], home = os.homedir() } = {}) {
-  const found = [compactWindow.managedDocs(managedDir).then((docs) => docs.flatMap(heldBy), () => [])];
-  if (cwd && trusted) {
-    const root = await localRoot(cwd, { home }).catch(() => cwd);
-    const files = new Set([path.join(cwd, '.claude', 'settings.json'), path.join(cwd, '.claude', 'settings.local.json'), path.join(root, '.claude', 'settings.local.json')]);
-    for (const file of files) found.push(namesIn(file, [cwd, home]));
-  }
-  return (await Promise.all(found)).flat();
+async function projectNames(cwd, trust, home) {
+  if (!cwd || trust === WINDOW_UNTRUSTED) return [];
+  const root = await localRoot(cwd, { home }).catch(() => cwd);
+  const files = new Set([path.join(cwd, '.claude', 'settings.json'), path.join(cwd, '.claude', 'settings.local.json'), path.join(root, '.claude', 'settings.local.json')]);
+  const names = (await Promise.all([...files].map((file) => namesIn(file, [cwd, home])))).flat();
+  return trust === TRUSTED || names.some((name) => SECRET_VARIABLES.includes(name)) ? names : [];
+}
+
+/** The login names that settings a session in `cwd` reads besides the user's own hold: the managed ones and the folder's (`projectNames`). O(files). */
+async function folderNames(cwd, { trust = WINDOW_UNTRUSTED, managedDir = compactWindow.MANAGED_DIRS[process.platform], home = os.homedir() } = {}) {
+  const managed = compactWindow.managedDocs(managedDir).then((docs) => docs.flatMap(heldBy), () => []);
+  return (await Promise.all([managed, projectNames(cwd, trust, home)])).flat();
 }
 
 /** The file that `--settings` names in `flags` (a job's launch flags or an argument list), or undefined. */

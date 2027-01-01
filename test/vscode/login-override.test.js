@@ -8,6 +8,7 @@ const path = require('path');
 const { tempDir, cleanup } = require('../core/helpers');
 const { emptyableNames, emptyEnv, settingsFlag } = require('../../src/core/login-override');
 const { LoginOverride } = require('../../src/vscode/login-override');
+const { TRUSTED, OUTSIDE, WINDOW_UNTRUSTED } = require('../../src/core/panel-trust');
 const { activateExtension, waitFor } = require('./harness');
 const { setup } = require('./panel-fixture');
 
@@ -33,7 +34,7 @@ function world() {
   const root = tempDir('test-override-');
   const w = {
     own: path.join(root, 'login-settings'), settings: path.join(root, 'settings'), project: path.join(root, 'project'), other: path.join(root, 'other'),
-    managed: path.join(root, 'managed'), removed: [TOKEN, ADDRESS], env: {}, jobOf: {}, records: {}, lines: [], looks: 0, warnings: 0, untrusted: [],
+    managed: path.join(root, 'managed'), removed: [TOKEN, ADDRESS], env: {}, jobOf: {}, records: {}, lines: [], looks: 0, warnings: 0, trust: {},
   };
   w.hook = path.join(w.settings, 'draft1.json');
   put(w.hook, HOOKS);
@@ -42,7 +43,7 @@ function world() {
     login: { removedNow: async () => { w.looks += 1; return w.removed; }, removedSince: () => w.noted || w.removed },
     own: w.own, cards: () => w.settings,
     jobs: { of: async (sessionId) => w.jobOf[sessionId], record: async (jobId) => w.records[jobId] },
-    env: () => w.env, log: (line) => w.lines.push(line), warn: () => { w.warnings += 1; }, trusted: (cwd) => !w.untrusted.includes(cwd),
+    env: () => w.env, log: (line) => w.lines.push(line), warn: () => { w.warnings += 1; }, trust: (cwd) => w.trust[cwd] || TRUSTED,
     places: { managedDir: w.managed, home: path.join(root, 'home') },
   });
   /** Start a new session in `cwd`; the file it was given, or undefined. */
@@ -110,10 +111,26 @@ test('only a text that is not empty, in a folder that is trusted, holds a name',
   }
   put(settings, holding(TOKEN, ADDRESS));
   assert.equal(await w.start(), undefined);
-  w.untrusted = [w.project];
+  w.trust = { [w.project]: WINDOW_UNTRUSTED };
   assert.deepEqual(read(await w.start()).env, BOTH);
   put(path.join(w.managed, 'managed-settings.json'), { env: { [TOKEN]: '' } });
   assert.deepEqual(read(await w.start()).env, BOTH, 'an empty managed value holds nothing either');
+});
+
+// A session takes the address from the settings of its folder. Without the token that goes with it, the login stored on this computer would go there.
+test('a folder that is not open in the window counts only with a secret of its own, in any of its files', async () => {
+  const w = world();
+  const settings = path.join(w.project, '.claude', 'settings.json');
+  w.trust = { [w.project]: OUTSIDE };
+  for (const token of [undefined, null, '']) {
+    put(settings, { env: { [ADDRESS]: 'https://made-up.invalid', [TOKEN]: token } });
+    assert.deepEqual(read(await w.start()).env, BOTH, `an address with ${token} as its token`);
+  }
+  put(settings, holding(TOKEN));
+  assert.deepEqual(read(await w.start()).env, { [ADDRESS]: '' });
+  put(settings, holding(ADDRESS));
+  put(path.join(w.project, '.claude', 'settings.local.json'), holding(TOKEN));
+  assert.equal(await w.start(), undefined, 'both stay');
 });
 
 test('in a folder below a repository the local file of its root counts too', { skip: process.platform === 'win32' }, async () => {
@@ -166,6 +183,16 @@ test('a start takes the names from the settings as they are now, before the watc
   const w = world();
   w.noted = [];
   assert.deepEqual(read(await w.start()).env, BOTH);
+});
+
+test('a name that is back is taken out by a wake also before the change was told', async () => {
+  const w = world();
+  w.records = { aa000001: { cwd: w.project, respawnFlags: ['--settings', w.hook] } };
+  await w.override.apply();
+  await w.override.prepare(['--bg', '--settings', w.hook], w.project);
+  w.removed = [];
+  await w.override.prepare(['respawn', 'aa000001'], w.project);
+  assert.deepEqual(read(w.hook), HOOKS);
 });
 
 test('a wake waits until a name that is back is out of its file, and reads no file once none is left behind', async () => {
@@ -301,13 +328,11 @@ else if (args[0] === '--version') process.stdout.write('2.1.357 (Claude Code)');
 else process.stdout.write('backgrounded · 1a2b3c4d');
 `;
 
-// A session takes the address from the settings of its folder, also of one that is not open here: without the token that goes with it, the stored
-// login would go to that address. Only Restricted Mode keeps a folder's own settings from counting.
-test('a folder outside the window keeps the names its settings hold; in Restricted Mode no folder does', async () => {
+test('the panel tells a folder outside the window from Restricted Mode', async () => {
   const outside = tempDir('test-override-outside-');
-  put(path.join(outside, '.claude', 'settings.json'), holding(ADDRESS));
+  put(path.join(outside, '.claude', 'settings.json'), holding(TOKEN));
   const planUsage = { onChange: () => undefined, onAccount: () => undefined, load: async () => undefined, reset: () => undefined, dispose: () => undefined, freshAccount: async () => undefined, ownerOf: async () => undefined };
-  for (const [trusted, env] of [[true, { [TOKEN]: '' }], [false, BOTH]]) {
+  for (const [trusted, env] of [[true, { [ADDRESS]: '' }], [false, BOTH]]) {
     const run = setup({ fake: { trusted }, planUsage });
     try {
       assert.deepEqual(await run.panels.loginOverride.envFor(outside, [TOKEN, ADDRESS]), env, `trusted: ${trusted}`);

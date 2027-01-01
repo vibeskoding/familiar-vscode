@@ -78,10 +78,9 @@ test('the captured bands: a list, the CLI\'s warning under it left out; a table,
   }
 });
 
-test('no band and a hidden one are null; a screen without the input box tells nothing', async () => {
+test('no band is null; a screen without the input box tells nothing', async () => {
   assert.equal(await panelOf(screen([]), WIDTH), null);
   assert.equal(await panelOf(screen(['just a line']), WIDTH), null);
-  assert.equal(await panelOf(screen([head('plugin panel hidden (press x to show)')]), WIDTH), null);
   assert.equal(await panelOf(sample('dialog-model-120'), 120), undefined);
 });
 
@@ -312,9 +311,20 @@ test('a row that may be data is never taken for the names of columns, and lines 
   assert.deepEqual(wrap.rows[0], ['one', 'long words']);
 });
 
-test('only the CLI\'s own row says the panel is hidden', async () => {
-  const panel = await panelOf(screen([head('log'), 'the plugin panel hidden by a rule']), WIDTH);
-  assert.notEqual(panel, null);
+test('a panel hidden in the terminal says so, with the keys the CLI names; only the CLI\'s own row does', async () => {
+  const shown = async (...rows) => {
+    const panel = await panelOf(screen(rows), WIDTH);
+    return panel && panel.blocks.map((block) => block.text);
+  };
+  const row = '▸ plugin panel hidden · ctrl+x ctrl+a or click to show';
+  assert.deepEqual(await shown(f.fg(f.GREY, row)), ['Hidden in the terminal. Press Ctrl+X Ctrl+A there to show it']);
+  assert.deepEqual(await shown(f.fg(f.GREY, row), '  ⚠ claude.ai connectors are disabled'), ['Hidden in the terminal. Press Ctrl+X Ctrl+A there to show it']);
+  assert.deepEqual(await shown(f.fg(f.GREY, '▸ plugin panel hidden')), ['Hidden in the terminal. Show it there to see it here']);
+  const notice = '1% until auto-compact · ✘ Auto-update failed · Run claude doctor';
+  assert.match((await shown(f.fg(f.GREY, row), notice.padStart(WIDTH - 1))).join(), /Press Ctrl\+X Ctrl\+A/);
+  assert.deepEqual(await shown(head('a mod'), 'its row', 'Checking for updates… ✘ Auto-update failed'.padStart(WIDTH - 1)), await shown(head('a mod'), 'its row'));
+  for (const other of [row, `  ${f.fg(f.GREY, row)}`, f.fg(f.GREY, `${row} <b>now</b>`), f.fg(f.GREY, 'plugin panel hidden')]) assert.equal(await shown(other), null, other);
+  assert.match((await shown(head('log'), 'the plugin panel hidden by a rule')).join(), /hidden by a rule/);
 });
 
 test('the button is a ring of the one share there is', async () => {

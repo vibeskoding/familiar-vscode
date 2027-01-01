@@ -136,6 +136,22 @@ test('the mark counts at the right edge and in column 0 only: a reply that write
   }
 });
 
+test('a mod may set its first row in: by one column, or further with the mark the CLI drew', async () => {
+  const { width, foot } = parts('band-120');
+  const row = (indent, mark) => `${' '.repeat(indent)}my mod${' '.repeat(width - indent - 9)}${mark}`;
+  const own = f.fg(f.GREY, '[-]');
+  const bandAt = async (...lines) => {
+    const rows = await rowsOf([...REPLY, f.status(), '', ...lines, ...foot], width);
+    return [parseReply(rows, width).text === TEXT, inputBoxTop(rows, width) - aboveBand(rows, inputBoxTop(rows, width))];
+  };
+  assert.deepEqual(await bandAt(row(1, '[-]'), 'a row'), [true, 2]);
+  for (const indent of [2, 5, 50]) assert.deepEqual(await bandAt(row(indent, own), '  a row'), [true, 2], `${indent} columns`);
+  assert.equal((await bandAt(row(5, '[-]'), '  a row'))[1], 0, 'a mark in the colour of the words is not the CLI\'s');
+  assert.equal((await bandAt(row(5, f.fg(f.CORAL, '[-]')), '  a row'))[1], 0);
+  assert.equal((await bandAt(`  ${f.fg(f.GREY, `${'x'.repeat(width - 6)} [-]`)}`))[1], 0, 'nor is one that follows words');
+  assert.equal((await bandAt(row(5, own), '  a row', f.status()))[1], 0, 'a row with the status of the turn under it is the conversation\'s');
+});
+
 test('with no band, a row of the CLI that ends with the mark at the right edge cuts nothing: a prompt, a shell line, a reply row', async () => {
   const { width, foot } = parts('band-120');
   const filled = (head) => `${head}${' '.repeat(width - head.length - 3)}[-]`;

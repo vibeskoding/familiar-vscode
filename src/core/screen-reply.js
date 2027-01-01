@@ -42,8 +42,14 @@ const MAX_BLANK_ROWS = 2;
 const BAND_MARK = /\[-\]$/;
 /** That row ends this near the right edge at least: the emulator counts an emoji one column narrower than the CLI. */
 const BAND_EDGE = 4;
+/** The empty columns before the mark at least, on a row that could be one of a reply. */
+const BAND_GAP = 2;
 /** The highest band looked for above the input box. */
 const MAX_BAND_ROWS = 60;
+/** The rows of the conversation begin with a marker in column 0 or stand this far in. */
+const REPLY_INDENT = 2;
+/** The row the CLI draws under a reply, while it works and after it. No band has the conversation under it. */
+const STATUS_ROW = /^[✢✳✶✻✽] /;
 const DIALOG = /Do you want to |Esc to cancel|Enter to select|❯ \d\. /;
 /** Rows of the same block that are not words of the reply: a list item, a quote, a fence, a table. A wrapped line is not joined onto them. */
 const NO_JOIN = /^\s*(?:[-*+] |\d{1,3}[.)] |[│┌├└╭╰|>])/;
@@ -150,14 +156,22 @@ function sidePane(term, share) {
   return best;
 }
 
-/** Row `y` as `{ text, indent, tone, bg }` of its first `end` columns, `tone` of the first drawn cell. */
+/** True when the CLI drew the mark that ends `line`, whose last drawn cell is before `end`: in its secondary colour, apart from the words. O(columns). */
+function markedByCli(line, end) {
+  let x = end - 1;
+  while (x >= 0 && !(line.getCell(x) || { getChars: () => '' }).getChars().trim()) x -= 1;
+  const cells = Array.from({ length: BAND_GAP + 3 }, (_, k) => line.getCell(x - k));
+  return cells.every((cell, k) => cell && (k < 3 ? toneOf(cell) === 'grey' : !cell.getChars().trim()));
+}
+
+/** Row `y` as `{ text, indent, tone, bg }` of its first `end` columns, `tone` of the first drawn cell; `marked` when the CLI's band mark ends it. */
 function readRow(term, y, end) {
   const line = lineAt(term, y);
   const text = line ? line.translateToString(true, 0, end).trimEnd() : '';
   if (!text) return { text: '', indent: 0, tone: 'text', bg: false };
   const indent = text.length - text.trimStart().length;
   const cell = line.getCell(indent);
-  return { text, indent, tone: toneOf(cell), bg: Boolean(cell && !cell.isBgDefault()) };
+  return { text, indent, tone: toneOf(cell), bg: Boolean(cell && !cell.isBgDefault()), ...(BAND_MARK.test(text) && markedByCli(line, end) ? { marked: true } : {}) };
 }
 
 /**
@@ -205,14 +219,17 @@ const ofTheCli = (text) => text.startsWith(PROMPT) || text.startsWith(MARKER) ||
 /**
  * Where the conversation ends above the input box whose upper rule is row `box`: at the first row of a mod's band, else at the box. The band is
  * told by its place and the CLI's mark, never by what its rows say: they can be anything a reply can be. So the search is bounded: it goes
- * MAX_BAND_ROWS up at most, and no further than a prompt the CLI highlights. -1 stays -1. O(MAX_BAND_ROWS).
+ * MAX_BAND_ROWS up at most, and no further than a prompt the CLI highlights. A mod may set its first row in. Where a reply's rows stand, the mark
+ * must be the CLI's own (`marked`), with no status row of the conversation under it. -1 stays -1. O(MAX_BAND_ROWS).
  */
 function aboveBand(rows, box) {
+  let underReply = false;
   for (let i = box - 1; i >= Math.max(0, box - MAX_BAND_ROWS); i -= 1) {
-    const { indent, text, bg } = rows[i];
-    if (indent) continue;
+    const { indent, text, bg, marked } = rows[i];
     if (bg && text.startsWith(PROMPT)) break;
-    if (BAND_MARK.test(text) && text.length >= rows[box].text.length - BAND_EDGE && !ofTheCli(text)) return i;
+    const atTheEdge = BAND_MARK.test(text) && text.length >= rows[box].text.length - BAND_EDGE && !ofTheCli(text);
+    if (atTheEdge && (indent < REPLY_INDENT || (marked && !underReply))) return i;
+    underReply = underReply || STATUS_ROW.test(text);
   }
   return box;
 }

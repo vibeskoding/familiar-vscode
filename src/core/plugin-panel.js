@@ -10,12 +10,13 @@
 // in the extension host on every repaint, so no pattern here may backtrack and one band has a time budget. O(characters of the band).
 const { inputBoxTop, aboveBand } = require('./screen-reply');
 const { visibleLine } = require('./visible-text');
+const { copy } = require('./panel-copy');
 
 const MARK = '[-]';
-/** What the CLI says in the band's place when the user hid it. */
-const HIDDEN = /^\s*plugin panel hidden\b/i;
+/** What the CLI says in the band's place, in its secondary colour, when the panel was hidden in the terminal (2.1.357), with the keys that show it. */
+const HIDDEN = /^▸ plugin panel hidden(?: · ((?:[a-z]+\+)+\S+(?: (?:[a-z]+\+)+\S+)?) or click to show)?$/;
 /** Lines the CLI itself sets between the band and the box. Only these are left out: anything else under a plugin's rows is the plugin's. */
-const CLI_NOTICE = /^\s*⚠\s.*(?:claude\.ai|ANTHROPIC_)|tmux focus-events off/;
+const CLI_NOTICE = /^\s*⚠\s.*(?:claude\.ai|ANTHROPIC_)|tmux focus-events off|^\s{2,}.*(?:\d% until auto-compact|Checking for updates…|✘ Auto-update failed)/;
 const MAX_SUMMARY_CHARS = 400;
 /** The time a band may take to understand; past it the whole band is shown as drawn. */
 const BUDGET_MS = 20;
@@ -614,12 +615,18 @@ function briefOf(blocks, text) {
   return { ...(percent === undefined ? {} : { percent }), counts: total?.counts || [], text };
 }
 
-/** The rows of the band on the screen, styled; null when the input box is there with nothing above it, undefined with no box. */
-function bandOf(rows, term) {
-  const box = inputBoxTop(rows, term.cols);
-  if (box < 0) return undefined;
-  const top = aboveBand(rows, box);
-  if (top === box || HIDDEN.test(rows[top].text)) return null;
+/** The panel that says the terminal hides it, or null when the row above the input box (rule `box`) does not: no band can be read then. */
+function hiddenIn(rows, box) {
+  const row = rows.slice(0, box).findLast(({ text }) => text && !CLI_NOTICE.test(text));
+  const [said, keys] = (row && row.tone === 'grey' && HIDDEN.exec(row.text)) || [];
+  if (!said) return null;
+  const named = keys && keys.replace(/(^|[+ ])([a-z])/g, (_, before, letter) => before + letter.toUpperCase());
+  const text = named ? copy('plugin.hidden.keys', { keys: named }) : copy('plugin.hidden');
+  return { blocks: [{ kind: 'text', text }], brief: { counts: [], text } };
+}
+
+/** The rows of the band whose first row is `top`, above the input box (rule `box`), styled. */
+function bandOf(rows, term, top, box) {
   const lines = [];
   for (let y = top; y < box; y += 1) {
     const text = y === top && rows[y].text.endsWith(MARK) ? rows[y].text.slice(0, -MARK.length).trimEnd() : rows[y].text;
@@ -631,15 +638,18 @@ function bandOf(rows, term) {
 
 /**
  * A reader of the plugin panel of one screen after another: `(rows, term)`, `rows` as screen-reply.js gives them for the terminal `term`, gives
- * `{ blocks, brief }`; null when the input box is there and nothing is drawn above it (also when the user hid it); undefined when the screen
- * shows no box, so nothing can be told. A band whose rows are the ones of last time is not understood again.
+ * `{ blocks, brief }`, one line that says so when the terminal hides the panel; null when the input box is there and nothing is drawn above it;
+ * undefined when the screen shows no box, so nothing can be told. A band whose rows are the ones of last time is not understood again.
  */
 function panelReader({ read = understand } = {}) {
   let last;
   let panel = null;
   return (rows, term) => {
-    const lines = bandOf(rows, term);
-    if (!lines) return lines;
+    const box = inputBoxTop(rows, term.cols);
+    if (box < 0) return undefined;
+    const top = aboveBand(rows, box);
+    if (top === box) return hiddenIn(rows, box);
+    const lines = bandOf(rows, term, top, box);
     const key = lines.map((line) => line.ansi).join('\n');
     if (key !== last) {
       last = key;

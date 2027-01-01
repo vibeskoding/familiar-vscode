@@ -25,9 +25,10 @@ Notes new in 2.5.3:
 - In a VS Code started from a session's shell, an exported token is left out when the settings name an address; the guide says what to do.
 - After a sign-in variable was removed from the user's settings, sessions Familiar starts get its name as an empty value in their --settings file, unless
   managed settings, the environment or the folder's own settings hold it. A folder counts when it is open in a trusted window, another one only with a
-  token or key of its own (its address only with a token that is sent there), none in Restricted Mode. Names only. Waking a job outside Familiar can still use the old login: the CLI's background
-  service keeps it. Familiar never stops or restarts that service. Low (CWE-636): a trusted folder whose settings
-  file names the variable but is refused by the CLI counts as holding it, and the old login can then be used there, as in 2.5.2.
+  token or key of its own (its address only with a token that is sent there), none in Restricted Mode. Names only. Waking a job outside Familiar can
+  still use the old login: the CLI's background service keeps it. Familiar never stops or restarts that service.
+- Low (CWE-636): a folder whose settings file names the variable but is refused by the CLI counts as holding it, and so does one with an API key the user
+  declines in the CLI; the old login can then be used there, as in 2.5.2.
 - HTML pages of a reply or a file are untrusted and shown without scripts or remote content, in a sandboxed frame; measured in Chrome and looked at in
   VS Code 1.151.1. Stepping through a chat or a folder draws HTML and SVG without a further click, behind the same walls; a restored preview tab or a
   changed file is drawn again without a click. A folder's list can include files holding credentials.
@@ -40,7 +41,8 @@ Notes new in 2.5.3:
   and later messages are not held back.
 - Another client of the same session (a terminal, the phone) can write while the mode is being switched.
 - An unchanged plan file can still change between Familiar's last read and the CLI's own read.
-- Sign-in names of a file wait for a click only under Show in folder; a file a chat wrote or linked is listed like any other.
+- A file named like a sign-in file (credentials, keys) waits for a click only when the viewer steps through a folder. One the chat itself wrote or linked
+  is drawn when stepped onto, on this computer only.
 
 B5 dialog signatures: accepted for CLI 2.1.348 and 2.1.357, including the diff-pane cut (a key needs the pane's border on every row beside it).
 real-CLI contract test: CLI 2.1.348 and 2.1.357, all ten cases pass on the code of 2.5.3, each version in one run (record committed). In the

@@ -664,15 +664,15 @@ function briefOf(blocks, text) {
 const isAtEdge = ({ text }, width) => text.startsWith('  ') && widthOf(text) >= width - NOTICE_EDGE;
 /** True for a row of the CLI's own. */
 const isNotice = (row, width) => CLI_NOTICE.test(row.text) || (isAtEdge(row, width) && EDGE_NOTICE.test(row.text));
-/** What the CLI writes under the input box (rule `box`) or above it while a turn runs. */
+/** What the CLI writes under the input box (rule `box`), or above the panel's first row `top`, while a turn runs. */
 const INTERRUPT = /\besc to interrupt\b/;
 const WORKING_ROW = /^[·✢✳✶✻✽*] \S.*…/;
-const isWorking = (rows, box) => rows.some(({ text }, y) => (y > box ? INTERRUPT : WORKING_ROW).test(text));
+const isWorking = (rows, top, box) => rows.some(({ text }, y) => (y > box && INTERRUPT.test(text)) || (y < top && WORKING_ROW.test(text)));
 /**
- * The cell (from 1) of column `col` in row `y` (from 0) for one click, undefined where the CLI takes none or while a turn runs: a click chooses
+ * The cell (from 1) of column `col` in row `y` (from 0) of the panel between the rows `top` and `box` for one click, undefined where the CLI takes none or while a turn runs: a click chooses
  * the option of a permission dialog it lands on (2.1.357, 2027-01-01), and a turn can open one between the look and the click.
  */
-const cellAt = (rows, term, box, col, y) => (term.modes.mouseTrackingMode === 'none' || isWorking(rows, box) ? undefined : { col, row: y + 1 });
+const cellAt = (rows, term, [top, box], col, y) => (term.modes.mouseTrackingMode === 'none' || isWorking(rows, top, box) ? undefined : { col, row: y + 1 });
 
 /**
  * The panel the CLI hides, or null when the row above the input box (rule `box`) does not say so, whatever the CLI writes at the right edge
@@ -682,15 +682,23 @@ function hiddenIn(rows, term, box) {
   const width = rows[box].text.length;
   const y = rows.slice(0, box).findLastIndex((above) => above.text && !isNotice(above, width) && !isAtEdge(above, width));
   const [said, keys] = (y >= 0 && rows[y].tone === 'grey' && HIDDEN.exec(rows[y].text)) || [];
-  return said ? { blocks: [], shut: keys === SHOW_KEYS ? 'keys' : 'other', at: cellAt(rows, term, box, HIDDEN_COLUMN, y) } : null;
+  return said ? { blocks: [], shut: keys === SHOW_KEYS ? 'keys' : 'other', at: cellAt(rows, term, [y, box], HIDDEN_COLUMN, y) } : null;
 }
 
-/** What runs on by itself: a time of day, a duration, a share. */
-const TICKING = /\d{1,3}:\d{2}(?::\d{2})?|\d+(?:[.,]\d+)?\s?(?:%|(?:ms|min|sec|[smhd])\b)/g;
-/** What draws and says nothing: lines, blocks, spinners. */
-const DRAWN = /[\u2500-\u25FF\u2800-\u28FF]+/g;
-/** A short key of what a band says, drawing and what runs on by itself aside: equal while it says the same. O(length). */
-const signOf = (lines) => refKey(lines.map((line) => line.text).join('\n').replace(TICKING, ' ').replace(ASCII_BAR, ' ').replace(DRAWN, ' ').replace(/[^\S\n]+/g, ' '));
+/** What runs on by itself: a spinner and a clock in any row, a duration or a share beside a progress bar. */
+const SPINNER = /[\u2800-\u28FF]+/g;
+const CLOCK = /\d{1,3}:\d{2}(?::\d{2})?/g;
+const RUNNING = /\d+(?:[.,]\d+)?\s?(?:%|(?:ms|min|sec|[smhd])\b)/g;
+
+/** What a row says, without what runs on by itself; a question is kept whole, so that its figures count. O(length). */
+function saidBy(text) {
+  if (text.includes('?')) return text;
+  const still = text.replace(SPINNER, ' ').replace(CLOCK, ' ');
+  const isProgress = still.search(BLOCK_RUN) >= 0 || still.search(ASCII_BAR) >= 0;
+  return isProgress ? still.replace(RUNNING, ' ').replace(BLOCK_RUN, ' ').replace(ASCII_BAR, ' ') : still;
+}
+/** A short key of what a band says: equal while every row says the same (`saidBy`), marks and figures included. O(length). */
+const signOf = (lines) => refKey(lines.map((line) => saidBy(line.text).replace(/\s+/g, ' ')).join('\n'));
 
 /** The rows of the band whose first row is `top`, above the input box (rule `box`), styled. */
 function bandOf(rows, term, top, box) {
@@ -761,7 +769,7 @@ function buttonAt(rows, term, label, n) {
     return found;
   });
   const place = places.filter((button) => button.label === label)[n];
-  return place && (cellAt(rows, term, box, place.col, place.y) ?? null);
+  return place && (cellAt(rows, term, [top, box], place.col, place.y) ?? null);
 }
 
 module.exports = { panelReader, readPanel, buttonAt, understand };

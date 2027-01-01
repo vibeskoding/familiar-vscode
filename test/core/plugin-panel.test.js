@@ -390,13 +390,14 @@ async function buttonOn(rows, label, n, { mouse = true, working = '', footer = '
 }
 
 test('a drawn button is found again on the screen: by its name and place, after emoji, and only where the CLI takes clicks', async () => {
-  const rows = ['🔄 now playing', '[ Prev ]  [ Next ]', 'Title: one', '漢字 and words', '[ Next ]'];
+  const rows = ['· Indexing… of the plugin itself', '[ Prev ]  [ Next ]', 'Title: one', '漢字 and words', '[ Next ]'];
   assert.deepEqual(await buttonOn(rows, 'Next', 0), { col: 15, text: '[ Prev ]  [ Next ]' });
   assert.deepEqual(await buttonOn(rows, 'Next', 1), { col: 5, text: '[ Next ]' });
   assert.equal(await buttonOn(rows, 'Next', 2), undefined);
   assert.equal(await buttonOn(rows, 'Stop', 0), undefined);
   assert.equal(await buttonOn(rows, 'Next', 0, { mouse: false }), null);
   for (const turn of [{ working: f.status() }, { working: f.status('Sketching…') }, { footer: '  bypass permissions on · esc to interrupt · ↓ to manage' }]) assert.equal(await buttonOn(rows, 'Next', 0, turn), null, JSON.stringify(turn));
+  assert.equal((await buttonOn(['🔄 now playing', '[ Prev ]'], 'Prev', 0)).col, 5);
   assert.deepEqual(await buttonOn(['1: some error', 'Title: one', '[ 漢 ]  [ Next ]'], 'Next', 0), { col: 13, text: '[ 漢 ]  [ Next ]' });
   assert.deepEqual((await buttonOn(['1: Open', '2: Close'], '2: Close', 0)).text, '2: Close');
   assert.equal(await buttonOn(['1: some error'], '1: some error', 0), undefined, 'a line that is no button');
@@ -409,17 +410,22 @@ test('a first row full of emoji still ends at the edge', async () => {
   assert.equal(panel && panel.blocks.length > 0, true, JSON.stringify(panel));
 });
 
-test('the sign of a panel is the same while it says the same: figures, marks and bars aside, never another question', async () => {
+test('the sign of a panel is the same while it says the same: only a spinner, a clock and a progress bar run on, never another question or choice', async () => {
   const sign = async (...rows) => (await panelOf(screen([head('a mod'), ...rows]), WIDTH)).sign;
-  const asked = await sign('Deploy to staging?', '[####----] 50% 0:12', '[ Yes ]  [ No ]');
-  assert.match(asked, /^[0-9a-f]{16}$/);
-  assert.equal(await sign('Deploy to staging?', '[######--] 75% 0:13', '[ Yes ]  [ No ]'), asked);
-  assert.notEqual(await sign('Delete the production database?', '[####----] 50% 0:12', '[ Yes ]  [ No ]'), asked);
-  assert.notEqual(await sign('Deploy to staging?', '[####----] 50% 0:12', '[ No ]  [ Yes ]'), asked);
-  assert.notEqual(await sign('Merge request 12?', '[ Yes ]'), await sign('Merge request 13?', '[ Yes ]'));
-  assert.notEqual(await sign('Move by 5?', '[ Yes ]'), await sign('Move by -5?', '[ Yes ]'));
-  assert.notEqual(await sign('Delete 1 file and 23 rows?', '[ Yes ]'), await sign('Delete 12 files and 3 rows?', '[ Yes ]'));
-  assert.equal(await sign('Left: ~3m 20s', '⠋ 1h 5m', 'Ends 17:05', '[ Stop ]'), await sign('Left: ~2m 59s', '⠙ 1h 6m', 'Ends 17:06', '[ Stop ]'));
+  const same = [
+    [['Deploy to staging?', '[####----] 50% 0:12', '[ Yes ]'], ['Deploy to staging?', '[######--] 75% 0:13', '[ Yes ]']],
+    [['Focus ████████░░░░ 3m 20s', '[ Stop ]'], ['Focus █████████░░░ 2m 59s', '[ Stop ]']],
+    [['⠋ Playing 1:05', '[ Stop ]'], ['⠙ Playing 1:06', '[ Stop ]']],
+  ];
+  const other = [
+    ['Deploy to staging?', 'Delete the production database?'], ['Merge request 12?', 'Merge request 13?'], ['Delete 1 file and 23 rows?', 'Delete 12 files and 3 rows?'],
+    ['Move by 5?', 'Move by -5?'], ['Roll out to 5%?', 'Roll out to 100%?'], ['Roll out to 5%', 'Roll out to 100%'], ['Logs older than 90d', 'Logs older than 1d'],
+    ['Restart at 17:05?', 'Restart at 03:05?'], ['● staging  ○ production', '○ staging  ● production'], ['■ all', '□ all'],
+  ];
+  for (const [one, two] of same) assert.equal(await sign(...one), await sign(...two), one.join());
+  for (const [one, two] of other) assert.notEqual(await sign(one, '[ Yes ]'), await sign(two, '[ Yes ]'), one);
+  assert.notEqual(await sign('Go on?', '[ Yes ]  [ No ]'), await sign('Go on?', '[ No ]  [ Yes ]'));
+  assert.match(await sign('Go on?', '[ Yes ]'), /^[0-9a-f]{16}$/);
 });
 
 test('the button is a ring of the one share there is', async () => {

@@ -99,14 +99,14 @@ describe('Chat panel: the mode picker (E4)', needs('e2', 'e3', 'e4'), () => {
     return page.wait('what the user is told', (d) => /mode change sent|mode is not known yet/i.test(d.body.innerText));
   });
 
-  it('a safer mode picked while a turn runs waits on the button and is made when the turn ends, with agents below the status line', { skip: !READABLE }, async () => {
+  it('a switch through a looser mode is refused while a turn runs and made once it is over, with agents below the status line', { skip: !READABLE }, async () => {
     await openInMode(HELD, ['acceptEdits'], 'Edit freely', { agentTree: 2 });
     session.setAgent(HELD.id, { state: 'working', status: 'busy' });
     await pick('Ask first');
-    await shownMode('Ask first after this turn');
-    await waitPast(SETTLE_AND_CONFIRM_MS, 'a press that would be written takes up to 1 s to open its terminal');
+    await page.wait('what the user is told', (d) => d.body.innerText.includes('Wait for the turn to end: this switch passes through Bypass'));
     assert.equal(presses(), 0, 'nothing is pressed while the turn runs');
     session.setAgent(HELD.id, { state: 'done', status: 'idle' });
+    await pick('Ask first');
     await waitFor('the walk to Ask first', () => presses() === 4, { timeoutMs: SEND_BOUND_MS });
     await shownMode('Ask first');
     assert.equal(await question(), undefined, 'nothing was asked');

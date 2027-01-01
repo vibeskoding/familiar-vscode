@@ -2290,9 +2290,9 @@ test('leave: nothing is kept of a session that is gone; `/clear` leaves the old 
   channel.dispose();
 });
 
-// ---------- the mode walk and the sends exclude each other ----------
+// ---------- the mode walk ----------
 
-/** A lock shared by two channels, as core/lock.js gives one to two windows. */
+/** A walk lock shared by two channels, as core/lock.js gives one to two windows. */
 function sharedLock() {
   let held = false;
   return async () => {
@@ -2328,30 +2328,6 @@ test('a send waits for the walk that has the session: it is written after the la
   channel.dispose();
 });
 
-test('a session held back is sent nothing until it is let go, and `/clear` takes that along', async () => {
-  const { channel, log } = setup();
-  channel.holdBack('before');
-  await channel.moved('before', SID);
-  assert.deepEqual([channel.isHeldBack('before'), channel.isHeldBack(SID)], [false, true]);
-  assert.deepEqual(await channel.send(SID, 'hello', { clientId: 'm1' }), { status: 'refused', reason: 'looser' });
-  assert.deepEqual(log.writes, []);
-  channel.letGo(SID);
-  assert.equal((await channel.send(SID, 'hello', { clientId: 'm2' })).status, 'sent');
-  channel.dispose();
-});
-
-test('what runs before a send is waited for', async () => {
-  const { channel, log } = setup();
-  const first = gate();
-  channel.beforeSend = () => first.closed;
-  const sent = channel.send(SID, 'hello', { clientId: 'm1' });
-  for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(log.writes, []);
-  first.open();
-  assert.equal((await sent).status, 'sent');
-  channel.dispose();
-});
-
 test('a walk that does not end in its time is given up: it is told to press no more, and the next send goes', async () => {
   const { channel, log, timers } = setup();
   let job;
@@ -2372,47 +2348,32 @@ test('a press whose walk has run out of time is not written', async () => {
   channel.dispose();
 });
 
-test('two windows: a walk and a send of the other window do not cross, and neither do two walks', async () => {
+test('two windows: a walk takes the walk lock once; while the other window walks it says locked and nothing runs, and no send asks for it', async () => {
   const lock = sharedLock();
   const here = setup();
   const there = setup();
-  here.channel.deps.acquireLock = lock;
-  there.channel.deps.acquireLock = lock;
-  // The other window waits in real turns of the event loop, so that this one can go on meanwhile.
-  there.channel.sleep = async () => { there.clock.t += 100; await new Promise((resolve) => setImmediate(resolve)); };
-  const order = [];
+  here.channel.deps.acquireWalkLock = lock;
+  there.channel.deps.acquireWalkLock = lock;
   const middle = gate();
-  const walk = here.channel.exclusive(SID, async () => { order.push('walk begins'); await middle.closed; order.push('walk ends'); return { result: 'done' }; }, 60000);
-  const other = there.channel.exclusive(SID, async () => { order.push('other walk'); return { result: 'done' }; }, 60000);
-  const sent = there.channel.send(SID, 'hello', { clientId: 'm1' });
-  for (let i = 0; i < 40; i += 1) await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual([order, there.log.writes], [['walk begins'], []]);
+  const walk = here.channel.exclusive(SID, async () => { await middle.closed; return { result: 'done' }; }, 60000);
+  for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(await there.channel.exclusive(SID, () => assert.fail('never run'), 45000), { status: 'locked' });
+  assert.equal((await there.channel.send(SID, 'hello', { clientId: 'm1' })).status, 'sent');
   middle.open();
-  await Promise.all([walk, other, sent]);
-  assert.deepEqual(order, ['walk begins', 'walk ends', 'other walk']);
-  assert.deepEqual(there.log.writes, [paste('hello')]);
+  await walk;
+  assert.equal((await there.channel.exclusive(SID, async () => ({ result: 'done' }), 45000)).result, 'done', 'free again');
   here.channel.dispose();
   there.channel.dispose();
 });
 
-test('a session another window never lets go of: the walk says locked, the send is Not sent, and nothing is written', async () => {
-  const { channel, log } = setup();
-  channel.deps.acquireLock = async () => undefined;
-  assert.equal((await channel.exclusive(SID, () => assert.fail('never run'), 45000)).status, 'locked');
-  assert.equal((await channel.send(SID, 'hello', { clientId: 'm1' })).status, 'failed');
-  assert.deepEqual(log.writes, []);
-  channel.dispose();
-});
-
-test('a message just sent with no reply yet counts as a turn starting, for a few seconds', async () => {
-  const { channel, world, clock } = setup();
-  assert.equal(await channel.turnStarting(SID), false);
+test('a message just typed counts as a turn starting for a few seconds, whatever the transcript says', async () => {
+  const { channel, clock } = setup();
+  assert.equal(channel.turnStarting(SID), false);
   await channel.send(SID, 'hello', { clientId: 'm1' });
-  assert.equal(await channel.turnStarting(SID), true);
-  clock.t += 9000;
-  assert.equal(await channel.turnStarting(SID), false);
-  await channel.send(SID, 'again', { clientId: 'm2' });
-  world.records.push({ type: 'assistant', timestamp: iso(clock.t), message: { model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1 } } });
-  assert.equal(await channel.turnStarting(SID), false, 'answered');
+  assert.equal(channel.turnStarting(SID), true);
+  clock.t += 7999;
+  assert.equal(channel.turnStarting(SID), true);
+  clock.t += 1;
+  assert.equal(channel.turnStarting(SID), false);
   channel.dispose();
 });

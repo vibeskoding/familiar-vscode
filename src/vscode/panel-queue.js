@@ -420,12 +420,6 @@ class PanelQueue {
     const state = composer.state(entry);
     // Nothing is released while a compaction is in flight: the CLI would take it into the context that is being compacted.
     if (!sessionId || !composer.active || this.notReady(entry) || state.auto.phase === 'compacting' || (state.facts || {}).readOnly) return false;
-    // Nothing goes in while the mode is changed or may be looser than asked, and a switch that waits goes first.
-    if (composer.messagesHeld(sessionId) || composer.stepping.has(sessionId)) return false;
-    if (composer.waitingSwitch(sessionId)) {
-      composer.applyWaiting(sessionId);
-      return false;
-    }
     const row = await composer.input.agentRow(sessionId, { maxAgeMs: POLL_MS - 200 }).catch(() => undefined);
     return Boolean(row) && (duringTurn || !turnRunning(row)) && !isWaiting(row);
   }
@@ -593,37 +587,23 @@ class PanelQueue {
   async shouldHold(entry, text, queue = false) {
     const held = this.of(entry);
     if (this.notReady(entry)) return true;
-    const { sessionId } = entry.state;
-    if (this.composer.messagesHeld(sessionId)) return true;
-    // Between turns the switch that waits goes first; during one a message goes into it as always.
-    if (this.composer.waitingSwitch(sessionId) && !(await this.turnGoesOn(sessionId))) return true;
     if (isCommand(text)) return false;
     if (this.composer.state(entry).auto.phase === 'compacting') return true;
     // Enter writes at once, as in the CLI (it takes the message into the running turn); only the Queue button holds.
     if (!queue) return false;
     if (held.queue.first()) return true;
     if ((this.composer.state(entry).facts || {}).working !== true) return false;
-    const row = await this.rowSoon(sessionId);
-    return !row || turnRunning(row);
-  }
-
-  /** The session's row from a listing asked for at most CHECK_MS, or undefined. */
-  async rowSoon(sessionId) {
+    const sessionId = entry.state.sessionId;
     let timer;
     const none = new Promise((resolve) => {
       timer = setTimeout(() => resolve(undefined), CHECK_MS);
     });
     try {
-      return await Promise.race([this.composer.input.agentRow(sessionId, { maxAgeMs: CHECK_AGE_MS }).catch(() => undefined), none]);
+      const row = await Promise.race([this.composer.input.agentRow(sessionId, { maxAgeMs: CHECK_AGE_MS }).catch(() => undefined), none]);
+      return !row || turnRunning(row);
     } finally {
       clearTimeout(timer);
     }
-  }
-
-  /** True when a listing says that a turn runs now. */
-  async turnGoesOn(sessionId) {
-    const row = await this.rowSoon(sessionId);
-    return Boolean(row) && turnRunning(row);
   }
 
   /** Hold `msg` (a `composer.send` payload): its attachments move into the item, the box is told, the page draws the item. */

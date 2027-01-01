@@ -170,7 +170,7 @@ class PlanReviewPanel {
     const route = item && item.source === 'waiting' && !item.keys.length ? 'read' : item && (item.source || 'hook');
     if (item && PENDING_STATES.includes(item.state)) {
       const autoMode = route === 'hook' ? this.cards.shownAutoMode(entry, item) : undefined;
-      const edit = route === 'hook' && Boolean(item.planFile);
+      const edit = route === 'hook' && Boolean(item.planEdit);
       return { status: 'pending', route, busy: item.state !== 'pending', cardId: item.id, autoMode, rev: item.planRev, edit, state: item.planNote || item.planSource };
     }
     const latest = entry && await this.latestPlan(entry).catch(NOOP);

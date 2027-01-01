@@ -1,8 +1,8 @@
 'use strict';
 // The mode picker of the chat panel in a real window: a switch that cannot end in Bypass is made at once; one that can is asked by the host in a
 // notification first (never a modal dialog); a switch that would pass a looser mode while a turn runs waits for the turn to end. Where the
-// session's screen can be read (Linux, macOS) the fake attach draws it; elsewhere a switch is the one blind step of Shift+Tab, which locks the
-// picker. Contract rules: FC-CMP-16 as superseded by D-mode-ask (docs/chat-panel-decisions.md).
+// session's screen can be read (Linux, macOS) the fake attach draws it; elsewhere a switch is the one blind step of Shift+Tab, which is
+// always asked and then locks the picker. Contract rules: FC-CMP-16 as superseded by D-mode-ask (docs/chat-panel-decisions.md).
 const assert = require('node:assert/strict');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const vscode = require('vscode');
@@ -85,12 +85,18 @@ describe('Chat panel: the mode picker (E4)', needs('e2', 'e3', 'e4'), () => {
   const dialogShown = () => session.cdp().evaluate(() => Boolean(document.querySelector('.monaco-dialog-box')));
   const question = async () => (await session.ownNotices(QUESTION))[0];
 
-  it('a switch that cannot end in Bypass is made at once, with no question', async () => {
+  it(`a switch that cannot end in Bypass is ${READABLE ? 'made at once, with no question' : 'asked in a notification where the screen cannot be read'}`, async () => {
     await openInMode(STEP, ['default'], 'Ask first');
     await pick('Edit freely');
+    if (!READABLE) {
+      // A blind step can land in another mode than the one shown, so it is always asked.
+      await waitFor('the host to ask', question);
+      assert.equal(presses(), 0, 'nothing is pressed before the answer');
+      await session.clickNoticeButton(QUESTION, 'Switch');
+    }
     await pressed();
     assert.equal(attachedBytes(), `${ESC}[Z`, 'exactly one press of the cycle key');
-    assert.equal(await question(), undefined, 'nothing was asked');
+    assert.equal(await question(), undefined, 'nothing is asked any more');
     assert.equal(await dialogShown(), false, 'and no dialog');
     if (READABLE) return shownMode('Edit freely');
     // Without a readable screen the press cannot be confirmed and the host holds the lock: choosing again presses nothing.

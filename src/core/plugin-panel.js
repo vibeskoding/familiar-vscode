@@ -493,7 +493,40 @@ const SHAPES = [bar, buttons, more, list, columns, pairs, heading, paragraph];
  */
 const addsUp = ({ drawn, shown, whole = true }) => whole && words(drawn.join(' ')).join(' ') === words(shown.join(' ')).join(' ')
   && !shown.some((text) => /\s{2}/.test(text) || COLOUR_ONLY.test(text));
-const styleSays = (lines) => lines.some((line) => STYLE_SAYS.test(line.ansi));
+
+const BULLETS = new Set('-*•‣▪◦·');
+const CELL_EDGE = /[│┃║|]$/;
+
+/** The places in `text` where a bullet starts the row or a cell of it. O(length). */
+function bulletsIn(text) {
+  const found = [];
+  let end = 0;
+  let before = '';
+  for (const { 0: word, index } of text.matchAll(/\S+/g)) {
+    if (BULLETS.has(word) && (!before || index - end > 1 || CELL_EDGE.test(before))) found.push(index);
+    before = word;
+    end = index + word.length;
+  }
+  return found;
+}
+
+/** The colour codes of a styled row at the places `at` of its text, ascending. The flags of a cell come first in its codes (styleOf). O(length). */
+function coloursAt(ansi, at) {
+  const parts = ansi.split(/\u001b\[([\d;]*)m/);
+  const colours = [];
+  let end = 0;
+  let colour = '';
+  for (let i = 0; i < parts.length && colours.length < at.length; i += 2) {
+    end += parts[i].length;
+    while (colours.length < at.length && at[colours.length] < end) colours.push(colour);
+    colour = (parts[i + 1] ?? '').replace(/^(?:\d(?:;|$))*/, '');
+  }
+  return colours;
+}
+
+/** True when the rows say something by style: struck through, inverse, or bullets of different colours. */
+const styleSays = (lines) => lines.some((line) => STYLE_SAYS.test(line.ansi))
+  || new Set(lines.flatMap((line) => coloursAt(line.ansi, bulletsIn(line.text)))).size > 1;
 
 /** The shape that starts at row `from`, if any. A stretch of table rows that is no table is looked at once (`seen.tableEnd`). */
 function shapeAt(lines, from, seen) {
@@ -520,9 +553,14 @@ function asDrawn(lines) {
   return { kind: 'drawn', text: lines.slice(from, end).map((line) => line.ansi).join('\n') };
 }
 
+/** The joiner that makes one emoji of two. Anywhere else it hides like any other character of no width. */
+const EMOJI_JOINER = /(?<=\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]?)\u200D(?=\p{Extended_Pictographic})/u;
+/** A line made safe to show, its joined emoji left whole. O(length). */
+const shownLine = (text) => text.split(EMOJI_JOINER).map(visibleLine).join('\u200D');
+
 /** `value` with every string of it made safe to show in the page's own text: nothing in it hides or reorders. O(size). */
 function visible(value) {
-  if (typeof value === 'string') return visibleLine(value);
+  if (typeof value === 'string') return shownLine(value);
   if (Array.isArray(value)) return value.map(visible);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, part]) => [key, visible(part)]));
   return value;
@@ -563,7 +601,7 @@ function understand(lines, { now = () => performance.now(), budgetMs = BUDGET_MS
 function summaryOf(lines) {
   const row = (lines.findLast((line) => /[\p{L}\p{N}]/u.test(line.text))?.text || '').trim();
   const said = row.startsWith('│') ? cellsIn(row).filter(Boolean).join(' · ') : row.replace(/\s+/g, ' ');
-  return visibleLine(said).slice(0, MAX_SUMMARY_CHARS);
+  return shownLine(said).slice(0, MAX_SUMMARY_CHARS);
 }
 
 /** What the button of the composer can say of the whole panel: the share done, the counts by state and one line. */

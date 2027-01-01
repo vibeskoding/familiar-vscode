@@ -67,9 +67,13 @@ Not measured: `CLAUDE_CODE_OAUTH_TOKEN`, provider flags, client certificates, ma
 ## What Familiar does with it
 
 - A changed or added credential needs nothing: the session follows it.
-- After a removal, every background start of Familiar carries the removed names with empty values (`core/login-override.js`), and the files are brought up
-  to date at each change of the names, so a name that is back leaves them. A `--resume` of a session that has a job record gets no new argument: with one
-  the CLI starts a copy instead of waking the job (table above).
+- After a removal, Familiar's starts carry the removed names with empty values (`core/login-override.js`). The value wins over every file below it and
+  over the environment, so a name stays out of the block when the managed settings, or the settings of the session's folder in a trusted workspace, set it to a text that is
+  not empty (`null` or `""` in a cloned project must not bring the removed token back beside the project's address), or when the environment Familiar
+  passes on carries it. A file that cannot be written stops no start; the user is told. A name goes in only where the folder is known: a background start, and before a `respawn` or an `attach` (a Send, Open
+  Terminal) wakes a job, which reads the file it was started with again. A `--resume` of a session that has a job record, a `respawn` and an `attach` get no
+  new argument: with one the CLI starts a copy instead of waking the job (table above). A change of the login only takes names out of the files.
+- Not reached: a job woken outside Familiar keeps the block of its last start; a job that was started without a settings file of Familiar gets none.
 - After a removal, Familiar only says so: a background session whose job started before the removal, and used what was removed, shows **This session
   still uses the old login** with **Continue in a copy**, once per session and login change, when the change is noticed and when a message goes to it.
   The line stays until it is answered or closed. The message goes to the session as it is. `core/login-held.js` decides from the job record (`createdAt`, the marker in `providerEnv`) and the names

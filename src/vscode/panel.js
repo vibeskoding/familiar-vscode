@@ -18,7 +18,8 @@ const { LoginState } = require('../core/login-state');
 const { findRefused } = require('../core/login-failure');
 const { LoginHeld } = require('./login-held');
 const { LoginOverride } = require('./login-override');
-const { hasJobRecord } = require('../core/resume-copy');
+const { jobRecordId } = require('../core/resume-copy');
+const sources = require('../core/sources');
 const { watchLogin } = require('./login-watch');
 const { figureText } = require('../core/usage-view');
 const panelCopy = require('../core/panel-copy');
@@ -415,19 +416,24 @@ class ChatPanels {
     return held;
   }
 
-  /** Keeps a removed login out of the sessions Familiar starts (login-override.js), or undefined in a host without the watch on the login. */
+  /** Keeps a removed login out of the sessions Familiar starts or wakes (login-override.js), or undefined in a host without the watch on the login. */
   overrideOf(context, input) {
     if (!this.login) return undefined;
+    const rows = async () => (input.agents ? input.agents.listLight({ maxAgeMs: 10000 }).catch(() => []) : []);
     return new LoginOverride({
-      login: this.login, memento: context.globalState, file: path.join(context.globalStorageUri.fsPath, 'login-settings.json'),
-      folder: () => (this.cards && this.cards.storageDir ? this.cards.settingsRoot : undefined),
-      recorded: async (sessionId) => hasJobRecord(input.agents ? await input.agents.listLight({ maxAgeMs: 10000 }).catch(() => []) : [], sessionId, this.configDir),
+      login: this.login, own: path.join(context.globalStorageUri.fsPath, 'login-settings'), log: (line) => console.warn(`Familiar: ${line}`),
+      trusted: (cwd) => this.trustOf(cwd) === panelTrust.TRUSTED, warn: () => notify.warn(panelCopy.copy('login.unwritten')),
+      cards: () => (this.cards && this.cards.storageDir ? this.cards.settingsRoot : undefined),
+      jobs: {
+        of: async (sessionId) => jobRecordId(await rows(), sessionId, this.configDir),
+        record: async (jobId) => { const read = await sources.readJobState(this.configDir, jobId); return read && read.job; },
+      },
     });
   }
 
-  /** The arguments a CLI call of the extension is to be run with. */
-  prepareStart(args) {
-    return this.loginOverride ? this.loginOverride.prepare(args) : Promise.resolve(args);
+  /** The arguments a CLI call of the extension in `cwd` is to be run with. */
+  prepareStart(args, cwd) {
+    return this.loginOverride ? this.loginOverride.prepare(args, cwd) : Promise.resolve(args);
   }
 
   /** The line about the old login in the chat of the session; false when no such chat is on screen, where it would be lost. */
@@ -485,7 +491,7 @@ class ChatPanels {
   register() {
     // Pasted files stay while a transcript can show them; only old files that no session names are removed (30 days).
     this.composer.sweep().catch(NOOP);
-    // A name removed while no window was open is taken out of the session settings too: a session continued by a message reads them.
+    // A name that came back, or that the environment now carries, while no window was open is taken out of the session settings.
     if (this.loginOverride) setImmediate(() => this.loginOverride.apply().catch(NOOP));
     return [
       ...(this.login ? watchLogin(this.login, this.configDir) : []),

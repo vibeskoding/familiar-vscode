@@ -116,8 +116,12 @@ function activate(context) {
   const health = new CliHealth(life);
   const store = new Store(context.globalState);
   const pendingStore = new pending.PendingStore(path.join(context.globalStorageUri.fsPath, 'pending.json'));
+  // Set once the chat panels exist: they hold the watch on the login (login-override.js).
+  let prepareStart = async (args) => args;
+  const beforeStart = (args, cwd) => prepareStart(args, cwd);
   const terminals = new Terminals({
     program: claudePath,
+    before: beforeStart,
     onError: (e) => (isMissing(e) ? health.tell() : notify.error(cliMessage(e))),
   });
   const table = new host.ProcessTable();
@@ -126,11 +130,9 @@ function activate(context) {
   const projectsSource = new projects.ProjectsSource({ configDir: host.configDir() });
   // The one session-change event (core/session-events.js): every action and every outside change is heard by every surface.
   const sessionEvents = new SessionEvents();
-  // Set once the chat panels exist: they hold the watch on the login (login-override.js).
-  let prepareStart = async (args) => args;
   const runClaude = async (args, cwd) => {
     try {
-      const out = await host.run(claudePath(), await prepareStart(args), { cwd });
+      const out = await host.run(claudePath(), await prepareStart(args, cwd), { cwd });
       health.observe();
       if (args[0] === 'rm') sessionEvents.jobRemoved(args[1]);
       return out;
@@ -238,7 +240,7 @@ function activate(context) {
   };
   // The Familiar chat panel (E2): one webview tab per session. Its titles and buttons follow the views' redraws.
   const panelInput = new PanelInput({
-    life, claudePath, agents, folders, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined),
+    life, claudePath, agents, folders, beforeAttach: beforeStart, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined),
     onDelivery: (sessionId, clientId, state) => panels.composer.onDelivery(sessionId, clientId, state),
     onDrawn: (sessionId, clientId) => panels.composer.onDrawn(sessionId, clientId),
     onStep: (sessionId, what, command) => panels.composer.onStep(sessionId, what, command),
@@ -280,7 +282,7 @@ function activate(context) {
     openCli: (folder) => terminals.open(`cli:${folder}`, `claude · ${path.basename(folder)}`, [], folder),
     loginChanged: () => refreshEverything(),
   });
-  prepareStart = (args) => panels.prepareStart(args);
+  prepareStart = (args, cwd) => panels.prepareStart(args, cwd);
   const activeSession = new ActiveSession({ panels, terminals, data });
   // Switch Session: the header's History popover lists this chat's messages, so sessions are switched, renamed, archived and deleted here and in the sidebar.
   const sessionPicker = new SessionPicker({

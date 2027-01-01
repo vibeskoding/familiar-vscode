@@ -1,36 +1,98 @@
 'use strict';
 // A login variable that was taken out of the user settings stays out of a session whose own settings set it to an empty value: the CLI takes empty for
 // not set, reads the file at each start of the session's process, and it wins over what the CLI's background service still holds
-// (docs/chat-panel/spikes/login-change.md, measured on CLI 2.1.348 and 2.1.357). It wins over the user settings too, so the name has to leave the file
-// once it is back there. Names only: no value is ever written (no `vscode` import).
+// (docs/chat-panel/spikes/login-change.md, measured on CLI 2.1.348 and 2.1.357). It also wins over every settings file below it and over the
+// environment, so a name the user holds elsewhere must not be emptied. Only names leave this file: a value is looked at for being a text that is not
+// empty and is never kept, written or logged (no `vscode` import).
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { LOGIN_VARIABLES } = require('./login-env');
+const { boundedText } = require('./claude-settings');
+const { localRoot } = require('./settings-places');
+const { realpathNoShare } = require('./safe-path');
+const compactWindow = require('./compact-window');
+const { writeAtomic } = require('./approval-plugin');
 
 /** Names a folder: an empty value would not mean unset. */
 const NEVER_EMPTIED = Object.freeze(['ANTHROPIC_CONFIG_DIR']);
 
-/** The `env` block that takes the `removed` names away, or undefined when there is nothing to take. O(names). */
-function emptyEnv(removed) {
-  const names = removed.filter((name) => !NEVER_EMPTIED.includes(name)).sort();
+/** The `removed` names that may be emptied: not one the environment Familiar passes on (`env`) carries, which is the user's own choice. O(names). */
+function emptyableNames(removed, env) {
+  return removed.filter((name) => !NEVER_EMPTIED.includes(name) && env[name] === undefined).sort();
+}
+
+/** The `env` block that takes `names` away, or undefined when there is nothing to take. */
+function emptyEnv(names) {
   return names.length ? Object.fromEntries(names.map((name) => [name, ''])) : undefined;
 }
 
 /**
- * Give the settings file Familiar wrote at `file` the block `env`, or take its block out when `env` is undefined. A file that is not there, or that
- * is not JSON, is left alone; `create` makes a missing one. Written only when it differs, and swapped in whole: a session may be starting.
+ * The login names the settings `doc` holds: those with a text that is not empty. `null` or `""` holds nothing, and must not bring a removed login back
+ * beside the folder's own address. O(names).
  */
-async function writeEnv(file, env, { create = false } = {}) {
-  let settings;
-  try {
-    settings = JSON.parse(await fs.promises.readFile(file, 'utf8'));
-  } catch (err) {
-    if (!create || !env || err.code !== 'ENOENT') return;
-    settings = {};
-  }
-  const next = JSON.stringify({ ...settings, env }, null, 1);
-  if (next === JSON.stringify(settings, null, 1)) return;
-  const draft = `${file}.${process.pid}.tmp`;
-  await fs.promises.writeFile(draft, `${next}\n`, { mode: 0o600 });
-  await fs.promises.rename(draft, file);
+function heldBy(doc) {
+  const env = doc && doc.env;
+  return env ? LOGIN_VARIABLES.filter((name) => typeof env[name] === 'string' && env[name] !== '') : [];
 }
 
-module.exports = { NEVER_EMPTIED, emptyEnv, writeEnv };
+/** The names `file` holds. One that cannot be read holds nothing it is not known to hold; one behind a network share is not gone to. */
+async function namesIn(file, trusted) {
+  try {
+    const real = await realpathNoShare(file, trusted);
+    return real ? heldBy(JSON.parse(await boundedText(real))) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The login names that settings a session in `cwd` reads besides the user's own hold: the managed ones and, in a folder whose files are `trusted`, its
+ * `.claude/settings.json` and `settings.local.json` (also the local file of the repository's root, where the CLI reads it). O(files).
+ */
+async function folderNames(cwd, { trusted = false, managedDir = compactWindow.MANAGED_DIRS[process.platform], home = os.homedir() } = {}) {
+  const found = [compactWindow.managedDocs(managedDir).then((docs) => docs.flatMap(heldBy), () => [])];
+  if (cwd && trusted) {
+    const root = await localRoot(cwd, { home }).catch(() => cwd);
+    const files = new Set([path.join(cwd, '.claude', 'settings.json'), path.join(cwd, '.claude', 'settings.local.json'), path.join(root, '.claude', 'settings.local.json')]);
+    for (const file of files) found.push(namesIn(file, [cwd, home]));
+  }
+  return (await Promise.all(found)).flat();
+}
+
+/** The file that `--settings` names in `flags` (a job's launch flags or an argument list), or undefined. */
+function settingsFlag(flags) {
+  if (!Array.isArray(flags)) return undefined;
+  const at = flags.findIndex((flag) => flag === '--settings' || (typeof flag === 'string' && flag.startsWith('--settings=')));
+  if (at < 0) return undefined;
+  const given = flags[at] === '--settings' ? flags[at + 1] : flags[at].slice('--settings='.length);
+  return typeof given === 'string' && given ? given : undefined;
+}
+
+/** The settings of `file`, or undefined when there is no such file. Rejects for one that cannot be read. */
+async function readSettings(file) {
+  try {
+    return JSON.parse(await fs.promises.readFile(file, 'utf8'));
+  } catch (err) {
+    if (err.code === 'ENOENT') return undefined;
+    throw err;
+  }
+}
+
+/**
+ * Give the settings file Familiar wrote at `file` the block `envFor(held)`, `held` being its block now; undefined takes it out. A missing file is
+ * made only with `create` and a block to put in it. Written only when it differs. Resolves false when there is no file, rejects when it cannot be
+ * read or written.
+ */
+async function writeEnv(file, envFor, { create = false } = {}) {
+  const settings = await readSettings(file);
+  if (!settings && !(create && envFor(undefined))) return false;
+  const next = JSON.stringify({ ...settings, env: envFor(settings && settings.env) }, null, 1);
+  if (settings && next === JSON.stringify(settings, null, 1)) return true;
+  if (!settings) await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  // Swapped in whole: a session may be starting and reading it.
+  await writeAtomic(file, `${next}\n`);
+  return true;
+}
+
+module.exports = { NEVER_EMPTIED, emptyableNames, emptyEnv, folderNames, settingsFlag, writeEnv };

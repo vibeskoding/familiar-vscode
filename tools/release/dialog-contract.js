@@ -13,6 +13,7 @@ const { Terminal } = require('@xterm/headless');
 const { attachLaunch } = require('../../src/core/attach-plan');
 const { dialogReader } = require('../../src/core/dialog-reader');
 const { OpenCalls } = require('../../src/core/open-calls');
+const { sessionScreen } = require('../../src/core/session-screen');
 const { ANSWER_KEYS, rememberOption } = require('../../src/core/answer-keys');
 const { writeRecord, KINDS } = require('./dialog-contract-record');
 
@@ -170,6 +171,16 @@ function typingAttach(bin, jobId, cwd, env) {
   };
 }
 
+/** Writes the call and the rows of a dialog that did not match into a file, for a person to read; resolves its path. The prompts are this tool's own. */
+async function keepScreen({ kind, version, call, screen, sessionId }) {
+  let rows;
+  // No frame is an answer, so the look lasts as long as the reader's own and the last frame is kept.
+  await screen(sessionId, () => (shown) => { rows = shown; });
+  const file = path.join(BASE, `${kind}-${version}-${process.pid}.screen.txt`);
+  fs.writeFileSync(file, `${JSON.stringify({ name: call.name, input: call.input })}\n\n${(rows || ['no screen']).join('\n')}\n`);
+  return path.relative(ROOT, file);
+}
+
 async function runCase(kind, context) {
   const { bin, env, version, cli, rows } = context;
   const shape = CASES[kind];
@@ -184,7 +195,8 @@ async function runCase(kind, context) {
     if (!row) return 'the session never waited';
     attach = typingAttach(bin, row.id, cwd, env);
     await sleep(ATTACH_MS);
-    const reader = dialogReader({ row: async () => ({ jobId: row.id, cwd: row.cwd, row }), claudePath: () => bin, cliVersion: () => version, versions: [version], env, Terminal });
+    const screenOf = { row: async () => ({ jobId: row.id, cwd: row.cwd, row }), claudePath: () => bin, env, Terminal };
+    const reader = dialogReader({ ...screenOf, cliVersion: () => version, versions: [version] });
     const open = new OpenCalls({ locate: async (sessionId) => transcriptOf(sessionId) });
     let seen;
     const call = await until(async () => {
@@ -195,7 +207,7 @@ async function runCase(kind, context) {
     const wrong = wrongCli(fs.readFileSync(transcriptOf(row.sessionId), 'utf8'), version);
     if (wrong) return wrong;
     const signature = await reader.read(row.sessionId, call);
-    if (!signature) return 'the dialog did not match';
+    if (!signature) return `the dialog did not match; what was asked and shown: ${await keepScreen({ kind, version, call, screen: sessionScreen(screenOf), sessionId: row.sessionId })}`;
     if (await reader.read(row.sessionId, other(call))) return 'another request matched the same dialog';
     const key = typeof shape.key === 'function' ? shape.key(signature) : shape.key;
     if (!key) return 'the dialog shows no row for this key';

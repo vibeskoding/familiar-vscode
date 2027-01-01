@@ -30,7 +30,7 @@ test.after(async () => {
   if (server) await server.close();
 });
 
-const LABELS = ['Open in Terminal', 'Rename Session', 'Fork', 'Dismiss Background', 'Change Directory', 'Add Directory', 'Manage Directory', '—', 'Compact Conversation', '—', 'Copy Title', 'Copy Session ID', 'Copy Directory', '—', 'Report Issue', 'Delete Session'];
+const LABELS = ['Open Claude TUI', 'Open Terminal', 'Rename Session', 'Fork', 'Dismiss Background', 'Change Directory', 'Add Directory', 'Manage Directory', '—', 'Compact Conversation', '—', 'Copy Title', 'Copy Session ID', 'Copy Directory', '—', 'Report Issue', 'Delete Session'];
 const KEYS = { Enter: 13, Escape: 27, Tab: 9, Home: 36, End: 35, ArrowUp: 38, ArrowDown: 40, ' ': 32 };
 const CONTROLS = { addDir: 'enabled', newChat: 'enabled', session: 'enabled', dismiss: 'enabled', terminal: 'enabled', move: 'enabled', compact: 'enabled', fork: 'enabled' };
 
@@ -124,7 +124,7 @@ test('choosing an item posts its name only and closes the menu; a switched-off i
     };
     for (const name of ['rename', 'fork', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete', 'addDir']) await choose(name);
     const off = await page.evaluate("['dismiss', 'terminal'].map((i) => { const b = document.querySelector(`[data-item=${i}]`); return [b.getAttribute('aria-disabled'), b.title]; })");
-    assert.deepEqual(off, [['true', 'Not a background session'], ['true', 'Open in Terminal is turned off in settings']]);
+    assert.deepEqual(off, [['true', 'Not a background session'], ['true', 'Open Claude TUI is turned off in settings']]);
     await choose('dismiss');
     await choose('terminal');
     await page.frames();
@@ -194,7 +194,7 @@ for (const width of [320, 600]) {
   });
 }
 
-test('Manage Directory: a dialog with the primary and added directories, live, with Add and Open in Terminal; Escape closes and returns the focus', { skip }, async () => {
+test('Manage Directory: a dialog with the primary and added directories, live, with Add and Open Claude TUI; Escape closes and returns the focus', { skip }, async () => {
   const { page, sent } = await open(600);
   try {
     await page.evaluate("document.getElementById('session-menu-button').click(), document.querySelector('[data-item=manageDir]').click(), true");
@@ -226,11 +226,11 @@ test('Manage Directory: a dialog with the primary and added directories, live, w
   }
 });
 
-/** The shortcut on the Open in Terminal item as a user and a screen reader get it: what is shown, and what is announced. */
+/** The shortcut on the Open Claude TUI item as a user and a screen reader get it: what is shown, and what is announced. */
 const shortcut = (page) => page.evaluate("(() => { const item = document.querySelector('[data-item=terminal]'); const key = item.querySelector('.smn-key'); return { shown: key.getClientRects().length > 0, text: key.textContent, hidden: key.getAttribute('aria-hidden'), announced: item.getAttribute('aria-keyshortcuts') }; })()");
 
 for (const [platform, text, announced] of [['Linux x86_64', 'Ctrl+Shift+T', 'Control+Shift+T'], ['Win32', 'Ctrl+Shift+T', 'Control+Shift+T'], ['MacIntel', 'Cmd+Shift+T', 'Meta+Shift+T']]) {
-  test(`Open in Terminal names its shortcut on ${platform} on one row at 320 px, and none while the setting is off`, { skip }, async () => {
+  test(`Open Claude TUI names its shortcut on ${platform} on one row at 320 px, and none while the setting is off`, { skip }, async () => {
     const { page } = await open(320, CONTROLS, platform);
     try {
       await page.evaluate("document.getElementById('session-menu-button').click(), true");

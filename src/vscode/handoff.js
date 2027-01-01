@@ -26,7 +26,7 @@ const COPY_NOTE = Object.freeze({
 });
 const MOVE_TO_FOLDER = 'Change Directory…';
 const OPEN_ITS_PROJECT = 'Open Its Project';
-const ATTACH_TO_TERMINAL = 'Open in Terminal';
+const ATTACH_TO_TERMINAL = 'Open Claude TUI';
 // The panel took the URL but nothing showed that it opened the session: the caller keeps the row and says so.
 const UNCONFIRMED = 'unconfirmed';
 // Sent as the next prompt of a session whose chat tab closed while it was working (setting continueOnClose): it says
@@ -387,7 +387,7 @@ class Handoff {
    */
   async openInTerminal(s) {
     if (switches.refuseIfOff(switches.ATTACH)) return;
-    if (!requireTrust('Opening a session in a terminal')) return;
+    if (!requireTrust('Opening Claude TUI')) return;
     await this.claim(s);
     if (s.kind === 'background' && s.empty && !model.hasPid(s)) {
       await this.refuseEmpty(s);
@@ -430,7 +430,7 @@ class Handoff {
       if (!ids.isJobId(id)) throw new Error('the background session has no valid id');
       this.deps.terminals.open(`attach:${id}`, `claude · ${model.labelOf(s)}`, ['attach', id], s.cwd);
     } catch (e) {
-      notify.error(`Could not open "${model.labelOf(s)}" in a terminal: ${cliMessage(e)}`);
+      notify.error(`Could not open "${model.labelOf(s)}" in Claude TUI: ${cliMessage(e)}`);
     } finally {
       if (release) await release();
       if (starts) this.finish(s.sessionId);
@@ -449,7 +449,7 @@ class Handoff {
   /** True only when the user explicitly chose to stop a session that is working, has background tasks running or whose tasks cannot be read (`guard`); closing the dialog keeps it. */
   async confirmStopBusy(s, guard) {
     const message = `"${model.labelOf(s)}" is running in the background: ${guard.reason}.`;
-    const detail = 'Stopping it kills its background agents and commands and interrupts the step in progress; they are not restored. Without it, the session stays alive and opens in a terminal.';
+    const detail = 'Stopping it kills its background agents and commands and interrupts the step in progress; they are not restored. Without it, the session stays alive and opens in Claude TUI.';
     return notify.confirm(message, detail, STOP_AND_OPEN, { life: this.deps.life });
   }
 
@@ -531,7 +531,7 @@ class Handoff {
         if (await sources.jobSharesFolder(host.configDir(), s.id)) await runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
         else notify.info(`"${model.labelOf(s)}" is in the chat panel. Its background job has a worktree of its own (or a state Familiar cannot read), so it stays in Background and no worktree was deleted; use Dismiss Background when you no longer need it.`);
       } else {
-        status(`the chat panel could not open "${model.labelOf(s)}"; it stays in Background, attached in a terminal`);
+        status(`the chat panel could not open "${model.labelOf(s)}"; it stays in Background, open in Claude TUI`);
         await this.openInTerminal({ ...s, pid: undefined });
       }
     } catch (e) {
@@ -646,7 +646,7 @@ class Handoff {
     if (mode === 'folderWindow') await this.deps.inFolderWindow(s.cwd, { action: 'open', sessionId: s.sessionId });
     else if (mode === 'move') await this.deps.moveHere(s, { click: true, open: true });
     else if (mode === 'currentWindow' && switches.isAttachOn()) {
-      this.offerMove(s, `"${model.labelOf(s)}" belongs to ${s.cwd}, which is not open in this window, so it opens in a terminal.`);
+      this.offerMove(s, `"${model.labelOf(s)}" belongs to ${s.cwd}, which is not open in this window, so it opens in Claude TUI.`);
       await this.openInTerminal(s);
     } else {
       this.offerOtherFolder(s);

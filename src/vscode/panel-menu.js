@@ -15,6 +15,7 @@ const { cliMessage, isTrusted, requireTrust } = require('./cli');
 const notify = require('./notify');
 const { REASONS, queuedLine } = require('../core/session-events');
 const switches = require('./switches');
+const { openFolderTerminal } = require('./folder-terminal');
 const fs = require('fs');
 const path = require('path');
 
@@ -92,7 +93,7 @@ class PanelMenu {
     const row = this.rowOf(entry);
     if (!entry.state.sessionId) notify.info(panelCopy.copy('cmd.starting'));
     else if (row && (row.inPanel || row.inOtherWindow)) notify.info(panelCopy.copy('smn.off.elsewhere'));
-    else requireTrust('Opening a session in a terminal');
+    else requireTrust('Opening Claude TUI');
   }
 
   /**
@@ -120,6 +121,7 @@ class PanelMenu {
     if (item === 'fork') return this.fork.run(entry.state, entry);
     if (item === 'copyTitle' || item === 'copyId' || item === 'copyDir') return this.copy(entry, item);
     if (item === 'terminal') return this.openInTerminal(entry);
+    if (item === 'shell') return openFolderTerminal(() => folderOf(entry), this.panels.folders());
     const row = this.rowOf(entry);
     if (!row) {
       notify.info(panelCopy.copy('smn.gone'));

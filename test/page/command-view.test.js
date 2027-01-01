@@ -132,7 +132,7 @@ const MCP = {
     { label: 'sentry', hint: 'mcp.sentry.dev', icon: 'globe', chips: [{ text: 'http' }, { text: '<b>Approved</b>', tone: 'ok' }, { text: 'Project', tone: 'scope' }] },
     { label: 'linear', hint: 'mcp.linear.app', icon: 'not-an-icon', chips: [{ text: 'sse' }, { text: 'Rejected', tone: 'error' }, { text: 'Project', tone: 'nonsense' }] },
   ] }],
-  buttons: [{ label: 'Manage in a terminal', primary: true, action: 0 }],
+  buttons: [{ label: 'Manage in Claude TUI', primary: true, action: 0 }],
 };
 const rewindView = (n = 14) => ({
   type: 'command.view', seq: 12, title: '/rewind', heading: 'Rewind', icon: 'cv-rewind', note: 'Pick the message',
@@ -189,7 +189,7 @@ test('the title row names the view and the command; rows draw a glyph, chips as 
     }))()`);
     assert.deepEqual(facts, {
       title: 'MCP servers/mcp', name: 'MCP servers', command: '/mcp', tile: 'purple', note: 'Read only', described: 'cv-note', glyphs: [true, true, false],
-      chips: [['http:', 'User:scope'], ['http:', '<b>Approved</b>:ok', 'Project:scope'], ['sse:', 'Rejected:error', 'Project:']], markup: 0, filter: false, foot: ['Manage in a terminal'],
+      chips: [['http:', 'User:scope'], ['http:', '<b>Approved</b>:ok', 'Project:scope'], ['sse:', 'Rejected:error', 'Project:']], markup: 0, filter: false, foot: ['Manage in Claude TUI'],
     });
     assert.equal(await focused(page), 'github', 'a short list takes the focus on its first row');
   } finally {

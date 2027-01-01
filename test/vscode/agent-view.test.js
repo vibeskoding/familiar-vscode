@@ -235,7 +235,7 @@ test('with agent view off, every command that needs it says why in one line or r
     }
     await w.command('familiar.attach', { session: saved });
     const terminal = w.run.fake.state.terminals.at(-1);
-    assert.deepEqual(terminal.options.shellArgs.slice(-2), ['--resume', sessionId], 'Open in Terminal continues the conversation as an interactive session');
+    assert.deepEqual(terminal.options.shellArgs.slice(-2), ['--resume', sessionId], 'Open Claude TUI continues the conversation as an interactive session');
     assert.deepEqual(backgroundCalls(w), [], 'no --bg, attach, stop, rm, respawn, logs or agent view');
     assert.deepEqual(w.messages('error'), []);
     assert.equal(fs.readFileSync(w.userFile, 'utf8'), USER_TEXT);
@@ -277,7 +277,7 @@ test('D1 off only in a workspace folder (its .claude/settings.json; the home lis
     const opened = w.run.fake.state.executed.filter(([id]) => id === 'vscode.open').at(-1);
     assert.equal(opened && opened[1].fsPath, file, 'Open That File opens the folder\'s file');
     await w.command('familiar.attach', { session: { sessionId: SESSION_ID, cwd: w.folder } });
-    assert.deepEqual(terminalsOf(w).at(-1).args.slice(-2), ['--resume', SESSION_ID], 'Open in Terminal continues the chat there');
+    assert.deepEqual(terminalsOf(w).at(-1).args.slice(-2), ['--resume', SESSION_ID], 'Open Claude TUI continues the chat there');
     fs.rmSync(file);
     w.refresh();
     await stateIs(w, 'on');

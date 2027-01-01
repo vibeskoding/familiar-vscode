@@ -26,9 +26,9 @@ const COPY = Object.freeze({
   'agt.row.aria': '{label}, {state}', // ours
   'agt.exit': 'exit code {n}', // ours
   'agt.last': 'Last: {text}', // ours
-  'agt.terminal': 'Stop in terminal', // ours: the one way to stop it, so no dead Stop button stands beside it
-  'agt.terminal.tip': 'Opens the session terminal. Stopping one agent from here is not available yet', // ours
-  'agt.terminal.tip.task': 'Opens the session terminal. Stopping one background task from here is not available yet', // ours
+  'agt.terminal': 'Stop in Claude TUI', // ours: the one way to stop it, so no dead Stop button stands beside it
+  'agt.terminal.tip': 'Opens the session in Claude TUI. Stopping one agent from here is not available yet', // ours
+  'agt.terminal.tip.task': 'Opens the session in Claude TUI. Stopping one background task from here is not available yet', // ours
   'agt.prompt.none': 'The prompt is not available', // ours
   'agt.output': 'Output', // ours
   'agt.output.none': 'No output yet', // ours

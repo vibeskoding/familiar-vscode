@@ -89,8 +89,8 @@ test('copy: fills placeholders, keeps an unfilled one, refuses an unknown key; t
 });
 
 test('copy: no trademark word and no spark shape in a string', () => {
-  // `CLAUDE.md` is the name of a file the agent reads, and "Open Claude in Terminal" and "What Claude remembers" are the reference's own labels: plain-text references (owner decision 2026-12-22); ids and keys stay free of the word.
-  for (const [key, value] of Object.entries(copy.COPY)) assert.doesNotMatch(value.replace(/CLAUDE\.md|Open Claude in Terminal|What Claude remembers/g, ''), /claude|anthropic|\u2728|sparkle/i, key);
+  // `CLAUDE.md` is the name of a file the agent reads, "Claude TUI" is the owner's name for the CLI's own screen (2027-01-02), "What Claude remembers" the reference's label: plain-text references (owner decision 2026-12-22); ids and keys stay free of the word.
+  for (const [key, value] of Object.entries(copy.COPY)) assert.doesNotMatch(value.replace(/CLAUDE\.md|Claude TUI|What Claude remembers/g, ''), /claude|anthropic|\u2728|sparkle/i, key);
 });
 
 // ---------- schemas ----------

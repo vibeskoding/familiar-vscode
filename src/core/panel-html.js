@@ -92,7 +92,7 @@ const menuButton = (t) => iconButton({ id: 'session-menu-button', icon: 'ellipsi
 
 /** The items of the session menu in order; `null` is a separator. `gate` names the `controls` field that can switch the item off. */
 const MENU = Object.freeze([
-  ['terminal', 'terminal'], ['rename', 'session'], ['fork', 'fork'], ['dismiss', 'dismiss'], ['changeDir', 'move'], ['addDir', 'addDir'], ['manageDir', 'session'], null,
+  ['terminal', 'terminal'], ['shell'], ['rename', 'session'], ['fork', 'fork'], ['dismiss', 'dismiss'], ['changeDir', 'move'], ['addDir', 'addDir'], ['manageDir', 'session'], null,
   ['compact', 'compact'], null,
   ['copyTitle'], ['copyId'], ['copyDir'], null,
   ['report'],

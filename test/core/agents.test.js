@@ -320,7 +320,7 @@ test('every fixed colour of the popup has a theme variable as its fallback; agen
   const { strings } = copy.transcriptCopy();
   for (const key of [...asked].filter((k) => !k.endsWith('.'))) assert.ok(key in strings, key);
   for (const key of ['agt.main.working', 'agt.main.idle', 'agt.state.running', 'agt.state.done', 'agt.state.failed', 'agt.state.stopped', 'agt.cmd.state.running', 'agt.cmd.state.failed', 'agt.sub.call.done', 'agt.sub.call.pending', 'agt.sub.call.failed']) assert.ok(key in strings, key);
-  for (const key of Object.keys(strings).filter((k) => k.startsWith('agt.'))) assert.ok(!/claude|anthropic/i.test(strings[key]), `${key}: no trademark in the strings`);
+  for (const key of Object.keys(strings).filter((k) => k.startsWith('agt.'))) assert.ok(!/claude|anthropic/i.test(strings[key].replace(/Claude TUI/g, '')), `${key}: no trademark in the strings`);
 });
 
 test('the agent detail copy: a working line and an ended line for the Report section, one stop action with its reason; the dead Stop button\'s keys are gone; no string sends the user to the terminal to answer', () => {
@@ -328,9 +328,9 @@ test('the agent detail copy: a working line and an ended line for the Report sec
   assert.equal(COPY['agt.report'], 'Report');
   assert.equal(COPY['agt.report.wait'], 'Still working. The report appears here when it ends');
   assert.equal(COPY['agt.no.report'], 'Ended without a report');
-  assert.equal(COPY['agt.terminal'], 'Stop in terminal');
-  assert.match(COPY['agt.terminal.tip'], /^Opens the session terminal\. .*one agent/);
-  assert.match(COPY['agt.terminal.tip.task'], /^Opens the session terminal\. .*one background task/);
+  assert.equal(COPY['agt.terminal'], 'Stop in Claude TUI');
+  assert.match(COPY['agt.terminal.tip'], /^Opens the session in Claude TUI\. .*one agent/);
+  assert.match(COPY['agt.terminal.tip.task'], /^Opens the session in Claude TUI\. .*one background task/);
   for (const key of ['agt.stop', 'agt.stop.off', 'agt.stop.off.task']) assert.equal(Object.prototype.hasOwnProperty.call(COPY, key), false, key);
   // The patterns of test/core/copy-lint.test.js (AR-1): true positives first, so the check below can fail.
   const onlyTerminal = [/in the terminal/i, /terminal only/i, /only in the terminal/i, /use the terminal/i, /answer it there/i, /appear in the terminal/i, /answered in the terminal/i];

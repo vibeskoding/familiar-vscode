@@ -42,7 +42,7 @@ const needsTheUser = (row) => model.stateOf(row) === 'waiting' || !tasks.isIdleS
 /** Why a failed move leaves the job it started (`needsTheUser`): it is theirs to finish, never stopped. */
 function leftJobNote(row) {
   const waiting = model.stateOf(row) === 'waiting';
-  return `its new job is ${waiting ? 'waiting for you' : 'still working'} and Familiar left it as it is: attach to it (Open in Terminal) to ${waiting ? 'see what it needs' : 'follow it'}.`;
+  return `its new job is ${waiting ? 'waiting for you' : 'still working'} and Familiar left it as it is: attach to it (Open Claude TUI) to ${waiting ? 'see what it needs' : 'follow it'}.`;
 }
 
 const { plural } = text;
@@ -274,8 +274,8 @@ class Moving {
     // answer (the folder dialog is the known case) and is never stopped and removed as a finished /cd job.
     if (model.stateOf(row) === 'waiting') {
       const why = /dialog/i.test(String(row.waitingFor))
-        ? `"${title}" is waiting for you to approve the folder: attach to it (Open in Terminal) and approve.`
-        : 'its new job is blocked and Familiar left it as it is: attach to it (Open in Terminal) to see what it needs.';
+        ? `"${title}" is waiting for you to approve the folder: attach to it (Open Claude TUI) and approve.`
+        : 'its new job is blocked and Familiar left it as it is: attach to it (Open Claude TUI) to see what it needs.';
       return { fail: ['failed', why] };
     }
     const stale = wasBackground ? item.rows.filter((r) => r.id !== row.id) : keepJob ? [] : [row];

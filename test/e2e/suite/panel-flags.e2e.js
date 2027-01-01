@@ -1,6 +1,6 @@
 'use strict';
-// The two switches of epic E8 (owner, 2026-12-22; docs/chat-panel-decisions.md D-5): Open in Terminal on by default, the hand-off off:
-//   familiar.attachInTerminal.enabled  gates Open in Terminal;
+// The two switches of epic E8 (owner, 2026-12-22; docs/chat-panel-decisions.md D-5): Open Claude TUI on by default, the hand-off off:
+//   familiar.attachInTerminal.enabled  gates Open Claude TUI;
 //   familiar.officialPanel.enabled     gates Retry in Chat Panel, Send to Background and the hand-off to the Claude Code panel.
 // While a switch is off its commands are absent from the Command Palette and from the row menu (a `when` on `config.familiar.<switch>`), and
 // a command that still runs (a keybinding, a task, a `command:` link) is refused with ONE note that names the setting, before anything is
@@ -78,7 +78,7 @@ const nothingHappened = () => ({
 });
 const NOTHING = { cliOtherThanListing: [], terminals: [], tabs: [], windowRequests: [], panelRequests: [] };
 
-describe('The two switches: Open in Terminal and the Claude Code panel hand-off (E8)', needs('e8'), () => {
+describe('The two switches: Open Claude TUI and the Claude Code panel hand-off (E8)', needs('e8'), () => {
   before(() => session.open());
   beforeEach(() => session.reset());
   afterEach(async (t) => {
@@ -87,7 +87,7 @@ describe('The two switches: Open in Terminal and the Claude Code panel hand-off 
   });
   after(() => session.close());
 
-  it('Open in Terminal is on and the hand-off off by default (package.json), and a setting that is not the boolean true counts as off', async () => {
+  it('Open Claude TUI is on and the hand-off off by default (package.json), and a setting that is not the boolean true counts as off', async () => {
     const props = session.MANIFEST.contributes.configuration.properties;
     for (const key of ['familiar.attachInTerminal.enabled', 'familiar.officialPanel.enabled']) {
       assert.equal(props[key].type, 'boolean', key);
@@ -98,13 +98,13 @@ describe('The two switches: Open in Terminal and the Claude Code panel hand-off 
     await setting(ATTACH.setting, 'true');
     await vscode.commands.executeCommand(ATTACH.command);
     const notes = await waitFor('the refusal for the string "true"', async () => {
-      const found = await session.ownNotices('Open in Terminal is off');
+      const found = await session.ownNotices('Open Claude TUI is off');
       return found.length ? found : undefined;
     });
     assert.equal(notes.length, 1, 'the string "true" does not switch it on');
   });
 
-  it('the Command Palette lists Open in Terminal, Send to Background and Retry in Chat Panel only while their switch is on', async () => {
+  it('the Command Palette lists Open Claude TUI, Send to Background and Retry in Chat Panel only while their switch is on', async () => {
     const entries = [[ATTACH, ['familiar.attach']], [OFFICIAL, OFFICIAL.commands]];
     for (const [flag, commands] of entries) {
       await setting(flag.setting, true);
@@ -122,7 +122,7 @@ describe('The two switches: Open in Terminal and the Claude Code panel hand-off 
 
   it('a command that still runs while its switch is off is refused with one note that names the setting, and nothing starts', async () => {
     const cases = [
-      ['familiar.attach', refusal('Open in Terminal', ATTACH.setting)],
+      ['familiar.attach', refusal('Open Claude TUI', ATTACH.setting)],
       ['familiar.sendToBackground', refusal('The hand-off to the Claude Code panel', OFFICIAL.setting)],
       ['familiar.openInChatPanel', refusal('The hand-off to the Claude Code panel', OFFICIAL.setting)],
     ];
@@ -138,7 +138,7 @@ describe('The two switches: Open in Terminal and the Claude Code panel hand-off 
     assert.deepEqual(nothingHappened(), NOTHING);
   });
 
-  it('the row menu of a Background job offers Open in Terminal only while its switch is on', async () => {
+  it('the row menu of a Background job offers Open Claude TUI only while its switch is on', async () => {
     // macOS and native title bars draw the menu outside the page: it cannot be read (the `when` clauses are in the manifest test).
     if (nativeMenus()) return undefined;
     await waitFor('the login row', async () => (await session.backgroundTexts()).some((x) => x.includes(LOGIN_ROW)));

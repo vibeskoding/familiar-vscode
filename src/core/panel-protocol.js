@@ -99,7 +99,7 @@ const CONTROLS = Object.freeze({
   compact: { optional: { enum: ['enabled', 'none'] } }, fork: { optional: { enum: ['enabled', 'none', 'untrusted', 'outside', 'busy'] } },
 });
 /** The items of the session menu that the host carries out (Add and Manage Directory have messages of their own). */
-const MENU_ITEMS = Object.freeze(['terminal', 'rename', 'fork', 'dismiss', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete', 'compact']);
+const MENU_ITEMS = Object.freeze(['terminal', 'shell', 'rename', 'fork', 'dismiss', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete', 'compact']);
 // `short` is the path as it is shown (`~/...` under the home folder); `path` stays the whole one.
 const DIR_ROW = Object.freeze({ path: { string: 32767 }, short: { optional: { string: 32767 } }, source: { enum: ['session', 'settings'] } });
 

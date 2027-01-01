@@ -53,6 +53,7 @@ const { handleRequest } = require('./requests');
 const { NeedsNotice } = require('./needs-notice');
 const { NoticeClaims, safeFolder } = require('../core/notice-owner');
 const { cfg, claudePath, warmClaudePath, forgetClaudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
+const { openFolderTerminal, rowFolder } = require('./folder-terminal');
 const { CliHealth, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
 
 const MS_PER_SECOND = 1000;
@@ -588,7 +589,7 @@ function activate(context) {
   /** A new interactive session in a terminal of `folder`: what New Session does while agent view is off. */
   let terminalStarts = 0;
   const startInTerminal = (folder) => {
-    status('Agent view is off here, so the new session runs in a terminal.');
+    status('Agent view is off here, so the new session runs in Claude TUI.');
     // Its own key each time: two clicks within one millisecond are two sessions, not one terminal shown twice.
     terminalStarts += 1;
     return terminals.open(`new:${Date.now()}:${terminalStarts}`, `claude · ${path.basename(folder || '') || 'new'}`, [], folder);
@@ -993,6 +994,10 @@ function activate(context) {
       if (s) await moving.run(s);
     },
     'familiar.attach': gated(switches.ATTACH, async (arg) => { const s = await pick(arg, (x) => !x.inPanel && !x.inOtherWindow); if (s) await handoff.openInTerminal(s); }),
+    'familiar.openTerminal': async (arg) => {
+      const s = await pick(arg, (x) => ids.isAbsolutePath(x.cwd));
+      if (s) await openFolderTerminal(() => rowFolder(s, { panels, configDir: host.configDir(), folders: folders() }), folders());
+    },
     'familiar.sendToBackground': gated(switches.OFFICIAL_PANEL, async (arg) => { const s = await pick(arg, (x) => x.inPanel); if (s) await handoff.sendToBackground(s); }),
     'familiar.rename': rename,
     'familiar.fork': async (arg) => {

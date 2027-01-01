@@ -1,13 +1,13 @@
 'use strict';
-// Open in Terminal by the keyboard in a real window: Ctrl+Shift+T (Cmd+Shift+T on a Mac) in the chat attaches that chat's own session in a
-// terminal that takes the focus, and pressing it again shows the same terminal; with Open in Terminal off it keeps
+// Open Claude TUI by the keyboard in a real window (and Open Terminal by the menu): Ctrl+Shift+T (Cmd+Shift+T on a Mac) in the chat attaches that chat's own session in a
+// terminal that takes the focus, and pressing it again shows the same terminal; with Open Claude TUI off it keeps
 // its job in VS Code, Reopen Closed Editor.
 const assert = require('node:assert/strict');
 const path = require('path');
 const vscode = require('vscode');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const session = require('../lib/session');
-const { PanelPage, panelTabs } = require('../lib/panel');
+const { PanelPage, panelTabs, cwdOf } = require('../lib/panel');
 const { LOGIN, seed, attachedBytes, listedIdle, makeIdle } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
@@ -86,7 +86,22 @@ describe('Chat panel: Ctrl+Shift+T opens the session of the chat in a terminal',
     assert.deepEqual(terminalsOfLogin(), [first]);
   });
 
-  it('is left to VS Code while Open in Terminal is off: Reopen Closed Editor answers and no terminal starts', async () => {
+  it('Open Terminal of the session menu opens a plain terminal in the folder of the session and touches nothing else', async () => {
+    const before = [...vscode.window.terminals];
+    const opened = () => vscode.window.terminals.filter((t) => !before.includes(t));
+    await openChat();
+    assert.equal(await page.click('#session-menu-button'), true);
+    await page.wait('the menu item', (d) => Boolean(d.querySelector('#session-menu [data-item="shell"]')));
+    assert.equal(await page.click('#session-menu [data-item="shell"]'), true);
+    await waitFor('a new terminal with the keyboard', () => opened().length === 1 && vscode.window.activeTerminal === opened()[0]);
+    assert.deepEqual(Object.keys(opened()[0].creationOptions), ['cwd']);
+    assert.equal(path.resolve(opened()[0].creationOptions.cwd), path.resolve(cwdOf(LOGIN)));
+    await waitPast(NOTHING_HAPPENS_MS, 'input to the session would have arrived by now');
+    assert.equal(attachedBytes(), '', 'nothing is typed into the session');
+    opened()[0].dispose();
+  });
+
+  it('is left to VS Code while Open Claude TUI is off: Reopen Closed Editor answers and no terminal starts', async () => {
     await session.familiar().update(SETTING, false, vscode.ConfigurationTarget.Global);
     await openChat();
     const file = vscode.Uri.file(path.join(session.fixture.work, 'alpha', 'reopened.txt'));

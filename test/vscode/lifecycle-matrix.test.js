@@ -605,7 +605,7 @@ test('LC-C01 familiar.otherFolderOpen = currentWindow: a saved session of anothe
     assert.deepEqual(w.state.terminals[0].options.shellArgs, ['attach', 'cafe0123']);
     assert.deepEqual(w.state.opened, [], 'the chat panel is not asked');
     await waitFor(() => otherFolderNotice(w).length === 1, 'the notice');
-    assert.equal(otherFolderNotice(w)[0].message, `"Saved title" belongs to ${other}, which is not open in this window, so it opens in a terminal.`);
+    assert.equal(otherFolderNotice(w)[0].message, `"Saved title" belongs to ${other}, which is not open in this window, so it opens in Claude TUI.`);
     assert.deepEqual(otherFolderNotice(w)[0].items, MOVE_BUTTONS);
   } finally {
     w.cleanup();
@@ -622,7 +622,7 @@ test('LC-C01b familiar.otherFolderOpen = ask (default, or an unknown value): a c
       await w.command('familiar.openInChatPanel', { session: savedRow(other) });
       await waitFor(() => otherFolderNotice(w).length === 1, `the notice for ${String(value)}`);
       assert.equal(otherFolderNotice(w)[0].message, `"Saved title" belongs to ${other}, which is not open in this window: open its project, move it here, or attach it to a terminal?`);
-      assert.deepEqual(otherFolderNotice(w)[0].items, ['Open Its Project', 'Move to This Project', 'Open in Terminal']);
+      assert.deepEqual(otherFolderNotice(w)[0].items, ['Open Its Project', 'Move to This Project', 'Open Claude TUI']);
       assert.deepEqual(w.starts(), [], `${String(value)}: no claude --resume --bg`);
       assert.deepEqual(w.state.terminals, [], `${String(value)}: no terminal`);
       assert.deepEqual(w.state.opened, [], `${String(value)}: the chat panel is not asked`);

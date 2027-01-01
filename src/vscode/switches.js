@@ -9,7 +9,7 @@ const { cfg } = require('./editor');
 const ATTACH = 'attachInTerminal';
 const OFFICIAL_PANEL = 'officialPanel';
 const SETTING = { [ATTACH]: 'familiar.attachInTerminal.enabled', [OFFICIAL_PANEL]: 'familiar.officialPanel.enabled' };
-const WHAT = { [ATTACH]: 'Open in Terminal', [OFFICIAL_PANEL]: 'The hand-off to the Claude Code panel' };
+const WHAT = { [ATTACH]: 'Open Claude TUI', [OFFICIAL_PANEL]: 'The hand-off to the Claude Code panel' };
 
 /** True only when the setting is the boolean `true`: any other value (unset, a string, null) counts as off. */
 const isOn = (which) => cfg().get(`${which}.enabled`) === true;

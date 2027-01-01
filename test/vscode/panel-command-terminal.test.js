@@ -1,6 +1,6 @@
 'use strict';
 // familiar.panel.terminal (Ctrl+Shift+T, Cmd+Shift+T on a Mac) in the real extension: the session of the active chat tab in a terminal, under
-// the same checks as Open in Terminal of the chat's menu, with one notice that says why when it cannot be done.
+// the same checks as Open Claude TUI of the chat's menu, with one notice that says why when it cannot be done.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -30,7 +30,7 @@ function noticesFrom(t) {
   return () => t.run.fake.state.messages.slice(before).map((m) => m.message);
 }
 
-/** The chat tab of `session`, once the host says Open in Terminal is `state` for it (the listing takes a moment). */
+/** The chat tab of `session`, once the host says Open Claude TUI is `state` for it (the listing takes a moment). */
 async function chatOf(t, session, state) {
   await t.command('familiar.openPanel', { session });
   const panel = t.run.fake.state.panels[0];
@@ -40,12 +40,12 @@ async function chatOf(t, session, state) {
   return panel;
 }
 
-/** Open the menu until Open in Terminal is `state`: the page is told only of a change, so what it had at its start still counts. */
+/** Open the menu until Open Claude TUI is `state`: the page is told only of a change, so what it had at its start still counts. */
 function settled(panel, state) {
   return waitFor(() => {
     panel.send({ v: 1, type: 'menu.open' });
     return (panel.got('controls').at(-1) || panel.got('init')[0].controls).terminal === state;
-  }, `Open in Terminal to be ${state}`);
+  }, `Open Claude TUI to be ${state}`);
 }
 
 const starts = (t) => t.stub.calls.filter((args) => args[0] === '--resume' && args.includes('--bg'));
@@ -88,7 +88,7 @@ test('a saved session: it is continued in the background under its id once and a
 for (const [what, options, session, state, said] of [
   ['a session open in another window', { rows: [running({ inOtherWindow: true })] }, running(), 'none', 'Not available for a session that is open somewhere else'],
   ['a session whose transcript is not found', {}, { sessionId: sid(9), name: 'Gone', cwd: FOLDER }, 'enabled', 'The saved conversation of this session was not found, so nothing was started'],
-  ['the setting turned off', { rows: [running()], settings: { 'familiar.attachInTerminal.enabled': false } }, running(), 'off', 'Open in Terminal is off. Turn on the setting familiar.attachInTerminal.enabled to use it.'],
+  ['the setting turned off', { rows: [running()], settings: { 'familiar.attachInTerminal.enabled': false } }, running(), 'off', 'Open Claude TUI is off. Turn on the setting familiar.attachInTerminal.enabled to use it.'],
 ]) {
   test(`${what}: one notice says why and nothing is started`, async () => {
     const t = window(options);
@@ -171,7 +171,7 @@ test('an untrusted window: the notice asks for trust and nothing is started', as
     const notices = noticesFrom(t);
     await t.command(COMMAND);
     assert.equal(notices().length, 1);
-    assert.match(notices()[0], /^Opening a session in a terminal /);
+    assert.match(notices()[0], /^Opening Claude TUI /);
     assert.deepEqual(terminals, []);
   } finally {
     t.cleanup();

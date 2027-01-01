@@ -27,7 +27,7 @@ const ROWS = ['projects.saved', 'projects.saved.elsewhere.retry', 'projects.bg.r
 
 // ---------- the settings ----------
 
-test('Open in Terminal is on by default and the Claude Code panel hand-off is off, both with the window scope of the other settings', () => {
+test('Open Claude TUI is on by default and the Claude Code panel hand-off is off, both with the window scope of the other settings', () => {
   const props = MANIFEST.contributes.configuration.properties;
   for (const key of [ATTACH_SETTING, PANEL_SETTING]) {
     assert.equal(props[key].type, 'boolean', key);
@@ -91,7 +91,7 @@ test('Open and Rename stay on every row while both switches are off; the command
 
 // ---------- no code path reaches a gated feature while it is off ----------
 
-/** A window with both switches off (the panel hand-off by default, Open in Terminal set to false by the user): rows, a transcript each, and the list of everything that started. */
+/** A window with both switches off (the panel hand-off by default, Open Claude TUI set to false by the user): rows, a transcript each, and the list of everything that started. */
 function offWindow(options = {}) {
   // The first-run question about terminal cards is asked when the first Familiar tab opens (test/vscode/terminal-cards.test.js); these tests are about the open flows.
   const t = window({ manifestDefaults: true, settings: { 'familiar.attachInTerminal.enabled': false }, ...options, globalState: { 'familiar.terminalCards.informed': true, ...options.globalState } });
@@ -118,7 +118,7 @@ for (const command of ['familiar.attach', 'familiar.sendToBackground', 'familiar
       assert.equal(t.run.fake.state.panels.length, 0);
       const notes = t.messages('info');
       assert.equal(notes.length, 2, 'one note per request');
-      assert.match(notes[0].message, command === 'familiar.attach' ? /Open in Terminal is off\. Turn on the setting familiar\.attachInTerminal\.enabled/ : /hand-off to the Claude Code panel is off\. Turn on the setting familiar\.officialPanel\.enabled/);
+      assert.match(notes[0].message, command === 'familiar.attach' ? /Open Claude TUI is off\. Turn on the setting familiar\.attachInTerminal\.enabled/ : /hand-off to the Claude Code panel is off\. Turn on the setting familiar\.officialPanel\.enabled/);
     } finally {
       t.cleanup();
     }

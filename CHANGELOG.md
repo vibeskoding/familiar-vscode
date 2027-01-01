@@ -6,11 +6,16 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-75 commands and 28 settings in total.
+76 commands and 28 settings in total.
 
 ### Added
 
+- **Open Terminal**: a plain terminal in the folder a session works in now, from the session's right-click menu in the sidebar and from the `⋯` menu of its chat. It is your own default terminal profile, nothing is typed into it and the session is not touched. Every press opens a new one. A folder that is gone gets a notice instead.
 - Chat panel: **wide chat**. A button in the header lets the messages, tables, code, cards and message box use the whole panel instead of a column of at most 720 px, and a second press goes back. It is remembered in the user setting `familiar.chatWide`, every open panel follows at once, and the line you are reading stays in view. The button shows only where the panel is wide enough for it to change something.
+
+### Changed
+
+- **Open in Terminal** is now called **Open Claude TUI** (**Open This Session in Terminal**: **Open Claude TUI of This Session**), and other buttons and notices that open Claude Code's own screen say Claude TUI. Command ids, settings and Ctrl+Shift+T are unchanged.
 
 ## [2.5.3] - 2027-01-01
 

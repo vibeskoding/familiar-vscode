@@ -108,7 +108,7 @@ function syncFooter() {
   edit.disabled = Boolean(busy);
   changed.hidden = !(pending && state.data.state);
   changed.textContent = changed.hidden ? '' : t(`pln.state.${state.data.state}`);
-  terminal.hidden = !(pending && (route === 'waiting' || route === 'read' || state.data.state === 'unsafe'));
+  terminal.hidden = !(pending && (route === 'waiting' || route === 'read' || ['unsafe', 'stuck'].includes(state.data.state)));
   sent.hidden = !feedback;
   sentText.textContent = feedback || '';
   if (hook) status.textContent = t(busy ? 'pln.sending' : 'pln.waiting');

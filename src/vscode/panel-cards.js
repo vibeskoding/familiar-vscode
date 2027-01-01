@@ -1048,7 +1048,7 @@ class PanelCards {
     const moved = rec.store.move(id, 'notSent');
     if (!moved) return;
     // An approval of a plan does not stay on disk while its file can change: a retry asks the file again and writes it anew.
-    if (moved.planApproval) moved.withdrawal = this.spool.withdraw(id).catch(() => false);
+    if (moved.planApproval) moved.withdrawal = this.takeBack(id);
     notify.record('card.failed');
     this.withdrawAnswer(moved);
     this.push(rec, moved);
@@ -1062,6 +1062,11 @@ class PanelCards {
     const item = rec && this.spool && rec.store.get(msg.id);
     if (!item || item.state !== 'notSent' || !item.pendingDecision) return undefined;
     return item.planApproval ? this.retryApproval(rec, item) : this.resend(rec, item);
+  }
+
+  /** Take the written decision off the disk: 'back' when none of ours is left, 'read' when the hook has it, 'stuck' when it cannot be removed. */
+  takeBack(id) {
+    return this.spool.withdraw(id).then((back) => (back ? 'back' : 'read'), () => 'stuck');
   }
 
   resend(rec, item) {
@@ -1082,9 +1087,15 @@ class PanelCards {
     item.checking = true;
     try {
       const { answer, rev } = item.planApproval;
-      // False: the hook read it after all, and only its end is left to hear.
-      if (!(await item.withdrawal)) return item.state === 'notSent' ? this.resend(rec, item) : undefined;
-      if (rec.disposed || !rec.store.move(item.id, 'pending')) return undefined;
+      let taken = await item.withdrawal;
+      if (taken === 'stuck') taken = await (item.withdrawal = this.takeBack(item.id));
+      if (rec.disposed || item.state !== 'notSent') return undefined;
+      // Still on disk, and it cannot be checked against the file again: nothing more is sent.
+      item.planNote = taken === 'stuck' ? 'stuck' : undefined;
+      if (taken === 'stuck') return this.push(rec, item);
+      // The hook read it after all, and only its end is left to hear.
+      if (taken === 'read') return this.resend(rec, item);
+      if (!rec.store.move(item.id, 'pending')) return undefined;
       item.pendingDecision = undefined;
       return (await this.plans.approvable(rec, item, rev)) ? await this.commit(rec, item, answer, rev) : undefined;
     } finally {

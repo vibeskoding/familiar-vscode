@@ -387,7 +387,7 @@
       tools.push(edit);
     }
     // A plan file that cannot be checked is not approved here: the terminal's own dialog is the other way.
-    if (plan.note === 'unsafe') tools.push(terminalAction(card));
+    if (plan.note === 'unsafe' || plan.note === 'stuck') tools.push(terminalAction(card));
     // An approval names the text it was given for; the host refuses it when the plan changed meanwhile.
     const decide = (choice, extra) => {
       node.heldFocus = focusIn(node);

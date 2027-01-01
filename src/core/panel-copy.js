@@ -414,6 +414,7 @@ const COPY = Object.freeze({
   'pln.state.unsaved': 'The plan has unsaved changes in the editor. Save it, then approve.',
   'pln.state.unsafe': 'The plan file is a link, too large or not an ordinary Markdown file, so it cannot be approved here. Keep planning here, or open the terminal.',
   'pln.state.empty': 'The plan is empty, so it cannot be approved.',
+  'pln.state.stuck': 'The approval could not be taken back from disk, so it was not sent again. Retry on the card in the chat, or open the terminal.',
   'pln.preview': 'Message to send',
   'pln.toolong': 'This feedback is too large to send. Shorten or delete comments.',
   'pln.send': 'Send feedback',

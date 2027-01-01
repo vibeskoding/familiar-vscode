@@ -85,7 +85,6 @@ class PlanReviewPanel {
     if (!sessionId || !text) return false;
     const item = this.cards.planCard(entry, planKey(text));
     this.current = item ? planOf(sessionId, item) : { sessionId, key: planKey(text), original: text, text };
-    if (item) this.cards.markOpened(entry, item.id);
     if (this.panel) {
       this.panel.reveal(undefined, false);
       this.send().catch(NOOP);
@@ -152,7 +151,6 @@ class PlanReviewPanel {
     const open = this.cards.planCard(entry);
     if (open && planKey(open.request.toolInput.plan) !== this.current.key) {
       this.current = planOf(this.current.sessionId, open);
-      this.cards.markOpened(entry, open.id);
     } else {
       const shown = this.cards.planCard(entry, this.current.key);
       if (shown && shown.planText !== undefined) this.current = planOf(this.current.sessionId, shown);
@@ -171,7 +169,8 @@ class PlanReviewPanel {
     if (item && PENDING_STATES.includes(item.state)) {
       const autoMode = route === 'hook' ? this.cards.shownAutoMode(entry, item) : undefined;
       const edit = route === 'hook' && Boolean(item.planEdit);
-      return { status: 'pending', route, busy: item.state !== 'pending', cardId: item.id, autoMode, rev: item.planRev, edit, state: item.planNote || item.planSource };
+      // The text goes with its mark, both from the card at this moment: a restored tab never draws its saved text under a newer mark.
+      return { status: 'pending', route, busy: item.state !== 'pending', cardId: item.id, autoMode, text: item.planText, rev: item.planRev, edit, state: item.planNote || item.planSource };
     }
     const latest = entry && await this.latestPlan(entry).catch(NOOP);
     const same = latest && (planKey(latest.text) === this.current.key || (latest.use && latest.use.plan === this.current.key));
@@ -192,6 +191,8 @@ class PlanReviewPanel {
     const review = this.store.summary(sessionId, original);
     const { comments } = this.store.read(sessionId, key);
     Promise.resolve(this.panel.webview.postMessage({ type: 'show', session: sessionId, key, plan: text, ...(text === original ? {} : { original }), comments, review, ...shown })).catch(NOOP);
+    // The whole text is drawn here: a large plan's card may now be approved, for this text only.
+    if (cardId) this.cards.markOpened(entry, cardId, shown.rev);
   }
 
   /** A change of the comments or the note: the tab and the plan card show the same. */

@@ -199,6 +199,20 @@ test('answer: the first writer wins, the second is told it lost, and the file ho
   assert.deepEqual(fs.readdirSync(paths.decDir), [ID(1)], 'no temporary file is left');
 });
 
+test('withdraw: takes back a decision this spool wrote and nobody read; one already read stays read; another writer\'s is left alone', async () => {
+  const { spool, paths, seen } = await open();
+  const other = new HookSpool(paths.dir, { signer: SIGNER, windowId: 'other' });
+  const first = await shown(spool, paths, seen, ID(1));
+  assert.equal(await spool.answer(ID(1), ALLOW, first.digest, first.stamp), 'written');
+  assert.equal(await other.withdraw(ID(1)), true);
+  assert.equal(fs.existsSync(paths.dec(ID(1))), true, 'not the other window\'s to remove');
+  assert.equal(await spool.withdraw(ID(1)), true);
+  assert.deepEqual([fs.existsSync(paths.dec(ID(1))), spool.wrote(ID(1))], [false, false]);
+  assert.equal(await spool.answer(ID(1), ALLOW, first.digest, first.stamp), 'written', 'it can be written anew');
+  fs.unlinkSync(paths.dec(ID(1)));
+  assert.equal(await spool.withdraw(ID(1)), false, 'the hook has it');
+});
+
 test('answer: many writers at once, exactly one wins', async () => {
   const { spool, paths, seen } = await open();
   const first = await shown(spool, paths, seen, ID(7));

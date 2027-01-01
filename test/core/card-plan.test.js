@@ -43,6 +43,34 @@ test('reading it: text, no text to be had, or not a file that is read', { skip: 
   for (const name of ['soft.md', 'hard.md', 'two.md', 'folder.md']) assert.deepEqual(await readPlanFile(at(name)), { unsafe: true }, name);
 });
 
+test('reading it: only a Markdown file is opened, and never more than the bound plus one byte, whatever the size says', async () => {
+  const never = { constants: fs.constants, promises: { lstat: () => assert.fail('looked at'), open: () => assert.fail('opened') } };
+  for (const name of ['notes.txt', 'id_rsa', 'a.md.bak', 'A.MD']) assert.deepEqual(await readPlanFile(path.resolve('/work', name), never), { unsafe: true }, name);
+
+  const dir = h.tempDir('test-plan-bound-');
+  const file = path.join(dir, 'a.md');
+  fs.writeFileSync(file, 'x'.repeat(200000));
+  assert.deepEqual(await readPlanFile(file, fs, 200000), { text: 'x'.repeat(200000) }, 'the bound itself');
+  assert.deepEqual(await readPlanFile(file, fs, 199999), { unsafe: true }, 'one byte past it');
+
+  // A file that says it is empty and keeps giving bytes: the read still ends at the bound.
+  let given = 0;
+  let closed = false;
+  const endless = {
+    constants: fs.constants,
+    promises: {
+      lstat: async () => ({ isSymbolicLink: () => false }),
+      open: async () => ({
+        stat: async () => ({ isFile: () => true, nlink: 1, size: 0 }),
+        read: async (buffer, offset, length) => { given += length; return { bytesRead: length }; },
+        close: async () => { closed = true; },
+      }),
+    },
+  };
+  assert.deepEqual(await readPlanFile(file, endless, 100000), { unsafe: true });
+  assert.deepEqual([given, closed], [100001, true]);
+});
+
 const SID = '44444444-4444-4444-8444-444444444444';
 
 test('outcomes: a card\'s answer is found by its plan and time and wins over a hook line; a withdrawn one is gone; other windows read it', async () => {

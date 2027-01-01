@@ -52,7 +52,7 @@ shown as it is (no text) and is not approved.
 |---|---|
 | A `.md` file directly in `<config>/plans` | Reads it before every approval and after each change; offers "Edit plan" |
 | A file elsewhere (a `plansDirectory` setting moves the folder) | Reads it before every approval for the comparison; no "Edit plan" |
-| A symbolic or hard link, a folder or other non-file, a file past the request bound, a name that is not an absolute plain path | Refuses the approval, says so, offers the terminal |
+| A symbolic or hard link, a folder or other non-file, a file that is not `.md` or is past the request bound, a name that is not an absolute plain path | Refuses the approval, says so, offers the terminal |
 
 Not closed: between Familiar's last read and the CLI's read of an **unchanged** plan the file can still change (milliseconds). The CLI does the
 same without Familiar. Not run: a live session with a `plansDirectory` setting; the host side is covered by tests with a file outside

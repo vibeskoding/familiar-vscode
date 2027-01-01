@@ -406,7 +406,7 @@ hookTest('each kind of answer builds its own decision from the stored request', 
   assert.equal(sim.dec(no).behavior, 'deny');
 
   const plan = await sim.request('ExitPlanMode', { plan: '1. a\n2. b' });
-  await sim.send('card.answer', { id: plan, choice: 'approve' });
+  await sim.send('card.answer', { id: plan, choice: 'approve', rev: sim.last(plan).plan.rev });
   assert.deepEqual(sim.dec(plan).updatedInput, { plan: '1. a\n2. b' });
   await sim.consume(plan);
   assert.equal(sim.last(plan).outcome, 'Plan approved');
@@ -999,14 +999,14 @@ hookTest('large and raw cards (AR-6): Deny works at once, Allow is refused until
   assert.equal(sim.dec(denied).behavior, 'deny', 'Deny needs no reading');
 
   const bigPlan = await sim.request('ExitPlanMode', { plan: `1. a\n${'p'.repeat(300 * 1024)}` });
-  await sim.send('card.answer', { id: bigPlan, choice: 'approve' });
+  await sim.send('card.answer', { id: bigPlan, choice: 'approve', rev: sim.last(bigPlan).plan.rev });
   assert.equal(sim.dec(bigPlan), undefined, 'a long plan is not approved unread');
   await sim.send('card.answer', { id: bigPlan, choice: 'revise' });
   assert.equal(sim.dec(bigPlan).behavior, 'deny');
 
   const readPlan = await sim.request('ExitPlanMode', { plan: `1. b\n${'p'.repeat(300 * 1024)}` });
   await sim.send('card.open', { id: readPlan });
-  await sim.send('card.answer', { id: readPlan, choice: 'approve' });
+  await sim.send('card.answer', { id: readPlan, choice: 'approve', rev: sim.last(readPlan).plan.rev });
   assert.equal(sim.last(readPlan).state, 'sending', 'a long plan that was read is approved');
   assert.equal(sim.dec(readPlan).updatedInput.plan.length, 300 * 1024 + 5);
 

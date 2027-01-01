@@ -55,7 +55,11 @@ async function open({ records = REFUSED, settings, job } = {}) {
   await new Promise((resolve) => setImmediate(resolve));
   await t.panels.login.queue;
   await waitFor(() => [...t.panels.entries.values()].some((entry) => t.panels.recordsOf(entry).length === records.length), 'the records of the tab');
-  return { t, panel, sent, typed, watches, change, takeOut };
+  const rewrite = () => {
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ theme: 'dark' }));
+    fire('settings');
+  };
+  return { t, panel, sent, typed, watches, change, takeOut, rewrite };
 }
 
 const offers = (panel) => panel.got('composer.notice').filter((m) => m.action === 'retry');
@@ -77,6 +81,20 @@ test('after the login changed a refused turn is offered again, and Retry sends t
   }
 });
 
+test('a settings file written again with the same account, names and stored login offers nothing', async () => {
+  const { t, panel, rewrite } = await open({ settings: { theme: 'light' } });
+  try {
+    const before = t.panels.login.changedAt;
+    rewrite();
+    await waitFor(() => t.panels.login.changedAt > before, 'the change seen');
+    await t.panels.login.queue;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(offers(panel).length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('a turn that ended well gets no offer, and Retry sends nothing', async () => {
   const { t, panel, sent, change } = await open({ records: REFUSED.slice(0, 1) });
   try {
@@ -93,7 +111,7 @@ test('a turn that ended well gets no offer, and Retry sends nothing', async () =
 test('a session with a removed login says so with the way to a copy, once for the change, and is not offered a Retry', async () => {
   const job = { createdAt: '2020-01-01T10:00:00Z', providerEnv: { CLAUDE_BG_SESSION_CREDENTIAL: 'env-token' } };
   const { t, panel, sent, watches, change, takeOut } = await open({ settings: { env: { ANTHROPIC_AUTH_TOKEN: 'made-up' } }, job });
-  const lines = () => panel.got('composer.notice').filter((m) => m.action === 'fork');
+  const lines = () => panel.got('composer.notice').filter((m) => m.action === 'fork' && m.text);
   try {
     takeOut();
     await waitFor(() => lines().length > 0, 'the line');
@@ -104,6 +122,13 @@ test('a session with a removed login says so with the way to a copy, once for th
     await t.panels.login.queue;
     await new Promise((resolve) => setTimeout(resolve, 100));
     assert.deepEqual([lines().length, offers(panel).length, sent], [1, 0, []]);
+    // A page that comes back has nothing of the one before: the line is said again until it is closed.
+    panel.send({ v: 1, type: 'ready' });
+    await waitFor(() => lines().length === 2, 'the line on the new page');
+    panel.send({ v: 1, type: 'login.seen' });
+    panel.send({ v: 1, type: 'ready' });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(lines().length, 2);
   } finally {
     t.cleanup();
   }

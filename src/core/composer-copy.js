@@ -259,6 +259,7 @@ const COPY = Object.freeze({
   'login.old': 'This session still uses the old login. To use the new one, continue in a copy',
   'login.retry.offer': 'The login changed. The last message got no answer',
   'cmp.login.copy': 'Continue in a copy',
+  'cmp.login.close': 'Close',
   'cmp.login.retry': 'Retry',
   'account.section': 'Account',
   'account.email': 'Signed in as',

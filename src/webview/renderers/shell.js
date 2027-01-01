@@ -39,13 +39,13 @@ const classNames = (prefix, part) => (prefix ? `rnd-${part} ${prefix}-${part}` :
  * `{ enhance(figure, key), themeChanged() }` for one format. `spec`: `render(source, { width, kind, env })` (async), `strings` (copy keys
  * `aria`, `showPreview`, `showSource`, `drawing`, `error`, `expand`, `copy`; defaults are the generic ones), `prefix` (class prefix),
  * `themed` (redraw on a colour theme change), `onDemand(source)`
- * (true for a source whose drawing would hold the page: it starts at the source and a button, `strings.draw`, draws it), `open(result, source)` (replaces the preview panel as the full view), `role` of the preview box,
+ * (true for a source whose drawing would hold the page: it starts at the source and a button, `strings.draw`, draws it), `mark` (an icon that, with `strings.aria`, stands in the header while the drawing is shown), `open(result, source)` (replaces the preview panel as the full view), `role` of the preview box,
  * `editable` (the block's source view is the code box itself, with its own buttons: webview/code-block.js).
  * `trust` 'click' starts at the source and renders only on request; 'never' offers no preview.
  */
 function createShell({ spec, trust = 'inline', env }) {
   const { t, queue, resized } = env;
-  const { prefix, render, themed = false, open: openFull, role = 'group', onDemand = () => false, editable = false } = spec;
+  const { prefix, render, themed = false, open: openFull, role = 'group', onDemand = () => false, editable = false, mark } = spec;
   const strings = {
     aria: 'render.preview', showPreview: 'render.showPreview', showSource: 'render.showSource', drawing: 'render.drawing', draw: 'render.showPreview', error: 'render.error', expand: 'render.expand', copy: 'render.copy', ...spec.strings,
   };
@@ -106,6 +106,11 @@ function createShell({ spec, trust = 'inline', env }) {
     if (editable) {
       const actions = figure.querySelector(':scope > .code-head > .code-actions');
       actions.prepend(toggle, expand);
+      if (mark) {
+        const badge = markup(h('span', { class: 'rnd-mark' }), icon(mark));
+        badge.append(t(strings.aria));
+        figure.querySelector(':scope > .code-head > .code-lang').after(badge);
+      }
       figure.querySelector(':scope > .code-head').after(status, box);
     } else {
       prepare(figure, sourceEl, source);

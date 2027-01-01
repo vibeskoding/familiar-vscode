@@ -155,6 +155,20 @@ for (const where of ['another host', 'the viewer\'s own origin']) {
   });
 }
 
+// A tree that changes when it is written and read again brings a link past the tidying: the text renaming still takes its address.
+test('a link that only appears when the tidied page is read again opens no connection when it is pressed', { skip }, async () => {
+  attacker.hits.length = 0;
+  const { page, frame } = await showHtml(`<form><math><mtext></form><form><mglyph><style></math><a id="far-link" href="${attacker.origin}/mutated" ping="${attacker.origin}/ping" style="display:block">press me</a>`);
+  try {
+    assert.equal(await frame("Boolean(document.querySelector('#far-link'))"), true, 'the mutation happened');
+    await clickInFrame(page, frame, '#far-link');
+    await pause(page, 700);
+    assert.deepEqual(attacker.hits, []);
+  } finally {
+    await page.close();
+  }
+});
+
 // The safety does not rest on the parser that tidies the page: here the frame gets the source behind its policy without that step.
 test('with the tidying taken out, the frame still runs nothing, requests nothing, connects nowhere and refuses every navigation', { skip }, async () => {
   const { page, posted, send } = await openViewer(chrome, viewers, 'preview');
@@ -247,6 +261,18 @@ test('only an HTML page has the mobile toggle; Show source hides it with the zoo
   }
 });
 
+test('a page of a shape no real page has is shown as its source, with the reason', { skip }, async () => {
+  const { page, send } = await openViewer(chrome, viewers, 'preview');
+  try {
+    await send(htmlMessage('<b>'.repeat(100000)));
+    await page.waitFor("document.querySelector('.dgv-note').textContent", { what: 'the reason' });
+    assert.match(await page.evaluate("document.querySelector('.dgv-note').textContent"), /More than 5000 elements are nested/);
+    assert.equal(await page.evaluate("document.querySelector('.dgv-source').hidden || document.querySelector('.dgv-stage iframe') !== null"), false);
+  } finally {
+    await page.close();
+  }
+});
+
 test('a huge page is shown whole', { skip }, async () => {
   const rows = Array.from({ length: 20000 }, (_, i) => `<p style="margin: 0; padding-left: ${i % 7}px">row ${i} é 図</p>`).join('');
   const { page, frame } = await showHtml(rows);
@@ -274,6 +300,8 @@ test('a reply\'s html block starts at its source, shows the page on request unde
     await pause(page);
     assert.equal(await frame("getComputedStyle(document.querySelector('p')).color"), 'rgb(0, 128, 0)');
     assert.deepEqual(attacker.hits, []);
+    const mark = `${figure}.querySelector('.code-head > .rnd-mark')`;
+    assert.deepEqual(await page.evaluate(`[${mark}.textContent, Boolean(${mark}.querySelector('svg')), ${mark}.getBoundingClientRect().width > 0]`), ['HTML page', true, true], 'the box says it is a page');
     assert.ok(await page.evaluate("document.getElementById('tx-scroller').scrollWidth - document.getElementById('tx-scroller').clientWidth") <= 0);
     assert.deepEqual(await page.evaluate('window.__errors'), []);
     await page.evaluate(`${figure}.querySelector('[data-code="open"]').click(), true`);

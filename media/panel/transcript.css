@@ -1065,8 +1065,19 @@ figure.code.rnd {
   padding: 0;
 }
 
-figure.code.rnd[data-view="preview"] :is(.code-body, .code-wrap) {
+figure.code.rnd[data-view="preview"] :is(.code-body, .code-wrap),
+figure.code.rnd[data-view="source"] .rnd-mark {
   display: none;
+}
+
+.rnd-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--familiar-ui-space-s);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
+  white-space: nowrap;
 }
 
 figure.code.rnd[data-view="preview"] {

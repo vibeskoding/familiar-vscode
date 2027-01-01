@@ -31,12 +31,12 @@ const frameHead = (nonce) => `<!DOCTYPE html><meta charset="utf-8"><meta http-eq
 /**
  * What connects although the policy then refuses the request, as measured in Chrome (html-preview.test.js): a `link` hint (preconnect), a
  * nested frame, the `href` of a link that is pressed and its `ping`; the other elements that hold a document of their own, and
- * `attributionsrc`, go with them. An `href` that stays inside the page (`#id`) or holds its picture (`data:`) is kept.
+ * `attributionsrc`, go with them. An `href` that stays inside the page (`#id`) or holds its picture (`data:image/`) is kept.
  */
 const CONNECTING_TAGS = /<(link|iframe|frame|fencedframe|portal|object|embed)(?=[\s/>])/gi;
 /** An attribute starts after white space, a slash or the quote that closed the one before it; without a value it does nothing. */
 const CONNECTING_ATTRIBUTES = /(?<=[\s/"'])(?:ping|attributionsrc)(?=\s*=)/gi;
-const CONNECTING_ADDRESSES = /(?<=[\s/"':])href(?=\s*=(?!\s*["']?\s*(?:#|data:)))/gi;
+const CONNECTING_ADDRESSES = /(?<=[\s/"':])href(?=\s*=(?!\s*(?:["']\s*)?(?:#|data:image\/)))/gi;
 
 const inert = (name) => `&#${name.charCodeAt(0)};${name.slice(1)}`;
 

@@ -3,9 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const detectHtml = require('../../../../src/webview/renderers/html/detect');
 const { deviceFor, deviceSubject } = require('../../../../src/webview/renderers/html/frame');
-const { framed } = require('../../../../src/webview/renderers/html/document');
+const { framed, createPace } = require('../../../../src/webview/renderers/html/document');
 const { normalise } = require('../../../../src/webview/renderers/detect-input');
-const { unusualShape, MAX_DEPTH, MAX_ATTRIBUTES } = require('../../../../src/webview/renderers/html/shape');
 
 const kindOf = (input) => (detectHtml(normalise(input)) || {}).kind;
 
@@ -44,18 +43,13 @@ test('behind the frame\'s head and policy, what connects past a policy is rename
     '<a href="#top">x</a><a href = " #top">x</a><use xlink:href="#a"/><image href="data:image/png;base64,AA=="/>', 'a[href^="http"] { color: red } <a data-href="u">']) assert.equal(body(same), same);
 });
 
-test('a shape no real page has is told apart from a large or sloppy one, whatever its size', () => {
-  const attributes = (n) => `<p ${Array.from({ length: n }, (_, i) => `on${i}=1`).join(' ')}>x</p>`;
-  assert.equal(unusualShape(attributes(MAX_ATTRIBUTES)), undefined);
-  assert.deepEqual(unusualShape(attributes(MAX_ATTRIBUTES + 1)), { reason: 'attributes', limit: MAX_ATTRIBUTES });
-  assert.equal(unusualShape(Array.from({ length: MAX_ATTRIBUTES + 1 }, (_, i) => `<body a${i}>`).join('')).reason, 'attributes', 'body tags add up on one element');
-  assert.equal(unusualShape('<b>'.repeat(MAX_DEPTH)), undefined);
-  assert.deepEqual(unusualShape('<b>'.repeat(MAX_DEPTH + 1)), { reason: 'nested', limit: MAX_DEPTH });
-  assert.equal(unusualShape('<B></i>'.repeat(MAX_DEPTH + 1)).reason, 'nested', 'an end tag of another name closes nothing');
-  assert.equal(unusualShape('<div/>'.repeat(MAX_DEPTH + 1)).reason, 'nested', 'outside a drawing a slash closes nothing');
-  const many = MAX_DEPTH * 3;
-  for (const fine of [
-    '<p>open'.repeat(many), '<ul><li>a</ul>'.repeat(many), '<div><span></div>'.repeat(many), '<br><img src=x>'.repeat(many), `<svg>${'<path/>'.repeat(many)}</svg>`,
-    `<!--${'<b>'.repeat(many)}-->`, `<script>${'"<b>"'.repeat(many)}</script>`, `<style>${'<b>'.repeat(many)}</STYLE >`, `<p title="${'<b>'.repeat(many)}">`, 'x < 2 <= y '.repeat(many), '<', '',
-  ]) assert.equal(unusualShape(fine), undefined, fine.slice(0, 40));
+test('a step counts its own working time against the budget, not the turns it gives to others', async () => {
+  let clock = 0;
+  const step = createPace({ now: () => clock, pause: async () => { clock += 1000; }, budget: 100 });
+  clock += 40;
+  assert.equal(await step(), 40);
+  clock += 60;
+  assert.equal(await step(), 60);
+  clock += 1;
+  await assert.rejects(step(), (error) => error.reason === 'slow');
 });

@@ -8,9 +8,86 @@
 //
 // `tidy` is not a wall. A `srcdoc` document takes the policy of the page that makes it, which allows a style only with its nonce; a
 // page's styles apply only when its `<style>` elements carry it and its `style` attributes are rules of such an element. The browser's
-// inert parser is the one reliable way to do that, and it takes out what the walls would refuse anyway, so that nothing is even tried.
-// Its result goes into the frame's document and nowhere else. docs/chat-panel-decisions.md "D-HTML".
-// O(nodes + attribute and style characters).
+// own parser is the one reliable way to do that, on an inert document (no script, load or handler), and it takes out what the walls would
+// refuse anyway, so that nothing is even tried. Its result goes into the frame's document and nowhere else.
+//
+// There is no limit on size. The page is written into the parser in pieces and tidied in steps, with a look at the clock and a turn for
+// other work between them, so the panel keeps answering; a page that takes the browser longer than BUDGET_MS of work (nesting of tens of
+// thousands and the like) is not drawn. docs/chat-panel-decisions.md "D-HTML".
+// O(nodes + attribute and style characters) for a real page.
+
+/** Work one page may take before its source is shown instead: several times what a real page of 1 MB takes. */
+const BUDGET_MS = 5000;
+/** The length of a step that is aimed for: a piece that took longer is followed by a smaller one. */
+const STEP_MS = 100;
+const PIECE_CHARS = 16384;
+const MIN_PIECE_CHARS = 1024;
+/** Elements and attributes tidied between two looks at the clock. */
+const LOOK_EVERY = 2000;
+/** A real element has some tens of attributes; each is looked for among the others when one is removed. Read from the element. */
+const MAX_ATTRIBUTES = 1000;
+
+/** Why a page is not drawn: `render.html.<reason>` with `vars` says it. */
+class PageRefused extends Error {
+  constructor(reason, vars = {}) {
+    super(`the page is not drawn: ${reason}`);
+    Object.assign(this, { reason, vars });
+  }
+}
+
+/** A turn for other work, at once also in a tab that is in the background (where timers are slowed). */
+const nextTask = () => new Promise((resolve) => {
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => {
+    port1.close();
+    resolve();
+  };
+  port2.postMessage(undefined);
+});
+
+/** `step()` ends a piece of work: it counts its time against `budget`, gives other work its turn and resolves how long the piece took. */
+function createPace({ now = () => performance.now(), pause = nextTask, budget = BUDGET_MS } = {}) {
+  let spent = 0;
+  let since = now();
+  return async () => {
+    const took = now() - since;
+    spent += took;
+    if (spent > budget) throw new PageRefused('slow');
+    await pause();
+    since = now();
+    return took;
+  };
+}
+
+/** The inert document `source` is, parsed as one page is, piece by piece: a tag, an entity or a surrogate pair may be cut anywhere. */
+async function parse(source, step, largest = PIECE_CHARS) {
+  const doc = document.implementation.createHTMLDocument('');
+  doc.open();
+  let size = largest;
+  for (let at = 0; at < source.length;) {
+    doc.write(source.slice(at, at + size));
+    at += size;
+    const took = await step();
+    if (took > STEP_MS) size = Math.max(Math.min(MIN_PIECE_CHARS, largest), Math.ceil(size / 2));
+    else if (took < STEP_MS / 4) size = Math.min(largest, size * 2);
+  }
+  doc.close();
+  return doc;
+}
+
+/** `visit` each of `elements`, with a step every LOOK_EVERY elements and attributes. */
+async function inSteps(elements, step, visit) {
+  let weight = 0;
+  for (const element of elements) {
+    if (element.attributes.length > MAX_ATTRIBUTES) throw new PageRefused('attributes', { n: MAX_ATTRIBUTES });
+    weight += 1 + element.attributes.length;
+    visit(element);
+    if (weight >= LOOK_EVERY) {
+      weight = 0;
+      await step();
+    }
+  }
+}
 
 /** Elements that run, load, navigate or hold a second document; a `template` is never shown without a script (and may declare a shadow root). */
 const REMOVED = 'script, iframe, frame, frameset, object, embed, applet, portal, base, link, template, meta[http-equiv], [attributeName$="href"]';
@@ -75,29 +152,29 @@ function strip(element) {
  * A class and not an attribute selector, and one rule for equal declarations: the browser finds a class rule by its name, so a page of
  * many styled elements is not matched element by rule.
  */
-function styleAttributeRules(doc) {
+async function styleAttributeRules(doc, step) {
   const sheet = new CSSStyleSheet();
   sheet.insertRule('x{}');
   const declarations = sheet.cssRules[0].style;
   const classes = new Map();
-  for (const element of doc.querySelectorAll('[style]')) {
+  await inSteps(doc.querySelectorAll('[style]'), step, (element) => {
     declarations.cssText = element.getAttribute('style');
     element.removeAttribute('style');
     // Written into a style element: no text of a value may close it.
     const text = declarations.cssText.replaceAll('<', '\\3c ');
-    if (!text) continue;
+    if (!text) return;
     if (!classes.has(text)) classes.set(text, `familiar-style-${classes.size}`);
     element.classList.add(classes.get(text));
-  }
+  });
   return [...classes].map(([text, name]) => `.${name}${BOOST}{${text}}`).join('\n');
 }
 
 /** `source` as the page it is, with its styles made to apply and its scripts, addresses and loaders taken out. */
-function tidy(source, nonce) {
-  const doc = new DOMParser().parseFromString(source, 'text/html');
-  for (const element of doc.querySelectorAll(REMOVED)) element.remove();
-  for (const element of doc.querySelectorAll('*')) strip(element);
-  const rules = styleAttributeRules(doc);
+async function tidy(source, nonce, step) {
+  const doc = await parse(source, step);
+  await inSteps(doc.querySelectorAll(REMOVED), step, (element) => element.remove());
+  await inSteps(doc.querySelectorAll('*'), step, strip);
+  const rules = await styleAttributeRules(doc, step);
   if (rules) {
     const style = doc.createElement('style');
     style.textContent = rules;
@@ -107,7 +184,7 @@ function tidy(source, nonce) {
   return doc.documentElement.outerHTML;
 }
 
-/** The `srcdoc` of the frame for `source`; `nonce` is the page's own. */
-const htmlDocument = (source, nonce) => framed(tidy(source, nonce), nonce);
+/** The `srcdoc` of the frame for `source`; `nonce` is the page's own. Rejects with PageRefused for a page that is too much to read. */
+const htmlDocument = async (source, nonce, step = createPace()) => framed(await tidy(source, nonce, step), nonce);
 
-module.exports = { htmlDocument, framed };
+module.exports = { htmlDocument, framed, parse, createPace, PageRefused };

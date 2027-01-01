@@ -261,12 +261,12 @@ test('only an HTML page has the mobile toggle; Show source hides it with the zoo
   }
 });
 
-test('a page of a shape no real page has is shown as its source, with the reason', { skip }, async () => {
+test('a page that is too much to read is shown as its source, with the reason', { skip }, async () => {
   const { page, send } = await openViewer(chrome, viewers, 'preview');
   try {
     await send(htmlMessage('<b>'.repeat(100000)));
-    await page.waitFor("document.querySelector('.dgv-note').textContent", { what: 'the reason' });
-    assert.match(await page.evaluate("document.querySelector('.dgv-note').textContent"), /More than 5000 elements are nested/);
+    await page.waitFor("document.querySelector('.dgv-note').textContent.includes('too long')", { what: 'the reason', ms: 60000 });
+    assert.match(await page.evaluate("document.querySelector('.dgv-note').textContent"), /takes too long to read/);
     assert.equal(await page.evaluate("document.querySelector('.dgv-source').hidden || document.querySelector('.dgv-stage iframe') !== null"), false);
   } finally {
     await page.close();

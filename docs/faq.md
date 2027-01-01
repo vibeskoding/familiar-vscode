@@ -31,7 +31,7 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 - **The mode does not ask.** **Edit freely**, **Auto** and **Bypass** let some or all tools run without a question.
 - **A permission rule already allows it.** Type `/permissions` in the chat to see your allow rules.
-- **A hook of yours answered first.** A `PreToolUse` or `PermissionRequest` hook can allow or deny a request before you are asked, also the approval of a plan. Then there is no card to show. <!-- CHECK: hook notice --> Familiar's menu says so.
+- **A hook of yours answered first.** A `PreToolUse` or `PermissionRequest` hook can allow or deny a request before you are asked, also the approval of a plan. Then there is no card to show. The mode menu then says **A hook on this computer answers requests for you**.
 - **The session is not watched.** Click the shield button in the panel header.
 
 To find your own hook, see [No approval or plan card](troubleshooting.md#no-approval-or-plan-card).

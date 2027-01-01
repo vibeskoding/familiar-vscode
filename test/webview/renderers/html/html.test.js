@@ -38,6 +38,7 @@ test('behind the frame\'s head and policy, what connects past a policy is rename
   assert.equal(body('<iframe src=u></iframe><Frame><object data=u><embed><portal><fencedframe>'), '<x-iframe src=u></iframe><x-Frame><x-object data=u><x-embed><x-portal><x-fencedframe>');
   assert.equal(body('<a href="u"ping="v" PING = w/attributionsrc=x>'), '<a &#104;ref="u"&#112;ing="v" &#80;ING = w/&#97;ttributionsrc=x>');
   assert.equal(body('<a href="http://u">x</a><area HREF=u><a\nhref = \'//u\'><use xlink:href="u.svg#a">'), '<a &#104;ref="http://u">x</a><area &#72;REF=u><a\n&#104;ref = \'//u\'><use xlink:&#104;ref="u.svg#a">');
+  assert.equal(body('<set attributeName="href" to=u><ANIMATE/><animateMotion ><animateTransform><settings><animated>'), '<x-set attributeName="href" to=u><x-ANIMATE/><x-animateMotion ><x-animateTransform><settings><animated>');
   assert.equal(body('<a href="data:text/html,x"><a href=u#f>'), '<a &#104;ref="data:text/html,x"><a &#104;ref=u#f>');
   for (const same of ['<linked><iframes>', '<input name="shipping" value=1>', 'Send a ping to the host, mapping=1', '&lt;link&gt; and <a data-ping="u">',
     '<a href="#top">x</a><a href = " #top">x</a><use xlink:href="#a"/><image href="data:image/png;base64,AA=="/>', 'a[href^="http"] { color: red } <a data-href="u">']) assert.equal(body(same), same);

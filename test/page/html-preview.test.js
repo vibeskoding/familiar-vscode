@@ -169,6 +169,21 @@ test('a link that only appears when the tidied page is read again opens no conne
   }
 });
 
+// The same change of the tree brings an animation that sets a link's address.
+test('an animation that only appears when the tidied page is read again gives no link an address', { skip }, async () => {
+  attacker.hits.length = 0;
+  const { page, frame } = await showHtml(`<form><math><mtext></form><form><mglyph><style></math><svg width="200" height="40"><a id="far-link"><set attributeName="href" to="${attacker.origin}/animated"/><text y="30">press me</text></a></svg>`);
+  try {
+    assert.equal(await frame("Boolean(document.querySelector('#far-link'))"), true, 'the mutation happened');
+    assert.equal(await frame("document.querySelectorAll('set').length"), 0, 'nothing animates the address');
+    await clickInFrame(page, frame, '#far-link');
+    await pause(page, 700);
+    assert.deepEqual(attacker.hits, []);
+  } finally {
+    await page.close();
+  }
+});
+
 // The safety does not rest on the parser that tidies the page: here the frame gets the source behind its policy without that step.
 test('with the tidying taken out, the frame still runs nothing, requests nothing, connects nowhere and refuses every navigation', { skip }, async () => {
   const { page, posted, send } = await openViewer(chrome, viewers, 'preview');

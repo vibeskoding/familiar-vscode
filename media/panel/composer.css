@@ -1899,3 +1899,416 @@ body.vscode-high-contrast .cmp-box {
 .rw-choice.off {
   opacity: var(--familiar-disabled-opacity);
 }
+
+/* ----- the plugin tray and its button (webview/plugin-panel.js, plugin-blocks.js) -----
+   The tray comes out from behind the box: narrower than it, no lower edge, no gap, a surface one step off the page. It gives way before the box
+   does, takes a third of the panel at most and scrolls inside. */
+.plg {
+  --plg-quiet: color-mix(in srgb, var(--familiar-fg) var(--familiar-cmp-plg-quiet-share), transparent);
+  display: flex;
+  flex: 0 1000 auto;
+  min-height: var(--dock-floor-plugin, 0px);
+  margin: 0 var(--familiar-cmp-plg-inset) calc(0px - var(--familiar-divider-width));
+  overflow: hidden;
+  border: var(--familiar-divider-width) solid color-mix(in srgb, var(--familiar-fg) var(--familiar-cmp-plg-edge-share), transparent);
+  border-bottom: 0;
+  border-radius: var(--familiar-cmp-plg-radius) var(--familiar-cmp-plg-radius) 0 0;
+  background: color-mix(in srgb, var(--familiar-fg) var(--familiar-cmp-plg-surface-share), var(--familiar-bg));
+}
+
+body.vscode-high-contrast .plg {
+  --plg-quiet: color-mix(in srgb, var(--familiar-fg) var(--familiar-cmp-plg-ring-share), transparent);
+  border-color: var(--familiar-cmp-plg-contrast);
+  background: var(--familiar-bg);
+}
+
+body.vscode-high-contrast .plg-mark[data-state="waiting"] {
+  border-color: var(--familiar-fg);
+}
+
+.plg-in {
+  box-sizing: border-box;
+  container-type: inline-size;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--familiar-cmp-plg-gap);
+  min-width: 0;
+  max-height: var(--familiar-cmp-plg-max);
+  overflow-y: auto;
+  padding: var(--familiar-cmp-plg-pad-top) var(--familiar-cmp-plg-pad-x) var(--familiar-cmp-plg-pad-bottom);
+  scrollbar-gutter: stable both-edges;
+  line-height: var(--familiar-tx-body-line);
+}
+
+.plg-in:focus-visible,
+.plg-btn:focus-visible,
+.plg-toggle:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(0px - var(--familiar-focus-width));
+}
+
+.plg-in > * {
+  flex: none;
+  margin: 0;
+}
+
+.plg-in > h3 {
+  font: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.plg-in > p {
+  color: var(--familiar-muted);
+  overflow-wrap: anywhere;
+}
+
+.plg-m {
+  color: var(--familiar-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.plg-mark {
+  display: inline-block;
+  box-sizing: border-box;
+  flex: none;
+  width: var(--familiar-cmp-plg-mark);
+  height: var(--familiar-cmp-plg-mark);
+  border-radius: 50%;
+}
+
+.plg-mark[data-state="done"],
+.plg-seg i[data-state="done"] { background: var(--familiar-green); }
+.plg-mark[data-state="running"],
+.plg-seg i[data-state="running"] { background: var(--familiar-activity); }
+.plg-mark[data-state="failed"],
+.plg-seg i[data-state="failed"] { background: var(--familiar-error); }
+.plg-mark[data-state="warning"],
+.plg-seg i[data-state="warning"] { background: var(--familiar-warning); }
+.plg-mark[data-state="paused"] { background: color-mix(in srgb, var(--familiar-fg) var(--familiar-cmp-plg-ring-share), transparent); }
+.plg-mark[data-state="waiting"] { border: var(--familiar-cmp-plg-ring) solid color-mix(in srgb, var(--familiar-fg) var(--familiar-cmp-plg-ring-share), transparent); }
+
+/* The summary: one line; in a narrow tray the segments take a line of their own. */
+.plg-sum,
+.plg-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-cmp-plg-sum-gap);
+}
+
+.plg-sum b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.plg-seg {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--familiar-cmp-plg-seg-gap);
+  min-width: var(--familiar-cmp-plg-seg-least);
+}
+
+.plg-seg i {
+  flex: 1;
+  height: var(--familiar-cmp-plg-track);
+  border-radius: var(--familiar-cmp-plg-track-radius);
+  background: var(--plg-quiet);
+}
+
+.plg-counts {
+  display: flex;
+  gap: var(--familiar-cmp-plg-col-gap);
+  font-variant-numeric: tabular-nums;
+}
+
+.plg-counts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-cmp-plg-count-gap);
+  color: var(--familiar-muted);
+}
+
+.plg-rest {
+  display: flex;
+  gap: var(--familiar-cmp-plg-sum-gap);
+  margin-inline-start: auto;
+}
+
+.plg-track {
+  appearance: none;
+  flex: 1 1 auto;
+  min-width: var(--familiar-cmp-plg-seg-least);
+  height: var(--familiar-cmp-plg-track);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--familiar-cmp-plg-track-radius);
+  background: var(--plg-quiet);
+}
+
+.plg-track::-webkit-progress-bar {
+  background: transparent;
+}
+
+.plg-track::-webkit-progress-value {
+  border-radius: var(--familiar-cmp-plg-track-radius);
+  background: var(--familiar-cmp-plg-bar);
+}
+
+/* A table: the words take the free width, numbers and measures only their own; a table of words only has equal columns. */
+.plg-scroll {
+  overflow-x: auto;
+}
+
+.plg-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.plg-table :is(th, td) {
+  padding: 0 0 var(--familiar-cmp-plg-row-gap);
+  padding-inline-start: var(--familiar-cmp-plg-col-gap);
+  overflow-wrap: break-word;
+  text-align: start;
+  vertical-align: top;
+}
+
+.plg-table tr > :first-child {
+  padding-inline-start: 0;
+}
+
+.plg-table th {
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+  font-weight: normal;
+  line-height: var(--familiar-ui-small-line);
+  vertical-align: bottom;
+}
+
+.plg-table :is(.plg-m, .plg-mc) {
+  width: 1%;
+  white-space: nowrap;
+  text-align: end;
+}
+
+.plg-table .plg-m + .plg-measure {
+  padding-inline-start: var(--familiar-cmp-plg-measure-gap);
+}
+
+.plg-table .plg-mc .plg-mark {
+  display: block;
+  margin-top: var(--familiar-cmp-plg-mark-top);
+}
+
+.plg-table tr:is([data-state="done"], [data-state="waiting"]) > td,
+.plg-tiles > li:is([data-state="done"], [data-state="waiting"]) > span {
+  color: var(--familiar-muted);
+}
+
+.plg-table.plg-even {
+  table-layout: fixed;
+}
+
+.plg-table.plg-even :is(th, td) {
+  overflow-wrap: anywhere;
+}
+
+.plg-table.plg-even th {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+@container (max-width: 420px) {
+  .plg-sum {
+    flex-wrap: wrap;
+    row-gap: var(--familiar-cmp-plg-chip-gap);
+  }
+
+  .plg-sum > :is(.plg-seg, .plg-track) {
+    order: 9;
+    flex-basis: 100%;
+  }
+
+  .plg-table .plg-m + .plg-measure {
+    padding-inline-start: var(--familiar-cmp-plg-col-gap);
+  }
+}
+
+/* The narrowest trays give the words of a table what the gaps took. */
+@container (max-width: 260px) {
+  .plg-table :is(th, td),
+  .plg-table .plg-m + .plg-measure {
+    padding-inline-start: var(--familiar-cmp-plg-chip-gap);
+  }
+
+  .plg-table tr > :first-child {
+    padding-inline-start: 0;
+  }
+}
+
+/* Tiles: as many on a line as fit the longest one. */
+.plg-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--plg-tile, 100%)), 1fr));
+  gap: var(--familiar-cmp-plg-row-gap) var(--familiar-cmp-plg-tile-gap);
+  padding: 0;
+  list-style: none;
+}
+
+.plg-tiles > li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--familiar-cmp-plg-col-gap);
+  min-width: 0;
+}
+
+.plg-tiles .plg-mark {
+  align-self: center;
+}
+
+.plg-tiles span:not(.plg-m) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plg-tiles .plg-measure {
+  margin-inline-start: auto;
+}
+
+.plg-tiles .plg-measure ~ .plg-measure {
+  margin-inline-start: 0;
+}
+
+.plg-list {
+  padding: 0;
+  list-style: none;
+}
+
+:is(.plg-list, .plg-tiles) > li[data-level="1"], .plg-table tr[data-level="1"] > .plg-mc + td { padding-inline-start: var(--familiar-cmp-plg-level); }
+:is(.plg-list, .plg-tiles) > li[data-level="2"], .plg-table tr[data-level="2"] > .plg-mc + td { padding-inline-start: calc(2 * var(--familiar-cmp-plg-level)); }
+:is(.plg-list, .plg-tiles) > li[data-level="3"], .plg-table tr[data-level="3"] > .plg-mc + td { padding-inline-start: calc(3 * var(--familiar-cmp-plg-level)); }
+:is(.plg-list, .plg-tiles) > li[data-level="4"], .plg-table tr[data-level="4"] > .plg-mc + td { padding-inline-start: calc(4 * var(--familiar-cmp-plg-level)); }
+
+.plg-pairs {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--familiar-cmp-plg-pair-gap);
+}
+
+.plg-pairs > div {
+  display: flex;
+  gap: var(--familiar-cmp-plg-gap);
+  min-width: 0;
+}
+
+.plg-pairs dt {
+  color: var(--familiar-muted);
+}
+
+.plg-pairs dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.plg-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--familiar-cmp-plg-chip-gap);
+}
+
+.plg-btn {
+  height: var(--familiar-cmp-plg-chip-height);
+  padding: 0 var(--familiar-cmp-plg-chip-pad);
+  border: var(--familiar-divider-width) solid var(--plg-quiet);
+  border-radius: var(--familiar-cmp-plg-chip-radius);
+  background: none;
+  color: var(--familiar-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.plg-btn:hover {
+  background: var(--familiar-cmp-plg-hover);
+}
+
+body.vscode-high-contrast .plg-btn {
+  border-color: var(--familiar-cmp-plg-contrast);
+}
+
+/* What is of no known shape, as the terminal draws it: its columns and colours, scrolling sideways. */
+.plg-in > .plg-drawn {
+  overflow-x: auto;
+  font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
+  white-space: pre;
+  text-align: start;
+}
+
+.plg-toggle {
+  position: absolute;
+  top: var(--familiar-cmp-plg-toggle-inset);
+  inset-inline-end: var(--familiar-cmp-plg-toggle-inset);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--familiar-cmp-plg-chip-gap);
+  min-width: var(--familiar-target-min);
+  height: var(--familiar-target-min);
+  padding: 0 var(--familiar-ui-space-s);
+  border: 0;
+  border-radius: var(--familiar-ui-control-radius);
+  background: none;
+  color: var(--familiar-muted);
+  font: inherit;
+  font-size: var(--familiar-cmp-small-size);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.plg-toggle:hover {
+  background: var(--familiar-cmp-plg-hover);
+}
+
+.plg-toggle[aria-pressed="true"] {
+  color: var(--familiar-fg);
+}
+
+.plg-toggle .plg-fill {
+  opacity: 0;
+}
+
+.plg-toggle[aria-pressed="true"] .plg-fill {
+  opacity: var(--familiar-cmp-plg-fill-opacity);
+}
+
+.cmp-box[data-plugin] > :is(.cmp-chips, .cmp-shell, .cmp-text) {
+  padding-inline-end: var(--familiar-cmp-plg-room);
+}
+
+.cmp-box[data-plugin="share"] > :is(.cmp-chips, .cmp-shell, .cmp-text) {
+  padding-inline-end: var(--familiar-cmp-plg-room-share);
+}
+
+/* Forced colours drop backgrounds: the marks and bars say their own, and failed and warning differ by shape. */
+@media (forced-colors: active) {
+  .plg-mark,
+  .plg-seg i,
+  .plg-track {
+    forced-color-adjust: none;
+  }
+
+  .plg-mark[data-state="done"],
+  .plg-seg i:is([data-state="done"], [data-state="failed"], [data-state="warning"]) { background: CanvasText; }
+  .plg-mark[data-state="running"],
+  .plg-seg i[data-state="running"] { background: Highlight; }
+  .plg-mark:is([data-state="failed"], [data-state="warning"]) { border-radius: 0; background: CanvasText; }
+  .plg-mark[data-state="warning"] { transform: rotate(45deg); }
+  .plg-mark[data-state="paused"] { background: GrayText; }
+  .plg-mark[data-state="waiting"] { border-color: CanvasText; }
+  .plg-seg i:is([data-state="waiting"], [data-state="paused"]) { background: GrayText; }
+  .plg-track { border: var(--familiar-divider-width) solid CanvasText; background: Canvas; }
+  .plg-track::-webkit-progress-value { background: Highlight; }
+}

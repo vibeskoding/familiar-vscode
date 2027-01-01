@@ -234,8 +234,7 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
   </div>
   <div class="dock" id="dock">
     ${cardHtml((key) => cardText[key])}
-    ${transcript ? pluginMarkup(t) : ''}
-    ${composerHtml(t)}
+    ${composerHtml(t, transcript ? pluginMarkup(t) : undefined)}
   </div>
   ${dirsDialog(t)}
 </div>
@@ -249,18 +248,17 @@ ${historyUri === undefined ? '' : `<script nonce="${nonce}" src="${historyUri}">
 }
 
 /**
- * The plugin panel above the message box (webview/plugin-panel.js fills it, and shows it while there is one). Its header folds it to one line;
- * the button at the right opens the session in a terminal. Not a live region: it changes as often as a plugin draws.
+ * The plugin tray and its button (webview/plugin-panel.js fills the tray, and shows both while there is something to show). The button stands at
+ * the corner of the message box and the tray comes out from behind it. Not a live region: it changes as often as a plugin draws.
  */
 function pluginMarkup(t) {
-  const title = escapeHtml(t('plugin.title') || '');
-  return `<section class="plugin-panel" id="plugin-panel" aria-label="${title}" hidden>
-      <div class="plugin-top">
-        <button type="button" class="plugin-head" aria-expanded="true" aria-controls="plugin-body">${svg('chevron-down', 'plugin-fold')}${svg('cv-plug', 'plugin-mark')}<span class="sr-only plugin-name" hidden>${title}: </span><span class="plugin-title">${title}</span></button>
-        ${iconButton({ id: 'plugin-open', icon: 'terminal', label: t('plugin.terminal'), extra: ' data-plugin-open' }).replace('class="icon-button', 'class="icon-button plugin-open')}
-      </div>
-      <div class="plugin-body" id="plugin-body" role="group" aria-label="${title}" tabindex="0"></div>
-    </section>`;
+  const copy = (key) => escapeHtml(t(key) || '');
+  return {
+    tray: `<section class="plg" id="plugin-panel" aria-label="${copy('plugin.title')}" data-button="${copy('plugin.button')}" hidden>
+    <div class="plg-in" role="group" aria-label="${copy('plugin.title')}" tabindex="0"></div>
+  </section>`,
+    toggle: `<button type="button" class="plg-toggle" id="plg-toggle" aria-controls="plugin-panel" aria-pressed="true" data-show="${copy('plugin.show')}" data-hide="${copy('plugin.hide')}" hidden><span class="plg-share" hidden></span><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" d="M3.5 2.5h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM2.5 7.5h11"/><path class="plg-fill" fill="currentColor" d="M3 3h10v4.5H3z"/></svg></button>`,
+  };
 }
 
 /**

@@ -12,15 +12,17 @@ function button({ id, icon, label, cls = 'cmp-btn', extra = '', text = '' }) {
   return `<button type="button" class="${cls}" id="${id}" aria-label="${esc(label)}" title="${esc(label)}"${extra}>${icon ? use(icon) : ''}${text}</button>`;
 }
 
-/** The composer region as HTML. `t(key)` is the copy lookup. O(1): a fixed amount of markup. */
-function composerHtml(t) {
+/** The composer region as HTML. `t(key)` is the copy lookup; `plugin` the tray behind the box and its button, when the page has them. O(1): a fixed amount of markup. */
+function composerHtml(t, { tray = '', toggle = '' } = {}) {
   return `<footer class="composer-region" id="composer-region">
   <div class="cmp-notice" id="cmp-notice" role="status" aria-live="polite" hidden></div>
+  ${tray}
   <div class="cmp-box" id="cmp-box" data-border="rest" data-working="false">
     <div class="cmp-chips" id="cmp-chips" hidden></div>
     <div class="cmp-sr" id="cmp-shell-live" role="status" aria-live="polite"></div>
     <div class="cmp-shell" id="cmp-shell" hidden>${use('terminal')}<span class="cmp-shell-label">${esc(t('cmp.shell'))}</span><span class="cmp-shell-note" id="cmp-shell-note"></span></div>
     <textarea class="cmp-text" id="cmp-text" rows="1" spellcheck="false" autocomplete="off" aria-label="${esc(t('cmp.box.aria'))}" placeholder="${esc(t('cmp.placeholder'))}" data-placeholder="${esc(t('cmp.placeholder'))}" data-placeholder-queue="${esc(t('cmp.placeholder.queue'))}" aria-autocomplete="list" aria-controls="cmp-pop"></textarea>
+    ${toggle}
     <div class="cmp-size" id="cmp-size" hidden></div>
     <div class="cmp-footer" id="cmp-footer">
       ${button({ id: 'cmp-add', icon: 'add', label: t('cmp.add') })}

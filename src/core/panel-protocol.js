@@ -306,8 +306,8 @@ const OUTBOUND = Object.freeze({
   // The reply being written, read from the session's screen (empty: none). `transcript.init` and `transcript.append` carry it too, so record and preview swap in one step.
   // `held` (`previewHeld` there): the text stops before a table that is still being written.
   'transcript.preview': { text: { string: MAX_TEXT_CHARS }, held: { optional: 'boolean' } },
-  // What plugins of the CLI draw above its input box, as blocks (plugin-panel.js); none: no panel. `folded` is the user's choice for every chat.
-  'transcript.pluginPanel': { blocks: { array: 'object', max: MAX_PANEL_BLOCKS }, summary: { string: 400 }, folded: 'boolean' },
+  // What plugins of the CLI draw above its input box, as blocks (plugin-panel.js); none: no tray. `folded`: the user hid it, for every chat.
+  'transcript.pluginPanel': { blocks: { array: 'object', max: MAX_PANEL_BLOCKS }, folded: 'boolean', brief: { optional: 'object' } },
   'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } }, text: { string: MAX_CLIP_CHARS } },
   'transcript.imageData': { ...ITEM, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
   // WP3 and WP4 (docs/rendering.md).

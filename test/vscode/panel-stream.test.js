@@ -324,8 +324,9 @@ test('the size of the session\'s terminal is read at most 12 times a minute: eac
   stream.dispose();
 });
 
-const PANEL = Object.freeze({ blocks: [{ kind: 'drawn', text: '1/6 · 16%' }], summary: '1/6 · 16%' });
-const panels = (s) => s.posts.filter((p) => p.type === 'transcript.pluginPanel').map((p) => p.summary);
+const said = (text) => ({ counts: [], text });
+const PANEL = Object.freeze({ blocks: [{ kind: 'drawn', text: '1/6 · 16%' }], brief: said('1/6 · 16%') });
+const panels = (s) => s.posts.filter((p) => p.type === 'transcript.pluginPanel').map((p) => p.brief?.text ?? '');
 
 /** A tab with a reader that has read a plugin panel. */
 async function panelled(options) {
@@ -399,7 +400,7 @@ test('on a CLI version not tested yet, and from a stopped reader, there is no pl
   assert.deepEqual([panels(s), e.pluginPanel], [[], undefined]);
   const stopped = await panelled();
   stopped.stream.drop(stopped.e);
-  stopped.readers[0].onPanel({ ...PANEL, summary: 'late' });
+  stopped.readers[0].onPanel({ ...PANEL, brief: said('late') });
   assert.deepEqual([panels(stopped), stopped.e.pluginPanel], [['1/6 · 16%'], undefined]);
 });
 
@@ -435,7 +436,7 @@ test('a tab opened on a session at rest reads its screen once, and again only a 
 });
 
 test('the end of a turn reads the screen once more; a read that shows no panel takes it away, one that cannot tell keeps it', async () => {
-  let answer = { ...PANEL, summary: 'after the turn' };
+  let answer = { ...PANEL, brief: said('after the turn') };
   const s = resting({ answer: async () => answer });
   s.e.working = true;
   s.stream.sync(s.e);
@@ -447,7 +448,7 @@ test('the end of a turn reads the screen once more; a read that shows no panel t
   assert.deepEqual(panels(s), ['1/6 · 16%', 'after the turn']);
   answer = undefined;
   await s.stream.lookOnce(s.e);
-  assert.equal(s.e.pluginPanel.summary, 'after the turn');
+  assert.equal(s.e.pluginPanel.brief.text, 'after the turn');
   answer = null;
   await s.stream.lookOnce(s.e);
   assert.deepEqual([panels(s).at(-1), s.e.pluginPanel], ['', undefined]);

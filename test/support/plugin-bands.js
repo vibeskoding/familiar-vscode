@@ -5,13 +5,13 @@ const BOLD = (text) => `\u001b[1m${text}\u001b[22m`;
 
 const BANDS = Object.freeze([
   ['progress-table', ['┌─────┬──────────────────┬──────────┬───────┐', '│  #  │       Step       │   Left   │ Status│', '├─────┼──────────────────┼──────────┼───────┤', '│ 1   │ Read the config  │ 0m/2m    │ ✅    │', '├─────┼──────────────────┼──────────┼───────┤', '│ 2   │ Write the parser │ ~5m/6m   │ 🔄    │', '└─────┴──────────────────┴──────────┴───────┘'], ['table']],
-  ['music-player', [BOLD('Now playing'), 'Title: Nocturne in E-flat', 'Artist: Frédéric Chopin', '[##########------------] 45%', '[ prev ]  [ pause ]  [ next ]'], ['heading', 'pairs', 'bar', 'drawn']],
-  ['ci-status', ['CI for feat/mod-band', '✓ lint          12s', '✓ unit          1m 04s', '✗ page          2m 11s', '2 of 3 jobs passed'], ['text', 'table', 'text']],
+  ['music-player', [BOLD('Now playing'), 'Title: Nocturne in E-flat', 'Artist: Frédéric Chopin', '[##########------------] 45%', '[ prev ]  [ pause ]  [ next ]'], ['heading', 'pairs', 'bar', 'buttons']],
+  ['ci-status', ['CI for feat/mod-band', '✓ lint          12s', '✓ unit          1m 04s', '✗ page          2m 11s', '2 of 3 jobs passed'], ['heading', 'table', 'text']],
   ['git-status', ['branch: feat/mod-band', 'ahead: 3', ' M src/core/plugin-panel.js', '?? test/support/plugin-bands.js'], ['pairs', 'drawn']],
-  ['pomodoro', ['Pomodoro 2 of 4', 'Focus ████████████░░░░░░░░ 14:32', '☑ Draft the guide', '☐ Record the decision'], ['text', 'bar', 'list']],
-  ['token-graph', ['tokens per turn', '  8k ┤        ╭─╮', '  4k ┤   ╭────╯ ╰──╮', '   0 ┼───╯           ╰───', '     └──────────────────'], ['text', 'drawn']],
+  ['pomodoro', ['Pomodoro 2 of 4', 'Focus ████████████░░░░░░░░ 14:32', '☑ Draft the guide', '☐ Record the decision'], ['heading', 'bar', 'table']],
+  ['token-graph', ['tokens per turn', '  8k ┤        ╭─╮', '  4k ┤   ╭────╯ ╰──╮', '   0 ┼───╯           ╰───', '     └──────────────────'], ['heading', 'drawn']],
   ['kanban', ['TODO        DOING       DONE', 'docs        parser      reader', 'release     tests       fixtures'], ['table']],
-  ['japanese', ['ビルドの状態 ✅', '・テスト 12件成功', '・警告 0件', '🎉 完了しました 🎉'], ['text', 'drawn']],
+  ['japanese', ['ビルドの状態 ✅', '・テスト 12件成功', '・警告 0件', '🎉 完了しました 🎉'], ['heading', 'drawn']],
   ['rtl', ['مرحبا بكم في لوحة الحالة', 'שלום עולם, הבנייה הצליחה'], ['text', 'text']],
   ['long-line', [`deploy ${'https://example.com/a-very-long-address-that-never-ends/'.repeat(4)}`], ['text']],
   ['one-glyph', ['●'], ['drawn']],

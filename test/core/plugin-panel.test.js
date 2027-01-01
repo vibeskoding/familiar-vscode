@@ -13,10 +13,13 @@ const f = require('./screen-fixture');
 const plain = (text) => text.replace(/\u001b\[[0-9;]*m/g, '');
 const asLines = (rows) => rows.map((row) => ({ text: plain(row), ansi: row, bold: /^\u001b\[1m[^\u001b]*\u001b\[22m$/.test(row) }));
 
+const glyphOf = (cell) => (typeof cell === 'string' ? cell : cell.glyph);
+
 /** Every string a block shows, in the order it shows them. */
 function shownTexts(block) {
   const said = {
-    table: () => [...(block.head || []), ...block.rows.flat()],
+    table: () => [...(block.head || []), ...block.rows.flat(), ...(block.summary ? block.summary.cells : [])].map(glyphOf),
+    buttons: () => block.labels,
     bar: () => [block.before, block.after],
     list: () => block.items.map((item) => item.text),
     pairs: () => block.items.flatMap((item) => [item.key, item.value]),
@@ -26,7 +29,7 @@ function shownTexts(block) {
 }
 
 /** What only draws: box lines and blocks, the pipes and rules of a table, the run of a progress bar. */
-const DRAWING = /^[ \t]*[|+]?[ \t]*:?-{3,}[-:|+ \t]*$|\[[#=>]*[-.· ]*\]|[\u2500-\u25FF|]/g;
+const DRAWING = /^[ \t]*[|+]?[ \t]*:?-{3,}[-:|+ \t]*$|\[[#=>]*[-.·]+\]|\[[#=>]+[-.· ]*\]|\[ {3,}\]|\[ (?=[^\]\s])|(?<=[^[\s]) \](?=\s|$)|[\u2500-\u257F\u2580-\u259F\u25A0\u25A1\u25B0\u25B1|]/g;
 const wordsOf = (texts) => texts.flatMap((text) => text.replace(DRAWING, ' ').split(/\s+/)).filter(Boolean);
 
 /** The words shown are the words of the rows: none lost, none added, the same order. */
@@ -59,14 +62,20 @@ for (const [name, rows, kinds] of BANDS) {
 test('the captured bands: a list, the CLI\'s warning under it left out; a table, the CLI\'s notice under it left out; the totals are the one line', async () => {
   const list = await panelOf(sample('band-120'), 120);
   assert.deepEqual(list.blocks.map((block) => block.kind), ['drawn', 'table']);
-  assert.deepEqual([list.blocks[1].rows[0], list.blocks[1].rows[1]], [['✅ Read the config', '', ''], ['🔄 Write the parser', '~6m', '12:55']]);
+  assert.deepEqual(list.blocks[1].columns.map((column) => column.kind), ['state', 'text', 'measure', 'measure']);
+  assert.deepEqual([list.blocks[1].rows[0], list.blocks[1].rows[1]], [[{ state: 'done', glyph: '✅' }, 'Read the config', '', ''], [{ state: 'running', glyph: '🔄' }, 'Write the parser', '~6m', '12:55']]);
   assert.doesNotMatch(JSON.stringify(list.blocks), /connectors/);
-  assert.equal(list.summary, '⏳ Review, Release (2) ~7m 13:05');
+  assert.equal(list.brief.text, '⏳ Review, Release (2) ~7m 13:05');
   for (const name of ['table-110', 'table-working-110']) {
     const panel = await panelOf(sample(name), 110);
     assert.deepEqual(panel.blocks.map((block) => block.kind), ['table'], name);
-    assert.deepEqual([panel.blocks[0].head, panel.blocks[0].rows.length], [['#', 'Langkah', 'Sisa', 'Selesai', 'Status'], 6]);
-    assert.equal(panel.summary, '✅ 1 · 🔄 2 · ⏳ 3 · 16% · ~15m/16m · 13:05 · 🔄');
+    const [table] = panel.blocks;
+    assert.deepEqual([table.head, table.rows.length], [['#', 'Langkah', 'Sisa', 'Selesai', 'Status'], 5]);
+    assert.deepEqual(table.columns, [{ kind: 'index', align: 'end' }, { kind: 'text', align: 'start' }, { kind: 'measure', align: 'end' }, { kind: 'measure', align: 'end' }, { kind: 'state', align: 'center' }]);
+    assert.deepEqual([table.rows[0][4], table.rows[3][4]], [{ state: 'done', glyph: '✅' }, { state: 'waiting', glyph: '⏳' }]);
+    assert.deepEqual([table.summary.percent, table.summary.counts], [16, [{ state: 'done', glyph: '✅', count: 1 }, { state: 'running', glyph: '🔄', count: 2 }, { state: 'waiting', glyph: '⏳', count: 3 }]]);
+    assert.deepEqual(panel.brief, { percent: 16, counts: table.summary.counts, text: '✅ 1 · 🔄 2 · ⏳ 3 · 16% · ~15m/16m · 13:05 · 🔄' });
+    assert.deepEqual([table.summary.rest, table.summary.mark], [['~15m/16m', '13:05'], { state: 'running', glyph: '🔄' }]);
     assert.doesNotMatch(JSON.stringify(panel.blocks), /tmux/);
   }
 });
@@ -99,10 +108,30 @@ test('words that look like a reply, a prompt or markup are the panel\'s own word
 test('a check list in columns is a table without lines, its indent kept; columns that do not agree stay as drawn', () => {
   const [grid] = understand(asLines(['✓ lint      12s', '  ✗ unit    1m 04s', '✅ page     2m']));
   assert.deepEqual([grid.kind, grid.head, grid.levels], ['table', null, [0, 1, 0]]);
-  assert.deepEqual(grid.rows.map((row) => row[1]), ['12s', '1m 04s', '2m']);
+  assert.deepEqual(grid.columns.map((column) => column.kind), ['state', 'text', 'measure']);
+  assert.deepEqual(grid.rows.map((row) => [row[0].state, row[1], row[2]]), [['done', 'lint', '12s'], ['failed', 'unit', '1m 04s'], ['done', 'page', '2m']]);
   const ragged = understand(asLines(['- a        1', '- bb            2']));
   assert.deepEqual(ragged.map((block) => block.kind), ['drawn']);
   assert.deepEqual(understand(asLines(['key: two  values'])).map((block) => block.kind), ['drawn']);
+});
+
+test('a column is what its cells say it is, never what its head says', () => {
+  const kinds = (rows) => understand(asLines(rows))[0].columns.map((column) => column.kind);
+  assert.deepEqual(kinds(['State | # | Time', '--- | --- | ---', 'write the guide | soon | 5 files', 'read | 2 | now']), ['text', 'text', 'text']);
+  assert.deepEqual(kinds(['a | b | c | d', '--- | --- | --- | ---', '1 | done | 1.5 GB | +12', '2-4 | failed | ~5m/6m | 13:05']), ['index', 'state', 'measure', 'measure']);
+});
+
+test('the row under a rule of its own sums up the rows; so does a last row with no number where the others have one', () => {
+  const [ruled] = understand(asLines(['name | done', '--- | ---', 'a | 1', 'b | 2', '--- | ---', 'both | 100%']));
+  assert.deepEqual([ruled.rows.length, ruled.summary.cells, ruled.summary.percent], [2, ['both', '100%'], 100]);
+  const [unnumbered] = understand(asLines(['# | step', '--- | ---', '1 | a', '2 | b', '  | 50% of 80%']));
+  assert.deepEqual([unnumbered.rows.length, unnumbered.summary.percent, unnumbered.summary.counts], [2, undefined, []]);
+});
+
+test('drawn buttons are their labels; a checkbox is not one', () => {
+  assert.deepEqual(understand(asLines(['[ prev ]  [ pause ]  [ next ]']))[0], { kind: 'buttons', labels: ['prev', 'pause', 'next'] });
+  assert.deepEqual(understand(asLines(['1: Open  2: Close']))[0], { kind: 'buttons', labels: ['1: Open', '2: Close'] });
+  assert.deepEqual(understand(asLines(['[ ] one', '[x] two']))[0].rows.map((row) => row[0].state), ['waiting', 'done']);
 });
 
 test('more rows than the CLI gave its band are said as it says it', () => {

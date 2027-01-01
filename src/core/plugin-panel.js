@@ -2,7 +2,8 @@
 // A plugin panel: what plugins of the CLI draw above its input box (no `vscode` import), read from the screen for the chat panel to show.
 // Nothing here knows any one plugin, and which ones a user runs cannot be known, so the rule is: never wrong, never empty. Three steps:
 //   1 read: the rows of the band (screen-reply.js `aboveBand`, found by the CLI's `[-]` mark) with their colours and weights;
-//   2 understand: block by block, a table, a progress bar, a list, key and value rows, a heading or a paragraph;
+//   2 understand: block by block, a table (with the kind of each column and a summary row apart), a progress bar, drawn buttons, a list, key
+//     and value rows, a heading or a paragraph;
 //   3 guard: the words of what will be shown must be the words of the rows, in order. A block that does not add up, or is of no known
 //     shape, is shown as drawn (`drawn`, with its colours and its columns).
 // The words are untrusted: the page writes them as text. O(characters of the band).
@@ -50,7 +51,90 @@ function styledRow(term, y, text) {
   return { ansi: style ? `${ansi}\u001b[0m` : ansi, bold };
 }
 
-// ---------- 2 understand ----------
+// ---------- 2 understand: one model for every table ----------
+
+/** What a state cell may hold, by state. The cells alone say what a column is: no name of a plugin and no word of a head does. */
+const STATES = Object.freeze({
+  done: ['✅', '✓', '✔', '☑', '[x]', 'done', 'ok', 'passed'],
+  running: ['🔄', '▶', '●', '[~]', 'running'],
+  waiting: ['⏳', '○', '☐', '◻', '[ ]', 'waiting', 'pending', 'queued'],
+  failed: ['❌', '✗', '✖', 'failed', 'error'],
+  warning: ['⚠', 'warning'],
+  paused: ['⏸', 'paused'],
+});
+const STATE_OF = new Map(Object.entries(STATES).flatMap(([state, glyphs]) => glyphs.map((glyph) => [glyph, state])));
+const stateOf = (cell) => STATE_OF.get(cell.replace(/\uFE0F/g, '').toLowerCase());
+
+const INDEX = /^\d{1,4}(?:\s?[-–]\s?\d{1,4})?[.)]?$/;
+/** A time, a duration, a number, a size or a share, and several of them with `/`, `+`, `-`, `→` or a blank between. */
+const AMOUNT = '~?[+-]?[$€£]?\\d+(?:[.,:]\\d+)*\\s?(?:%|\\p{L}{1,4})?';
+const MEASURE = new RegExp(`^${AMOUNT}(?:(?:\\s*[/+→–-]\\s*|\\s+)${AMOUNT})*$`, 'u');
+const MAX_MEASURE_CHARS = 40;
+const ALIGN = Object.freeze({ index: 'end', state: 'center', measure: 'end', text: 'start' });
+
+/** `{ kind, align }` of each column of the cell rows. O(cells). */
+function kindsOf(rows) {
+  return rows[0].map((_, i) => {
+    const filled = rows.map((cells) => cells[i]).filter(Boolean);
+    const all = (test) => filled.length > 0 && filled.every(test);
+    let kind = 'text';
+    if (all(stateOf)) kind = 'state';
+    else if (i === 0 && all((cell) => INDEX.test(cell))) kind = 'index';
+    else if (all((cell) => cell.length <= MAX_MEASURE_CHARS && MEASURE.test(cell))) kind = 'measure';
+    return { kind, align: ALIGN[kind] };
+  });
+}
+
+/** True when the last row has no number where every row above it has one: it sums them up. */
+function lacksIndex(rows) {
+  const [last, ...above] = [rows[rows.length - 1], ...rows.slice(0, -1)];
+  return above.length > 0 && (last[0] === '' || last[0] === '|') && above.every((cells) => INDEX.test(cells[0]));
+}
+
+const SHARE = /\d{1,3}(?:\.\d{1,3})?%/g;
+const COUNT = /^(\S{1,8})\s?(\d{1,9})$/;
+/** A piece made of lines and bar characters only says nothing the share and the counts do not. */
+const DRAWING_ONLY = /^[[\]#=>\-.| \u2500-\u259F\u25A0\u25A1\u25B0\u25B1]*$/;
+
+/**
+ * `{ cells, percent?, counts, mark?, rest }` of a summary row: the share when a cell holds exactly one, what its cells count by state, the
+ * state of the whole row, and every other word of it as drawn. O(characters).
+ */
+function summaryRow(cells) {
+  const texts = cells.filter((cell) => typeof cell === 'string');
+  const share = texts.map((text) => text.match(SHARE)).find((found) => found?.length === 1)?.[0];
+  const [mark, ...states] = cells.filter((cell) => typeof cell !== 'string');
+  const counts = [];
+  const rest = states.map((state) => state.glyph);
+  let unplaced = share;
+  for (const piece of texts.flatMap((text) => text.split('·')).map((part) => part.trim())) {
+    const count = COUNT.exec(piece);
+    if (count && stateOf(count[1])) {
+      counts.push({ state: stateOf(count[1]), glyph: count[1], count: Number(count[2]) });
+      continue;
+    }
+    let left = piece;
+    if (unplaced && piece.includes(unplaced)) {
+      left = piece.replace(unplaced, '').trim();
+      unplaced = undefined;
+    }
+    if (!DRAWING_ONLY.test(left)) rest.push(left);
+  }
+  return { cells, ...(share ? { percent: parseFloat(share) } : {}), counts, ...(mark ? { mark } : {}), rest };
+}
+
+/** The one table of the panel, for a drawn table, columns without lines and check lists alike: `{ columns, head, rows, summary }`. */
+function tableBlock({ head, rows, summary = null }, extra) {
+  const body = [...rows];
+  const total = summary || (lacksIndex(body) ? body.pop() : null);
+  const columns = kindsOf(body);
+  const cellsOf = (cells) => cells.map((text, i) => (columns[i].kind === 'state' && stateOf(text) ? { state: stateOf(text), glyph: text } : text));
+  return { kind: 'table', columns, head, rows: body.map(cellsOf), summary: total && summaryRow(cellsOf(total)), ...extra };
+}
+
+const textOf = (cell) => (typeof cell === 'string' ? cell : cell.glyph);
+/** Every cell of a table block in the order it is shown. */
+const cellsShown = ({ head, rows, summary }) => [...(head || []), ...rows.flat(), ...(summary ? summary.cells : [])].map(textOf).filter(Boolean);
 
 const SEPARATORS = /[│┃║|]/;
 const BOX_RULE = /^[\s\u2500-\u257F]*[\u2500-\u257F]{2}[\s\u2500-\u257F]*$/;
@@ -83,8 +167,13 @@ const joined = (group) => group[0].map((_, i) => group.map((cells) => cells[i]).
  * with one rule, what is above it is the head and every line under it a row.
  */
 function tableOf(groups) {
-  if (groups.length > 2) return { head: joined(groups[0]), rows: groups.slice(1).map(joined) };
-  return groups.length === 2 ? { head: joined(groups[0]), rows: groups[1] } : { head: null, rows: groups[0] };
+  if (groups.length === 1) return { head: null, rows: groups[0] };
+  const head = joined(groups[0]);
+  const body = groups.slice(1);
+  if (body.length === 1) return { head, rows: body[0] };
+  // Rows with no rules between them, and one row under a rule of its own: that one sums them up.
+  if (body.length === 2 && body[0].length > 1 && body[1].length === 1) return { head, rows: body[0], summary: body[1][0] };
+  return { head, rows: body.map(joined) };
 }
 
 /** A drawn table: rows with a separator and at least one rule, every row of as many cells. `failed` rows are shown as drawn. */
@@ -103,9 +192,9 @@ function table(lines, from) {
   if (!rules || !cellRows.length) return { end, failed: true, quiet: true };
   const width = cellRows[0].length;
   if (cellRows.some((cells) => cells.length !== width)) return { end, failed: true };
-  const block = { kind: 'table', ...tableOf(filled) };
+  const block = tableBlock(tableOf(filled));
   const drawn = lines.slice(from, end).map((line) => (isRule(line.text) ? '' : line.text.replace(/[\u2500-\u257F|]/g, ' ')));
-  return { end, block, drawn, shown: [...(block.head || []), ...block.rows.flat()] };
+  return { end, block, drawn, shown: cellsShown(block) };
 }
 
 /** One progress bar of block characters or of `[###--]` in a row, with the text before and after it. */
@@ -160,21 +249,46 @@ function gridOf(drawn) {
   });
 }
 
+/** A row that starts with the mark of a state, and that mark with what follows it in the same cell. */
+const CHECK_CELL = /^(\[[ xX~]\]|\S\uFE0F?)\s(\S.*)$/u;
+const isCheckRow = (text) => {
+  const found = CHECK_CELL.exec(text.trim());
+  return Boolean(found && stateOf(found[1]));
+};
+
 /**
- * Steps, check lists and other lists: two rows or more that start with a mark. The mark stays as drawn, the indent becomes the level. Rows
- * with columns are a table without lines, so that the columns stay one under another.
+ * Steps and other lists: two rows or more that start with a mark. A check list (every mark says a state) and a list with columns are tables
+ * without lines, so that the columns stay one under another; any other list keeps its marks as drawn. The indent becomes the level.
  */
 function list(lines, from) {
   const end = runOf(lines, from, (text) => LIST_ROW.test(text), 2);
   if (end === undefined) return undefined;
   const drawn = lines.slice(from, end).map((line) => line.text);
-  if (drawn.some((text) => /\S\s{2,}\S/.test(text))) {
-    const rows = gridOf(drawn);
-    return rows ? { end, block: { kind: 'table', head: null, rows, levels: drawn.map(levelOf) }, drawn, shown: rows.flat().filter(Boolean) } : { end, failed: true };
+  const checked = drawn.every(isCheckRow);
+  if (checked || drawn.some((text) => /\S\s{2,}\S/.test(text))) {
+    const grid = gridOf(drawn);
+    if (!grid) return { end, failed: true };
+    const rows = checked ? grid.map(([first, ...rest]) => [...CHECK_CELL.exec(first).slice(1), ...rest]) : grid;
+    const block = tableBlock({ head: null, rows }, { loose: true, levels: drawn.map(levelOf) });
+    return { end, block, drawn, shown: cellsShown(block) };
   }
   const items = drawn.map((text) => ({ level: levelOf(text), text: text.trim() }));
   return { end, block: { kind: 'list', items }, drawn, shown: items.map((item) => item.text) };
 }
+
+/** A button as the CLI draws one: `[ label ]`, or a number key and its label. */
+const BUTTON = /^(?:\[ ([^[\]]*[^[\]\s]) \]|([1-9]: \S.*))$/;
+
+/** A row of drawn buttons. They work in the terminal only. */
+function buttons(lines, from) {
+  const { text } = lines[from];
+  const found = text.trim().split(/\s{2,}|(?<=\])\s(?=\[ )/).map((part) => BUTTON.exec(part));
+  if (!found.every(Boolean)) return undefined;
+  const labels = found.map((match) => match[1] || match[2]);
+  return { end: from + 1, block: { kind: 'buttons', labels }, drawn: [text.replace(/\[ (?=[^\]\s])|(?<=[^[\s]) \](?=\s|$)/g, ' ')], shown: labels };
+}
+
+const CAPITALS = /^[\p{Lu}#][^\p{Ll}]*$/u;
 
 /** `{ starts, cells }` of a row cut at runs of two blanks or more, or undefined for a row of one cell or with drawing in it. */
 function columnsOf(text) {
@@ -191,7 +305,10 @@ function columns(lines, from) {
   if (end === undefined) return undefined;
   const drawn = lines.slice(from, end).map((line) => line.text);
   const rows = drawn.map((text) => columnsOf(text).cells);
-  return { end, block: { kind: 'table', head: null, rows }, drawn, shown: rows.flat() };
+  // A first row in capitals names the columns, as the listings of many tools do.
+  const head = rows[0].every((cell) => CAPITALS.test(cell)) ? rows.shift() : null;
+  const block = tableBlock({ head, rows }, { loose: true });
+  return { end, block, drawn, shown: cellsShown(block) };
 }
 
 /** Key and value rows. */
@@ -227,7 +344,7 @@ function more(lines, from) {
   return { end: from + 1, block: { kind: 'more', text: text.trim() }, drawn: [text], shown: [text] };
 }
 
-const SHAPES = [bar, more, list, columns, pairs, heading, paragraph];
+const SHAPES = [bar, buttons, more, list, columns, pairs, heading, paragraph];
 
 /**
  * True when what will be shown says the words of the rows, every one, in order, and holds no run of blanks: a run places a word in a
@@ -273,6 +390,9 @@ function understand(lines) {
     i = end;
   }
   flush();
+  // A first line of words with something else under it names what follows, bold or not.
+  const [first, second] = blocks;
+  if (first?.kind === 'text' && second && second.kind !== 'text') blocks[0] = { kind: 'heading', text: first.text };
   return blocks;
 }
 
@@ -283,8 +403,16 @@ function summaryOf(lines) {
   return said.slice(0, MAX_SUMMARY_CHARS);
 }
 
+/** What the button of the composer can say of the whole panel: the share done, the counts by state and one line. */
+function briefOf(blocks, text) {
+  const total = blocks.find((block) => block.summary)?.summary;
+  const bar = blocks.find((block) => block.kind === 'bar');
+  const percent = total?.percent ?? (bar && Math.round(bar.value * 100));
+  return { ...(percent === undefined ? {} : { percent }), counts: total?.counts || [], text };
+}
+
 /**
- * The plugin panel on the screen: `rows` as screen-reply.js gives them for the terminal `term`. `{ blocks, summary }`; null when the input
+ * The plugin panel on the screen: `rows` as screen-reply.js gives them for the terminal `term`. `{ blocks, brief }`; null when the input
  * box is there and nothing is drawn above it (also when the user hid it); undefined when the screen shows no box, so nothing can be told.
  */
 function readPanel(rows, term) {
@@ -299,7 +427,8 @@ function readPanel(rows, term) {
   }
   while (lines.length && (!lines[lines.length - 1].text || CLI_NOTICE.test(lines[lines.length - 1].text))) lines.pop();
   const blocks = understand(lines);
-  return blocks.length ? { blocks, summary: summaryOf(lines) } : null;
+  if (!blocks.length) return null;
+  return { blocks, brief: briefOf(blocks, summaryOf(lines)) };
 }
 
 module.exports = { readPanel, understand };

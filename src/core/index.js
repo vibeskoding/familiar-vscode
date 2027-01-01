@@ -124,6 +124,7 @@ module.exports = {
   'screen-tables': require('./screen-tables'),
   'plan-review': require('./plan-review'),
   'plugin-list': require('./plugin-list'),
+  'plugin-panel': require('./plugin-panel'),
   'preview-viewer': require('./preview-viewer'),
   'render-copy': require('./render-copy'),
   'render-csp': require('./render-csp'),

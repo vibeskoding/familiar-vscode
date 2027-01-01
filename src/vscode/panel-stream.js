@@ -262,9 +262,9 @@ class PanelStream {
 
   /** The page is told the plugin panel as it stands now, none included. */
   sendPanel(entry) {
-    const { blocks = [], summary = '' } = entry.pluginPanel || {};
+    const { blocks = [], brief } = entry.pluginPanel || {};
     const folded = Boolean(this.memento && this.memento.get(FOLDED_KEY));
-    this.post(entry, panelProtocol.message('transcript.pluginPanel', { blocks, summary, folded }));
+    this.post(entry, panelProtocol.message('transcript.pluginPanel', { blocks, folded, ...(brief ? { brief } : {}) }));
   }
 
   /** The user folded or opened the panel: the choice holds for every chat, now and later. */

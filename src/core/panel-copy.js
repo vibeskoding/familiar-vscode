@@ -465,7 +465,9 @@ const COPY = Object.freeze({
   'tool.kind.todo': 'Task list',
   'tool.todo': 'Task list',
   'plugin.title': 'Plugin panel',
-  'plugin.terminal': 'Open in Terminal: the buttons of a plugin work there',
+  'plugin.show': 'Show plugin panel',
+  'plugin.hide': 'Hide plugin panel',
+  'plugin.button': 'Use this button in the terminal',
   'todo.progress': '{done} of {total}',
   'todo.tip.all': 'Task list: all {total} done',
   'todo.tip': 'Task list: {done} of {total} done',
@@ -536,12 +538,13 @@ const WORKING_VERBS = Object.freeze([
 
 /** The keys the webview needs (it never reads the whole table). */
 const WEBVIEW_KEYS = Object.freeze([
-  'plugin.title', 'plugin.terminal',
+
   ...Object.keys(composerCopy.COPY),
   'hdr.todo', 'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon',
   ...Object.keys(COPY).filter((key) => key.startsWith('smn.') || key.startsWith('dirs.')),
   'hist.aria', 'hist.search', 'hist.empty', 'hist.noMatch', 'hist.loading', 'hist.searching', 'hist.error', 'hist.count', 'hist.count.one', 'hist.count.more', 'hist.you', 'hist.ai', 'hist.pics', 'hist.pics.n',
   'bm.title', 'bm.close', 'agt.title', 'agt.close',
+  'plugin.title', 'plugin.show', 'plugin.hide', 'plugin.button',
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',
   // ---- opening ----

@@ -43,9 +43,10 @@ class PanelStream {
   /**
    * `post(entry, message)`, `entries` (the open panels), `claudePath()`, `cliVersion()`, `enabled()`, `pidOf(entry)` (the process of the
    * entry's job), `counted(entry)` (the screen's token counter changed), `memento` (keeps the fold of the band), `loginStamp()` (equal while the
-   * login is the same), `look(sessionId)` (one read of a session's plugin panel). Test seams: `launchOf`, `sizeOf`, `Screen`, the times.
+   * login is the same), `look(sessionId)` (one read of a session's plugin panel), `waits(entry)` (its session waits for an answer).
+   * Test seams: `launchOf`, `sizeOf`, `Screen`, the times.
    */
-  constructor({ post, entries, claudePath, cliVersion, enabled, pidOf, counted = () => {}, memento, loginStamp = async () => '', look, launchOf = defaultLaunch, sizeOf = sessionSize, Screen = AttachScreen, holdMs = HOLD_MS, lifeMs = LIFE_MS, retryMs = RETRY_MS, sizeMs = SIZE_MS, redrawMs = REDRAW_MS, detachMs = DETACH_MS }) {
+  constructor({ post, entries, claudePath, cliVersion, enabled, pidOf, counted = () => {}, memento, loginStamp = async () => '', look, waits = () => false, launchOf = defaultLaunch, sizeOf = sessionSize, Screen = AttachScreen, holdMs = HOLD_MS, lifeMs = LIFE_MS, retryMs = RETRY_MS, sizeMs = SIZE_MS, redrawMs = REDRAW_MS, detachMs = DETACH_MS }) {
     this.post = post;
     this.entries = entries;
     this.claudePath = claudePath;
@@ -56,6 +57,7 @@ class PanelStream {
     this.memento = memento;
     this.loginStamp = loginStamp;
     this.look = look;
+    this.waits = waits;
     this.lookedAt = new Map();
     this.launchOf = launchOf;
     this.sizeOf = sizeOf;
@@ -230,11 +232,12 @@ class PanelStream {
 
   /**
    * One read of the screen where no reader runs: when a turn ends, and (`opened`) when a tab of a session at rest is opened or shown again,
-   * that at most once in LOOK_EVERY_MS. It never holds the page up, and a screen that cannot be read changes nothing.
+   * that at most once in LOOK_EVERY_MS. It never holds the page up, and a screen that cannot be read changes nothing. A session that waits for an
+   * answer shows its dialog where the panel would be, so it is not read: what is known of its panel stands.
    */
   async lookOnce(entry, { opened = false } = {}) {
     const of = { sessionId: entry.state.sessionId, jobId: entry.state.jobId, pid: this.pidOf(entry) };
-    if (!this.look || !this.enabled() || !isTested(this.cliVersion()) || !entry.ready || !entry.panel.visible || entry.working || entry.live === false || !ids.isJobId(of.jobId) || !of.pid) return;
+    if (!this.look || !this.enabled() || !isTested(this.cliVersion()) || !entry.ready || !entry.panel.visible || entry.working || entry.live === false || !ids.isJobId(of.jobId) || !of.pid || this.waits(entry)) return;
     if (opened) {
       if (Date.now() - (this.lookedAt.get(of.sessionId) || -LOOK_EVERY_MS) < LOOK_EVERY_MS) return;
       this.lookedAt.set(of.sessionId, Date.now());

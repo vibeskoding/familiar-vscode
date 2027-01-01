@@ -175,6 +175,7 @@ class ChatPanels {
       memento: context.globalState,
       loginStamp: () => loginStamp(configDir),
       look: (sessionId) => (typeof input.screenPluginPanel === 'function' ? input.screenPluginPanel(sessionId) : Promise.resolve(undefined)),
+      waits: (entry) => entry.fileNeeds === true || waitingNeed(this.sessionRows(entry.state.sessionId)),
       claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined),
       cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
       enabled: () => isTrusted() && cfg().get('streaming.enabled') !== false,

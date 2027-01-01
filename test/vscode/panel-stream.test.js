@@ -454,6 +454,19 @@ test('the end of a turn reads the screen once more; a read that shows no panel t
   assert.deepEqual([panels(s).at(-1), s.e.pluginPanel], ['', undefined]);
 });
 
+test('a session that waits for an answer is not read, and its panel stands; once it is answered the tab reads at once', async () => {
+  let waits = false;
+  const s = resting({ waits: () => waits });
+  await s.stream.lookOnce(s.e);
+  waits = true;
+  await s.stream.lookOnce(s.e);
+  await s.stream.lookOnce(s.e, { opened: true });
+  assert.deepEqual([s.reads.length, s.e.pluginPanel.brief.text], [1, PANEL.brief.text]);
+  waits = false;
+  await s.stream.lookOnce(s.e, { opened: true });
+  assert.equal(s.reads.length, 2);
+});
+
 test('no read of a hidden tab, a session with no process, a working one, an untested CLI or with the live reply off; a late answer for a tab that moved on is dropped', async () => {
   const cases = [(s) => { s.e.panel.visible = false; }, (s) => { s.e.live = false; }, (s) => { s.e.working = true; }, (s) => { s.state.enabled = false; }];
   for (const change of cases) {

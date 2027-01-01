@@ -23,9 +23,16 @@ const TYPED = { key: 'q', code: 'KeyQ', windowsVirtualKeyCode: 81, text: 'q' };
 const SETTING = 'attachInTerminal.enabled';
 const NOTHING_HAPPENS_MS = 1500;
 
+/** One key press. The terminal it opens covers the chat, whose page (and connection) can be gone before the key is up again (Windows CI): that is no failure. */
 async function press(cdp, event) {
-  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...event });
-  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...event, text: undefined });
+  let gone = false;
+  cdp.closed.then(() => { gone = true; });
+  try {
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...event });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...event, text: undefined });
+  } catch (e) {
+    if (!gone) throw e;
+  }
 }
 
 const terminalsOfLogin = () => vscode.window.terminals.filter((t) => t.name.includes(LOGIN.name));

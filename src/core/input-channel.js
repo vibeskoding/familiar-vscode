@@ -241,13 +241,13 @@ class InputChannel {
   }
 
   /**
-   * True while a message just typed may still be starting its turn, which the listing shows only after a moment: until a reply or a stop is on
-   * record, for TURN_SHOWS_MS at most. A transcript that cannot be read says nothing, so it counts. O(records).
+   * True while a message just typed may still be starting its turn, which the listing shows only after a moment: until the end of that turn is
+   * on record, for TURN_SHOWS_MS at most. A transcript that cannot be read says nothing, so it counts. O(records).
    */
   async turnStarting(sessionId) {
     const at = this.typedAt.get(sessionId);
     if (at === undefined || this.now() - at >= TURN_SHOWS_MS) return false;
-    return !probes.repliedSince(await this.records(sessionId), at);
+    return !probes.turnEndedSince(await this.records(sessionId), at);
   }
 
   /** Race `promise` against `ms`: rejects with a timeout error (the timer is always cleared; `dispose` rejects what is left). O(1). */

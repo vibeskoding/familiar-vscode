@@ -109,8 +109,11 @@ function interruptedSince(records, sinceMs) {
   return records.some((r) => inputKind(r) === 'interrupt' && Date.parse(r.timestamp) >= sinceMs);
 }
 
-/** True when a reply or a stop has been written at or after `sinceMs`: what a message sent then started is on record. O(n). */
-const repliedSince = (records, sinceMs) => records.some((r) => (cacheClock.isReply(r) || inputKind(r) === 'interrupt') && Date.parse(r.timestamp) >= sinceMs);
+/** True for the reply that ends a turn: one that stopped for another reason than to call a tool. */
+const endsTurn = (record) => cacheClock.isReply(record) && Boolean(record.message) && typeof record.message.stop_reason === 'string' && record.message.stop_reason !== 'tool_use';
+
+/** True when the end of a turn, by its last reply or a stop, has been written at or after `sinceMs`. O(n). */
+const turnEndedSince = (records, sinceMs) => records.some((r) => (endsTurn(r) || inputKind(r) === 'interrupt') && Date.parse(r.timestamp) >= sinceMs);
 
 /**
  * True when the last prompt has no reply and no interrupt marker after it: a stop before the first token restores the prompt text into
@@ -239,4 +242,4 @@ function sessionInfo(records, set) {
   };
 }
 
-module.exports = { matchKey, commandSays, queuedText, commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, repliedSince, draftMayRemain, lastPrompt, sessionInfo, effortOnScreen, effortToldSince };
+module.exports = { matchKey, commandSays, queuedText, commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, turnEndedSince, draftMayRemain, lastPrompt, sessionInfo, effortOnScreen, effortToldSince };

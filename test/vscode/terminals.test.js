@@ -79,8 +79,13 @@ test('a bare program name that is nowhere on PATH is reported, not handed to the
   }
 });
 
-for (const [what, stays, shown] of [['shows it again, which gives a first terminal of the window the keyboard', true, 2], ['leaves it be when the user has moved on', false, 1]]) {
-  test(`once a new terminal runs, it ${what}`, async () => {
+const ONCE_IT_RUNS = [
+  ['shows it again, which gives a first terminal of the window the keyboard', { stays: true, afterMs: 0, shown: 2 }],
+  ['leaves it be when the user has moved on', { stays: false, afterMs: 0, shown: 1 }],
+  ['leaves it be when it took a second to start', { stays: true, afterMs: 1000, shown: 1 }],
+];
+for (const [what, { stays, afterMs, shown }] of ONCE_IT_RUNS) {
+  test(`once a new terminal runs, it ${what}`, async (ctx) => {
     const t = setup({ program: EXE, files: { [EXE]: '' } });
     const create = t.fake.vscode.window.createTerminal;
     let started;
@@ -91,6 +96,8 @@ for (const [what, stays, shown] of [['shows it again, which gives a first termin
     try {
       const terminal = await t.terminals.open('k', 't', [], undefined);
       t.fake.vscode.window.activeTerminal = stays ? terminal : undefined;
+      const now = Date.now();
+      ctx.mock.method(Date, 'now', () => now + afterMs);
       started(1);
       await new Promise((resolve) => setImmediate(resolve));
       assert.equal(shows, shown);

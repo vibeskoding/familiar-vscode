@@ -19,7 +19,7 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 **How do I stop a turn?** Press **Esc** in the chat tab. An open popover closes first. On an idle session, **Esc** twice within 0.8 s opens **/rewind** when the box is empty, and clears the draft otherwise.
 
-**How do I change the permission mode?** Use the mode button under the message box, or **Shift+Tab** in the box. The switch happens at once. Familiar asks first only where it can end in Bypass: a switch to **Bypass**, **Approve, bypass permissions** on a plan, and, where it cannot read the session's screen (always on Windows), the step out of **Plan only**. No answer within 60 seconds means no. See [permission mode](guide.md#permission-mode).
+**How do I change the permission mode?** Use the mode button under the message box, or **Shift+Tab** in the box. The switch happens at once. Familiar asks first only where it can end in Bypass: a switch to **Bypass**, **Approve, bypass permissions** on a plan, and, where it cannot read the session's screen (always on Windows), every step. No answer within 60 seconds means no. See [permission mode](guide.md#permission-mode).
 
 **Can I try something else without losing the conversation?** Yes. Choose **Fork** in the chat's **⋯** menu, or **Fork Session** in the sidebar's right-click menu. The copy opens in a new tab and the original is only read. Fork needs a saved conversation, a trusted workspace and the session's folder open in this window.
 

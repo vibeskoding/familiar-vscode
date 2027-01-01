@@ -9,6 +9,7 @@ const { tempDir, cleanup } = require('../core/helpers');
 const { emptyableNames, emptyEnv, settingsFlag } = require('../../src/core/login-override');
 const { LoginOverride } = require('../../src/vscode/login-override');
 const { activateExtension, waitFor } = require('./harness');
+const { setup } = require('./panel-fixture');
 
 test.after(cleanup);
 
@@ -32,13 +33,13 @@ function world() {
   const root = tempDir('test-override-');
   const w = {
     own: path.join(root, 'login-settings'), settings: path.join(root, 'settings'), project: path.join(root, 'project'), other: path.join(root, 'other'),
-    managed: path.join(root, 'managed'), removed: [TOKEN, ADDRESS], env: {}, jobOf: {}, records: {}, lines: [], checks: 0, warnings: 0, untrusted: [],
+    managed: path.join(root, 'managed'), removed: [TOKEN, ADDRESS], env: {}, jobOf: {}, records: {}, lines: [], looks: 0, warnings: 0, untrusted: [],
   };
   w.hook = path.join(w.settings, 'draft1.json');
   put(w.hook, HOOKS);
   for (const dir of [w.project, w.other]) fs.mkdirSync(dir);
   w.override = new LoginOverride({
-    login: { check: async () => { w.checks += 1; }, removedSince: () => w.removed },
+    login: { removedNow: async () => { w.looks += 1; return w.removed; }, removedSince: () => w.noted || w.removed },
     own: w.own, cards: () => w.settings,
     jobs: { of: async (sessionId) => w.jobOf[sessionId], record: async (jobId) => w.records[jobId] },
     env: () => w.env, log: (line) => w.lines.push(line), warn: () => { w.warnings += 1; }, trusted: (cwd) => !w.untrusted.includes(cwd),
@@ -78,9 +79,9 @@ test('a background start carries the empty names before its prompt, in the file 
   const given = ['--bg', '--settings', w.hook];
   assert.equal(await w.override.prepare(given, w.project), given);
   assert.deepEqual(read(w.hook), { ...HOOKS, env: BOTH }, 'the hooks stay');
-  const before = w.checks;
+  const before = w.looks;
   for (const other of [['rm', 'aa000001'], ['stop', 'aa000001'], ['agents', '--json']]) assert.equal(await w.override.prepare(other, w.project), other);
-  assert.equal(w.checks, before, 'a call that starts nothing is not looked at');
+  assert.equal(w.looks, before, 'a call that starts nothing is not looked at');
 });
 
 test('a name the folder\'s own or the managed settings hold is not emptied there, and is taken out of a file that had it', async () => {
@@ -157,8 +158,46 @@ test('a wake does not wait for a look at the settings', async () => {
   const w = world();
   w.records = { aa000001: { cwd: w.project, respawnFlags: ['--settings', w.hook] } };
   for (const verb of ['respawn', 'attach']) await w.override.prepare([verb, 'aa000001'], w.project);
-  assert.equal(w.checks, 0);
+  assert.equal(w.looks, 0);
   assert.deepEqual(read(w.hook).env, BOTH);
+});
+
+test('a start takes the names from the settings as they are now, before the watch noted them', async () => {
+  const w = world();
+  w.noted = [];
+  assert.deepEqual(read(await w.start()).env, BOTH);
+});
+
+test('a wake waits until a name that is back is out of its file, and reads no file once none is left behind', async () => {
+  const w = world();
+  const reads = [];
+  w.records = new Proxy({ aa000001: { cwd: w.project, respawnFlags: ['--settings', w.hook] } }, { get: (jobs, id) => { reads.push(id); return jobs[id]; } });
+  await w.override.prepare(['--bg', '--settings', w.hook], w.project);
+  w.removed = [];
+  const applied = w.override.apply();
+  await w.override.prepare(['respawn', 'aa000001'], w.project);
+  assert.deepEqual(read(w.hook), HOOKS, 'the file is free of the names when the job wakes');
+  await applied;
+  assert.deepEqual(reads, ['aa000001']);
+  await w.override.prepare(['respawn', 'aa000001'], w.project);
+  assert.deepEqual(reads, ['aa000001'], 'nothing is left behind: no record is read');
+});
+
+test('a name that is back and could not be taken out is tried again by the wake, and told when that fails too', { skip: NO_PERMISSIONS }, async () => {
+  const w = world();
+  w.records = { aa000001: { cwd: w.project, respawnFlags: ['--settings', w.hook] } };
+  await w.override.prepare(['--bg', '--settings', w.hook], w.project);
+  w.removed = [];
+  fs.chmodSync(w.hook, 0o000);
+  try {
+    await w.override.apply();
+    await w.override.prepare(['attach', 'aa000001'], w.project);
+    assert.equal(w.warnings, 1);
+  } finally {
+    fs.chmodSync(w.hook, 0o600);
+  }
+  await w.override.prepare(['attach', 'aa000001'], w.project);
+  assert.deepEqual([read(w.hook), w.warnings], [HOOKS, 1]);
 });
 
 test('a respawn or attach brings the job\'s own file up to the names of its folder and keeps its arguments', async () => {
@@ -261,6 +300,22 @@ if (args[0] === 'agents') process.stdout.write('[]');
 else if (args[0] === '--version') process.stdout.write('2.1.357 (Claude Code)');
 else process.stdout.write('backgrounded · 1a2b3c4d');
 `;
+
+// A session takes the address from the settings of its folder, also of one that is not open here: without the token that goes with it, the stored
+// login would go to that address. Only Restricted Mode keeps a folder's own settings from counting.
+test('a folder outside the window keeps the names its settings hold; in Restricted Mode no folder does', async () => {
+  const outside = tempDir('test-override-outside-');
+  put(path.join(outside, '.claude', 'settings.json'), holding(ADDRESS));
+  const planUsage = { onChange: () => undefined, onAccount: () => undefined, load: async () => undefined, reset: () => undefined, dispose: () => undefined, freshAccount: async () => undefined, ownerOf: async () => undefined };
+  for (const [trusted, env] of [[true, { [TOKEN]: '' }], [false, BOTH]]) {
+    const run = setup({ fake: { trusted }, planUsage });
+    try {
+      assert.deepEqual(await run.panels.loginOverride.envFor(outside, [TOKEN, ADDRESS]), env, `trusted: ${trusted}`);
+    } finally {
+      run.cleanup();
+    }
+  }
+});
 
 // A script as the CLI needs a shebang, which Windows does not run.
 test('New Session after a removed login starts the CLI with that name empty, unless the folder\'s settings hold it', { skip: process.platform === 'win32' }, async () => {

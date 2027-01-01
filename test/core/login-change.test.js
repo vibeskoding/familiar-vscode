@@ -269,3 +269,28 @@ test('unreadable at the first look: the times are compared from then on, and the
   await w.state.check();
   assert.deepEqual([w.seen.at(-1).names, w.state.removedSince(0)], [true, ['ANTHROPIC_API_KEY']]);
 });
+
+test('a start is given the names removed as of now, without waiting for the account and without taking the change from the next look', async () => {
+  const env = { ANTHROPIC_AUTH_TOKEN: 'made-up', CLAUDECODE: '1' };
+  let answer;
+  let slow = false;
+  const w = world({ env, who: () => (slow ? new Promise((resolve) => { answer = resolve; }) : { how: 'token', source: 'ANTHROPIC_AUTH_TOKEN' }) });
+  w.write('settings.json', { env: { ANTHROPIC_AUTH_TOKEN: 'made-up', ANTHROPIC_BASE_URL: 'http://gateway.invalid' } });
+  await w.state.check();
+  assert.deepEqual(await w.state.removedNow(), []);
+  slow = true;
+  w.write('settings.json', { env: {} });
+  assert.deepEqual((await w.state.removedNow()).sort(), ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL']);
+  assert.deepEqual(loginEnv.current(env), { CLAUDECODE: '1' }, 'the inherited token is not passed on to that start');
+  assert.deepEqual([w.seen, w.state.removedSince(0)], [[], []], 'nothing is noted or told yet');
+  const look = w.state.check();
+  while (!answer) await new Promise(setImmediate);
+  assert.equal((await w.state.removedNow()).length, 2, 'answered while the CLI is still being asked who is signed in');
+  answer({ how: 'claude', source: 'claude.ai' });
+  await look;
+  assert.deepEqual(w.seen, [{ account: true, names: true }]);
+  fs.writeFileSync(path.join(w.dir, 'settings.json'), '{ not json');
+  assert.equal((await w.state.removedNow()).length, 2, 'a file that cannot be read changes nothing');
+  w.write('settings.json', { env: { ANTHROPIC_AUTH_TOKEN: 'made-up' } });
+  assert.deepEqual(await w.state.removedNow(), ['ANTHROPIC_BASE_URL'], 'a name that is back is no longer removed');
+});

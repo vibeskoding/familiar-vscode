@@ -134,13 +134,31 @@ class LoginState {
     this.emit({ account: !seen || !seen.same, names: renamed });
   }
 
+  /** Keep what the environment still carries of the `removed` names out of what Familiar starts. */
+  leaveOut(configured, removed) {
+    loginEnv.setStale(loginEnv.staleNames({ env: this.env(), configured, removed: Object.keys(removed) }));
+  }
+
+  /**
+   * The names removed from the settings as they are on disk now, for a start: `check()` also asks the CLI who is signed in, which can take seconds.
+   * Nothing is noted here; the look under way or the next one does that, and tells the listeners. Never rejects. O(names).
+   */
+  async removedNow() {
+    const configured = await this.names([this.settings], { strict: true }).catch(() => undefined);
+    const saved = this.stored();
+    if (!configured) return Object.keys(saved.removed);
+    const { removed } = this.noted(saved, configured);
+    this.leaveOut(configured, removed);
+    return Object.keys(removed);
+  }
+
   /** Take `configured` as the names the settings hold now; true when they are other ones than before. */
   async note(configured) {
     const saved = this.stored();
     const next = this.noted(saved, configured);
     const renamed = (this.configured || saved.names).join() !== configured.join();
     // The filter first: a storage write that takes long or fails must not leave a left-over login in what is started meanwhile.
-    loginEnv.setStale(loginEnv.staleNames({ env: this.env(), configured, removed: Object.keys(next.removed) }));
+    this.leaveOut(configured, next.removed);
     // A write that fails leaves the look undone: the next one notes it again.
     if (next !== saved) await this.memento.update(STORE_KEY, next);
     this.configured = configured;

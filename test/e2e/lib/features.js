@@ -32,7 +32,7 @@ const FEATURES = {
   e4: { what: 'the composer and the input channel', probe: () => exists('src', 'vscode', 'panel-composer.js') && exists('src', 'vscode', 'input.js') },
   e5: { what: 'the approval, question and plan cards', probe: () => exists('src', 'vscode', 'panel-cards.js') },
   e6: { what: 'the diffs of edited files', probe: () => exists('src', 'vscode', 'panel-diffs.js') },
-  e7: { what: 'new chat starts a session (the session starter is wired)', probe: () => /new ChatPanels\(\{[^}]*\bstarter\b/.test(read('src', 'vscode', 'extension.js')) },
+  e7: { what: 'new chat starts a session (the session starter is wired)', probe: () => /new ChatPanels\(\{[\s\S]*?\bstarter,/.test(read('src', 'vscode', 'extension.js')) },
   e7b: {
     what: 'the bookmarks pane',
     probe: () => ['src/vscode', 'media/panel', 'src/webview'].some((dir) => listing(...dir.split('/')).some((f) => /bookmark/i.test(f))),

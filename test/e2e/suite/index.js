@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { run: nodeRun } = require('node:test');
 const { run: node20Run } = require('../lib/node20-runner');
+const { withoutTreeRace } = require('../lib/host-noise');
 const { roundsOf } = require('../lib/repeat');
 const { trace } = require('../lib/trace');
 
@@ -42,6 +43,7 @@ async function run() {
   const failures = [];
   const expected = names.reduce((sum, name) => sum + roundsOf(name), 0);
   trace(fixture.root, `suite: entry reached, ${names.length} file(s)`);
+  const restore = withoutTreeRace(process, console.log);
   const stream = runTests({ files, concurrency: 1, isolation: 'none', timeout: TEST_TIMEOUT_MS });
   let finishedTopLevel = 0;
   const done = new Promise((resolve) => {
@@ -60,6 +62,7 @@ async function run() {
   });
   stream.resume();
   await done;
+  restore();
   if (failures.length) throw new Error(`${failures.length} end-to-end test(s) failed: ${failures.join('; ')}`);
 }
 

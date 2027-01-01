@@ -1,7 +1,7 @@
 'use strict';
 // Runs inside the VS Code window that capture.js opens (the extension host entry, like test/e2e/suite/index.js): puts the synthetic
 // sessions of the end-to-end fixture into a few states, shows one scene at a time and saves it as a PNG in FAMILIAR_SCREENSHOTS_OUT.
-// Pictures: the side bar with every state, the chat panel (dark and light), an approval card and a plan card. Only the Familiar side bar (with the
+// Pictures: the side bar with every state, the chat panel (dark and light), an approval card, a plan card and the plugin panel. Only the Familiar side bar (with the
 // activity bar) or the panel's editor area is cropped, and a picture is refused when it would show a path of this machine.
 // Complexity: a fixed number of scenes, each O(rows or transcript items drawn).
 const fs = require('fs');
@@ -10,7 +10,7 @@ const vscode = require('vscode');
 const session = require('../../test/e2e/lib/session');
 const records = require('../../test/e2e/lib/records');
 const { PanelPage, panelTabs, cwdOf } = require('../../test/e2e/lib/panel');
-const { LOGIN, makeIdle } = require('../../test/e2e/lib/panel-fixture');
+const { LOGIN, makeIdle, seed } = require('../../test/e2e/lib/panel-fixture');
 const { waitFor } = require('../../test/e2e/lib/wait');
 const { MINUTE_MS, HOUR_MS } = require('../../test/e2e/fixtures/data');
 
@@ -25,6 +25,7 @@ const PANEL_WIDTH = 760;
 const CHAT_HEIGHT = 800;
 const APPROVAL_HEIGHT = 900;
 const PLAN_HEIGHT = 920;
+const PLUGIN_HEIGHT = 470;
 const MODEL = 'claude-opus-5-6';
 const CARD_FOLDER = '~/work/alpha/src/billing';
 const PICK_FOLDER = 'Choose the folder for the new session';
@@ -38,6 +39,19 @@ const PLAN = [
   '## Not in this plan',
   'A shared cache for several servers.',
 ].join('\n\n');
+const PLUGIN_SESSION = { id: 'c9d0e1f2', sessionId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', name: 'Add a CSV export', state: 'done', status: 'idle', alive: true, ageMs: MINUTE_MS, detail: 'Waiting for you', reply: 'The writer streams now.' };
+// What a made-up progress plugin draws above the terminal's input box.
+const PLUGIN_BAND = [
+  '┌───┬─────────────────────────┬───────┬──────┬────────┐',
+  '│ # │          Step           │ Left  │ End  │ Status │',
+  '├───┼─────────────────────────┼───────┼──────┼────────┤',
+  '│ 1 │ Read the order model    │ 0m    │ 9:41 │ ✅     │',
+  '│ 2 │ Write rows as a stream  │ 0m    │ 9:52 │ ✅     │',
+  '│ 3 │ Export button and route │ ~4m   │ 9:58 │ 🔄     │',
+  '│ 4 │ Tests with 100,000 rows │ ~6m   │ 10:04 │ ⏳    │',
+  '│   │ ✅ 2 · 🔄 1 · ⏳ 1 · 50%  │ ~10m  │ 10:04 │ 🔄    │',
+  '└───┴─────────────────────────┴───────┴──────┴────────┘',
+];
 const HOOK_PID = 4242;
 const NS_PER_MS = 1000000n;
 const DARK_THEME = 'Default Dark Modern';
@@ -239,6 +253,8 @@ function toolCall(t, id, name, input, result) {
 async function startPanelSession(name, build) {
   const before = newestSession()?.id;
   const opened = await PanelPage.open(LOGIN);
+  // A click before the page takes input is lost.
+  await opened.composerReady('the composer of the first tab');
   await opened.click('#new-chat');
   await session.choose('alpha', 'alpha', { prompt: PICK_FOLDER });
   opened.close();
@@ -334,6 +350,23 @@ async function planScene() {
   page.close();
 }
 
+/** The plugin panel: what a plugin of the CLI draws above its input box, in the tray behind the message box. */
+async function pluginScene() {
+  await framePanel(PLUGIN_HEIGHT);
+  session.addBackground(PLUGIN_SESSION);
+  session.setAgent(PLUGIN_SESSION.id, { mode: 'default', band: PLUGIN_BAND });
+  seed(PLUGIN_SESSION, (t) => {
+    t.permissionMode('default');
+    t.user('The CSV export runs out of memory on large shops.');
+    reply(t, 'It built the whole file in memory. Rows are now written as they are read, so **100,000 orders** need about as much memory as 100.');
+  });
+  await session.settle();
+  const page = await PanelPage.open(PLUGIN_SESSION);
+  await page.wait('the plugin panel', (d) => !d.getElementById('plugin-panel').hidden);
+  await savePanel('plugin-panel', page);
+  page.close();
+}
+
 async function run() {
   await session.open();
   await session.reset();
@@ -354,6 +387,8 @@ async function run() {
   await chatScenes();
   await approvalScene();
   await planScene();
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  await pluginScene();
   session.close();
 }
 

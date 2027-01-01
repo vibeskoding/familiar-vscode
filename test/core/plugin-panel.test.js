@@ -322,3 +322,19 @@ test('the button is a ring of the one share there is', async () => {
   assert.equal(await brief(['[#####-----] disk']), 50);
   assert.equal(await brief(['[#####-----] disk', 'and then', '[##--------] memory']), undefined);
 });
+
+test('emoji joined into one stay one; a joiner anywhere else is shown as its code', () => {
+  const value = (text) => understand(asLines([`Title: ${text}`]))[0].items[0].value;
+  for (const joined of ['\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', '\u{1F469}\u{1F3FD}\u200D\u{1F4BB}', '\u{1F3F3}\uFE0F\u200D\u{1F308}']) assert.equal(value(joined), joined);
+  assert.equal(value('a\u200Db \u{1F468}\u200Dx y\u200D\u{1F468}'), 'a<U+200D>b \u{1F468}<U+200D>x y<U+200D>\u{1F468}');
+  assert.equal(value('\u{1F468}\u200D\u200D\u{1F469}'), '\u{1F468}<U+200D><U+200D>\u{1F469}');
+});
+
+test('bullets that differ in colour stay as drawn; bullets of one colour are a list', () => {
+  const coloured = (code, text) => `\u001b[0;${code}m\u2022\u001b[0m ${text}`;
+  assert.deepEqual(kindsIn([coloured('32', 'api'), coloured('31', 'db')]), ['drawn']);
+  assert.deepEqual(kindsIn([coloured('38;5;2', 'api'), '\u2022 db']), ['drawn']);
+  assert.deepEqual(kindsIn([coloured('32', 'api'), coloured('1;32', 'db')]), ['list']);
+  assert.deepEqual(kindsIn(['- api', '- \u001b[0;31mdb is down\u001b[0m']), ['list']);
+  assert.deepEqual(kindsIn([`api    ${coloured('32', '')}`, `db     ${coloured('31', '')}`, `web    ${coloured('31', '')}`]), ['drawn']);
+});

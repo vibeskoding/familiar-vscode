@@ -406,7 +406,20 @@ test('a change draws only its own block again: another keeps its place, its side
   await band(page, [{ kind: 'text', text: 'news' }, title('two'), buttons, wide('left'), wide('RIGHT')]);
   assert.equal(await page.evaluate("window.__kept === document.querySelector('.plg-drawn') && document.activeElement.textContent"), 'Forward');
   await band(page, [title('two'), wide('left')]);
-  assert.deepEqual(await page.evaluate("[document.querySelectorAll('.plg-in > *').length, window.__kept === document.querySelector('.plg-drawn'), document.activeElement.id]"), [2, true, 'cmp-text']);
+  assert.deepEqual(await page.evaluate("[document.querySelectorAll('.plg-in > *').length, window.__kept === document.querySelector('.plg-drawn'), document.activeElement.className]"), [2, true, 'plg-in']);
+  await page.close();
+});
+
+test('a row of buttons that changes keeps the focus in the tray: on the same button, else on the tray, never in the message box', { skip }, async () => {
+  const page = await open(760);
+  const buttons = (...labels) => [{ kind: 'buttons', labels }];
+  await band(page, buttons('Rewind', 'Forward'));
+  await page.evaluate("document.querySelectorAll('.plg-btn')[1].focus(), true");
+  const focused = "[document.activeElement.className, document.activeElement.textContent]";
+  await band(page, buttons('Stop', 'Forward'));
+  assert.deepEqual(await page.evaluate(focused), ['plg-btn', 'Forward']);
+  await band(page, buttons('Stop'));
+  assert.equal(await page.evaluate("document.activeElement.className"), 'plg-in');
   await page.close();
 });
 

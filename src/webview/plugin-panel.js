@@ -10,6 +10,7 @@ const { blockNodes } = require('./plugin-blocks');
 const STATES = ['done', 'running', 'waiting', 'failed', 'warning', 'paused'];
 /** A card the user can answer (the others are read-only copies). */
 const OPEN_CARD = '.crd-card:not(.crd-readonly, .crd-terminal-card)';
+const nameOf = (button) => button.getAttribute('aria-label') ?? button.textContent;
 
 /** `old` gives way to `next`, which keeps how far it was scrolled sideways; a line of blocks is renewed block by block. */
 function replace(old, next) {
@@ -65,11 +66,16 @@ function mountPluginPanel({ root, toggle, box, cards, post, focusNext, ensureIco
     if (node.contains(document.activeElement) && focusNext()) focusNext().focus();
   }
 
-  /** Draws the blocks; what had the focus in a block that went gives it on. */
+  /**
+   * Draws the blocks. The focus of a button that is drawn again stays in the tray, on the button of the same name or on the tray itself: in the
+   * message box the next Enter would send a draft.
+   */
   function draw(blocks) {
-    const held = root.contains(document.activeElement);
+    const held = root.contains(document.activeElement) ? document.activeElement : undefined;
     renew(body, blockNodes(blocks, page));
-    if (held && !root.contains(document.activeElement) && focusNext()) focusNext().focus();
+    if (!held || root.contains(held)) return;
+    const same = [...body.querySelectorAll('.plg-btn')].find((button) => nameOf(button) === nameOf(held));
+    (same || body).focus();
   }
 
   function paint() {

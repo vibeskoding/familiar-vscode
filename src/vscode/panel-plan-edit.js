@@ -138,7 +138,10 @@ class PlanFiles {
     return item.planText.trim() ? undefined : 'empty';
   }
 
-  /** True when the approval may be sent; else the card says why and is drawn again, which asks for the answer once more. */
+  /**
+   * The one gate of a plan approval, whatever asks (card, review tab, Bypass question, Retry): true when `rev` marks the text the file holds
+   * now; else the card says why and is drawn again, which asks for the answer once more.
+   */
   async approvable(rec, item, rev) {
     const why = await this.refusal(rec, item, rev);
     if (rec.disposed || item.state !== 'pending') return false;

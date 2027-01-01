@@ -49,7 +49,7 @@ const COPY = Object.freeze({
   'card.plan.state.disk': 'The plan file changed on disk. Read it again before you answer.',
   'card.plan.state.changed': 'The plan changed. Read it again, then approve.',
   'card.plan.state.unsaved': 'The plan has unsaved changes in the editor. Save it, then approve.',
-  'card.plan.state.unsafe': 'The plan file is a link, too large or not an ordinary file, so it cannot be approved here. Keep planning here, or open the terminal.',
+  'card.plan.state.unsafe': 'The plan file is a link, too large or not an ordinary Markdown file, so it cannot be approved here. Keep planning here, or open the terminal.',
   'card.plan.state.empty': 'The plan is empty, so it cannot be approved.',
   'card.plan.comments': 'Comments: {n}',
   'card.plan.preview': 'Message to send',

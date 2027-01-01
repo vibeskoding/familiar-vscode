@@ -12,12 +12,13 @@ const spoolAuth = require('../../src/core/spool-auth');
 
 const KEYS = spoolAuth.generateKeys();
 const fake = installFake(createFake({}));
-const { PanelCards } = require('../../src/vscode/panel-cards');
+const { PanelCards, SEND_TIMEOUT_MS } = require('../../src/vscode/panel-cards');
 const { SETTLE_MS } = require('../../src/vscode/panel-plan-edit');
 const { Router } = require('../../src/vscode/panel-router');
 const { HOLD_MS, HOLD_STEP_MS } = require('../../src/core/request-gate');
 const { transcriptOf } = require('../../src/core/sources');
-const { planKey } = require('../../src/core/plan-review');
+const { planKey, ReviewStore } = require('../../src/core/plan-review');
+const { PlanReviewPanel } = require('../../src/vscode/panel-plan');
 
 const hookTest = (name, fn) => test(name, { skip: h.NO_APPROVAL_HOOK }, fn);
 const SID = '33333333-3333-4333-8333-333333333333';
@@ -50,11 +51,15 @@ class Life {
   fire(ms) { for (const t of this.timers.filter((x) => x.ms === ms && !x.off)) { t.off = true; t.fn(); } }
 }
 
-/** A card host with a config folder, one tab, and an editor and a watcher that the test drives. */
-async function setup({ planAuto } = {}) {
-  const configDir = h.tempDir('test-plan-card-config-');
+/**
+ * A card host with a config folder, one tab, and an editor and a watcher that the test drives. `beside` is another host: this one is then a
+ * second window (or the window after a reload) on the same folders.
+ */
+async function setup({ planAuto, beside } = {}) {
+  const configDir = beside ? beside.configDir : h.tempDir('test-plan-card-config-');
+  const storageDir = beside ? beside.storageDir : h.tempDir('test-plan-card-');
   const plans = path.join(configDir, 'plans');
-  fs.mkdirSync(plans);
+  fs.mkdirSync(plans, { recursive: true });
   const transcript = transcriptOf(SID, CWD, configDir);
   h.writeJsonl(transcript, []);
   const posted = [];
@@ -68,7 +73,7 @@ async function setup({ planAuto } = {}) {
   entries.set(SID, entry);
   const life = new Life();
   const cards = new PanelCards({
-    panels: { entries, post: (e, m) => posted.push(m), fire: () => {} }, storageDir: h.tempDir('test-plan-card-'), hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'),
+    panels: { entries, post: (e, m) => posted.push(m), fire: () => {} }, storageDir, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'),
     keys: KEYS, life, configDir, planAuto, spoolOptions: { scanMs: 3600000, renewMs: 3600000 },
     planEditor: { open: async (file) => opened.push(file), unsaved: (file) => dirty.has(file), onSave: (listener) => { saves.push(listener); return { dispose: () => saves.splice(0) }; } },
     planWatch: (folder, listener) => { const w = { folder, listener, closed: false, on() {}, close() { this.closed = true; } }; watchers.push(w); return w; },
@@ -80,6 +85,7 @@ async function setup({ planAuto } = {}) {
   await cards.sessionSettings(SID);
   await cards.onReady(entry);
   const sim = {
+    configDir, storageDir, entries,
     cards, entry, posted, opened, dirty, watchers, plans, outcomes, transcript, life, saves,
     file: path.join(plans, 'quiet-brown-fox.md'),
     card: () => (posted.filter((m) => m.type === 'card.upsert').pop() || {}).card,
@@ -363,4 +369,170 @@ hookTest('a tab that closes lets the file go and keeps what was saved, so the ca
   await sim.cards.onReady(sim.entry);
   await until(() => sim.card().plan.edit === true, 'the card is back');
   assert.deepEqual([sim.card().plan.text, sim.card().plan.source], ['saved by me', 'you']);
+});
+
+/** An approval that was written and not taken in time: the card reads "not sent". */
+async function notSent(sim) {
+  const id = await sim.request(PLAN);
+  await sim.approve(id);
+  assert.equal(sim.decision(id).behavior, 'allow');
+  sim.life.fire(SEND_TIMEOUT_MS);
+  assert.equal(sim.card().state, 'notSent');
+  await until(() => sim.decision(id) === undefined, 'the decision does not stay on disk');
+  return id;
+}
+
+hookTest('Retry of an approval reads the plan file again: an unchanged file is sent again, a changed one is shown and asked about', async () => {
+  const same = await setup();
+  const id = await notSent(same);
+  await same.send('card.retry', { id });
+  assert.deepEqual([same.card().state, same.decision(id).behavior, same.decision(id).updatedInput.plan], ['sending', 'allow', PLAN]);
+
+  const changed = await setup();
+  const other = await notSent(changed);
+  fs.writeFileSync(changed.file, 'changed while it was not sent');
+  await changed.send('card.retry', { id: other });
+  assert.deepEqual([changed.card().state, changed.card().plan.text, changed.card().plan.note, changed.decision(other)], ['pending', 'changed while it was not sent', 'changed', undefined]);
+  await changed.send('card.retry', { id: other });
+  assert.equal(changed.decision(other), undefined, 'the stored decision is gone: a second Retry sends nothing');
+  await changed.approve(other);
+  assert.equal(changed.decision(other).updatedInput.plan, 'changed while it was not sent');
+});
+
+hookTest('Retry of an approval stops at an unsaved or unsafe plan file, also after the first write failed', async () => {
+  const unsaved = await setup();
+  const id = await notSent(unsaved);
+  unsaved.dirty.add(unsaved.file);
+  await unsaved.send('card.retry', { id });
+  assert.deepEqual([unsaved.card().state, unsaved.card().plan.note, unsaved.decision(id)], ['pending', 'unsaved', undefined]);
+
+  const linked = await setup();
+  const other = await notSent(linked);
+  fs.rmSync(linked.file);
+  fs.symlinkSync(__filename, linked.file);
+  await linked.send('card.retry', { id: other });
+  assert.deepEqual([linked.card().state, linked.card().plan.note, linked.card().plan.text, linked.decision(other)], ['pending', 'unsafe', PLAN, undefined]);
+
+  const failed = await setup();
+  const third = await failed.request(PLAN);
+  const real = failed.cards.spool.answer.bind(failed.cards.spool);
+  failed.cards.spool.answer = () => Promise.reject(new Error('disk full'));
+  await failed.approve(third);
+  assert.equal(failed.card().state, 'notSent');
+  failed.cards.spool.answer = real;
+  fs.writeFileSync(failed.file, 'another plan');
+  await failed.send('card.retry', { id: third });
+  assert.deepEqual([failed.card().state, failed.card().plan.note, failed.decision(third)], ['pending', 'changed', undefined]);
+});
+
+hookTest('an approval the hook read just in time is not asked again; a tab that opens again after "not sent" reads the file anew', async () => {
+  const taken = await setup();
+  const id = await taken.request(PLAN);
+  await taken.approve(id);
+  fs.unlinkSync(taken.cards.spool.paths.dec(id));
+  taken.life.fire(SEND_TIMEOUT_MS);
+  fs.writeFileSync(taken.file, 'changed after the CLI took it');
+  await taken.send('card.retry', { id });
+  assert.deepEqual([taken.card().state, taken.decision(id), taken.card().plan.text], ['sending', undefined, PLAN], 'only the end is awaited');
+
+  const reopened = await setup();
+  const other = await notSent(reopened);
+  reopened.cards.drop(reopened.entry);
+  fs.writeFileSync(reopened.file, 'changed while the tab was closed');
+  await reopened.cards.onReady(reopened.entry);
+  await until(() => reopened.card().state === 'pending' && reopened.card().plan.text === 'changed while the tab was closed', 'the card is back with the file\'s text');
+  assert.equal(reopened.decision(other), undefined);
+});
+
+/**
+ * The review tab of `sim`'s session, ready: as VS Code restores it with the plan it had drawn (`saved`), or opened from the card. `press`
+ * sends what a click of the page sends: the key and the mark of the text drawn.
+ */
+async function tabOf(sim, saved) {
+  const shown = [];
+  let receive;
+  const panel = {
+    title: '', reveal: () => {}, dispose: () => {}, onDidDispose: () => ({ dispose() {} }),
+    webview: { options: {}, html: '', cspSource: 'x', asWebviewUri: (u) => `x${u.path}`, onDidReceiveMessage: (fn) => { receive = fn; return { dispose() {} }; }, postMessage: async (m) => { shown.push(m); return true; } },
+  };
+  sim.cards.reviews = new ReviewStore();
+  const tab = new PlanReviewPanel({ extensionPath: '/ext', store: sim.cards.reviews, cards: sim.cards, entries: sim.entries, latestPlan: async () => undefined, note: () => {} });
+  sim.cards.onPlanChange = (e) => tab.planChanged(e);
+  if (saved === undefined) {
+    require('vscode').window.createWebviewPanel = () => panel;
+    await tab.reopen(sim.entry);
+  } else tab.revive(panel, { session: SID, plan: saved });
+  await receive({ type: 'ready' });
+  const drawn = () => shown[shown.length - 1];
+  await until(() => drawn() && drawn().status === 'pending', 'the tab draws the waiting plan');
+  return { drawn, press: (choice = 'approve', more = {}) => receive({ type: 'answer', key: drawn().key, choice, rev: drawn().rev, ...more }) };
+}
+
+/** The plan file changes behind the card's back and the watcher says so. */
+async function changeOnDisk(sim, id, text, file = sim.file) {
+  fs.writeFileSync(file, text);
+  sim.watchers[0].listener('change', path.basename(file));
+  sim.life.fire(SETTLE_MS);
+  await until(() => sim.item(id).planText === text, 'the changed text');
+}
+
+hookTest('review tab: a restored tab draws the text its mark stands for, not the text it had saved', async () => {
+  const sim = await setup();
+  const id = await sim.request(PLAN);
+  await changeOnDisk(sim, id, 'version two');
+  const tab = await tabOf(sim, PLAN);
+  assert.deepEqual([tab.drawn().plan, tab.drawn().rev, tab.drawn().original], ['version two', sim.card().plan.rev, PLAN]);
+  await tab.press();
+  assert.equal(sim.decision(id).updatedInput.plan, tab.drawn().plan);
+});
+
+hookTest('every approval names the text drawn where it was pressed, also for a plan with no file: card and review tab', async () => {
+  const sim = await setup();
+  const id = await sim.request(PLAN, { planFilePath: '', write: false });
+  const tab = await tabOf(sim);
+  await sim.send('card.answer', { id, choice: 'approve' });
+  await sim.send('card.answer', { id, choice: 'approve', rev: 'of-another-text' });
+  await sim.send('card.answer', { id, choice: 'auto' });
+  await tab.press('approve', { rev: undefined });
+  await tab.press('auto', { rev: 'of-another-text' });
+  assert.equal(sim.decision(id), undefined);
+  await tab.press();
+  assert.equal(sim.decision(id).behavior, 'allow');
+});
+
+hookTest('review tab: a large plan edited while the tab is open is drawn whole there and can be approved there', async () => {
+  const long = (word) => `# Big\n${`- ${word}\n`.repeat(30000)}`;
+  const sim = await setup();
+  const id = await sim.request(long('a step of the plan'));
+  const tab = await tabOf(sim);
+  await changeOnDisk(sim, id, long('another step of it'));
+  await until(() => tab.drawn().plan === long('another step of it'), 'the tab draws the new text');
+  await tab.press();
+  await until(() => sim.decision(id) !== undefined, 'approved');
+  assert.equal(sim.decision(id).updatedInput.plan, long('another step of it'));
+});
+
+hookTest('a second window and the window after a reload approve only the text their own card shows', async () => {
+  const first = await setup();
+  const id = await first.request(PLAN);
+  const second = await setup({ beside: first });
+  await second.cards.spool.scan();
+  second.life.fire(HOLD_MS);
+  await until(() => second.item(id), 'the second window has the card');
+  await second.item(id).planCheck;
+  const stale = second.card().plan.rev;
+  fs.writeFileSync(first.file, 'changed before the click');
+  await second.approve(id, stale);
+  assert.deepEqual([second.decision(id), second.card().plan.text, second.card().plan.note], [undefined, 'changed before the click', 'changed']);
+
+  await first.cards.dispose();
+  await second.cards.dispose();
+  const reloaded = await setup({ beside: first });
+  await reloaded.cards.spool.scan();
+  reloaded.life.fire(HOLD_MS);
+  await until(() => reloaded.item(id), 'the card is back after the reload');
+  await reloaded.approve(id, stale);
+  assert.equal(reloaded.decision(id), undefined, 'the mark from before the reload is not the file\'s');
+  await reloaded.approve(id);
+  assert.equal(reloaded.decision(id).updatedInput.plan, 'changed before the click');
 });

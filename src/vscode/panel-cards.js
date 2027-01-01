@@ -669,10 +669,11 @@ class PanelCards {
   }
 
   /** The whole plan was on screen: a large plan's approval unlocks, as for "Open full text". */
-  markOpened(entry, id) {
+  markOpened(entry, id, rev) {
     const rec = this.recOf(entry);
     const item = rec && rec.store.get(id);
-    if (!item || !item.large || item.opened) return;
+    // `rev` marks the text that was drawn: a plan that changed since has not been read.
+    if (!item || !item.large || item.opened || (rev !== undefined && rev !== item.planRev)) return;
     item.opened = true;
     if (item.state === 'pending') this.push(rec, item);
   }
@@ -932,8 +933,8 @@ class PanelCards {
     if (!item || item.state !== 'pending' || item.source === 'waiting' || item.source === 'terminal' || card.grantLocked(item, msg.choice)) return undefined;
     const answer = this.answerOf(item, msg, rec.sessionId);
     if (!answer) return undefined;
-    // An approval of a plan with a file reads the file again first (panel-plan-edit.js).
-    if (item.planCheck && APPROVALS.includes(answer.choice)) return this.approvePlan(rec, item, answer, msg.rev);
+    // Every approval of a plan, from the card or the review tab, passes one gate: the mark of the text drawn there, and the file read again.
+    if (item.kind === 'plan' && APPROVALS.includes(answer.choice)) return this.approvePlan(rec, item, answer, msg.rev);
     return this.send(rec, item, answer, msg.rev);
   }
 
@@ -945,11 +946,14 @@ class PanelCards {
   async approvePlan(rec, item, answer, rev) {
     if (item.checking) return undefined;
     item.checking = true;
+    let stands;
+    // The guard covers the read only: while the Bypass question stands, the other approval may still be pressed.
     try {
-      return (await this.plans.approvable(rec, item, rev)) ? await this.send(rec, item, answer, rev) : undefined;
+      stands = await this.plans.approvable(rec, item, rev);
     } finally {
       item.checking = false;
     }
+    return stands ? this.send(rec, item, answer, rev) : undefined;
   }
 
   /** "Edit plan": the plan's own file in the editor beside the chat; which file is the host's, from the stored request. */
@@ -974,7 +978,7 @@ class PanelCards {
       // On no, the card is drawn again: the click had switched its buttons off.
       if (!yes) return this.push(rec, item);
       // The question can stand for a minute: the plan's file may have changed under it.
-      if (item.planCheck && !(await this.plans.approvable(rec, item, rev))) return undefined;
+      if (!(await this.plans.approvable(rec, item, rev))) return undefined;
     }
     return this.commit(rec, item, { ...answer, mode }, rev);
   }
@@ -994,12 +998,14 @@ class PanelCards {
   commit(rec, item, answer, rev) {
     const plan = item.kind === 'plan';
     const approval = plan && APPROVALS.includes(answer.choice);
-    // The file may have been read again since the check: only the text that was on screen goes.
-    if (approval && item.planCheck && rev !== item.planRev) return this.push(rec, item);
+    // The file may have been read again since the gate: only the text that was on screen goes.
+    if (approval && rev !== item.planRev) return this.push(rec, item);
     const edited = approval && item.planText !== item.request.toolInput.plan;
     const decision = hook.buildDecision(item.kind, item.request, edited ? { ...answer, plan: item.planText } : answer);
     if (!decision) return undefined;
     if (plan) item.pendingRecord = { how: answer.choice, ...(approval ? { mode: answer.mode || 'default' } : {}), ...(edited ? { edited: item.planSource } : {}) };
+    // What a retry needs to pass the gate again.
+    item.planApproval = approval ? { answer, rev } : undefined;
     item.pendingDecision = decision;
     item.pendingOutcome = answer.mode ? AUTO_OUTCOME[answer.mode] : card.outcomeOf(item.kind, answer);
     this.push(rec, rec.store.move(item.id, 'sending'));
@@ -1041,24 +1047,49 @@ class PanelCards {
   notSent(rec, id) {
     const moved = rec.store.move(id, 'notSent');
     if (!moved) return;
+    // An approval of a plan does not stay on disk while its file can change: a retry asks the file again and writes it anew.
+    if (moved.planApproval) moved.withdrawal = this.spool.withdraw(id).catch(() => false);
     notify.record('card.failed');
     this.withdrawAnswer(moved);
     this.push(rec, moved);
   }
 
-  /** Retry sends the same answer once more; if the request was answered elsewhere meanwhile, the card says so. */
+  /** Retry sends the same answer once more, a plan approval only after its file is read again; answered elsewhere meanwhile, the card says so. */
   retry(entry, msg) {
     const rec = this.recOf(entry);
     const waiting = rec && this.waiting && rec.store.get(msg.id);
     if (waiting && waiting.source === 'waiting') return this.waiting.retry(rec, waiting);
     const item = rec && this.spool && rec.store.get(msg.id);
     if (!item || item.state !== 'notSent' || !item.pendingDecision) return undefined;
+    return item.planApproval ? this.retryApproval(rec, item) : this.resend(rec, item);
+  }
+
+  resend(rec, item) {
     this.push(rec, rec.store.move(item.id, 'sending'));
     if (this.spool.wrote(item.id)) {
       this.armSend(rec, item.id);
       return this.recordAnswer(item);
     }
     return this.write(rec, item);
+  }
+
+  /**
+   * A plan approval is never sent again as it was. Its decision was taken back when it was not sent; the card waits for an answer again, and
+   * the same answer passes the same read of the plan's file as the first time: a changed, unsafe or unsaved file stops it there.
+   */
+  async retryApproval(rec, item) {
+    if (item.checking) return undefined;
+    item.checking = true;
+    try {
+      const { answer, rev } = item.planApproval;
+      // False: the hook read it after all, and only its end is left to hear.
+      if (!(await item.withdrawal)) return item.state === 'notSent' ? this.resend(rec, item) : undefined;
+      if (rec.disposed || !rec.store.move(item.id, 'pending')) return undefined;
+      item.pendingDecision = undefined;
+      return (await this.plans.approvable(rec, item, rev)) ? await this.commit(rec, item, answer, rev) : undefined;
+    } finally {
+      item.checking = false;
+    }
   }
 
   terminal(entry, msg) {

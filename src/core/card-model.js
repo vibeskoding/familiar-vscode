@@ -378,7 +378,7 @@ const outcomeOf = (kind, answer) => (kind === 'question' ? (answer.skip === true
 const MOVES = Object.freeze({
   sending: ['pending', 'notSent', 'unconfirmed'],
   notSent: ['sending'],
-  pending: ['checking'],
+  pending: ['checking', 'notSent'], // from notSent: a plan approval whose retry must ask the plan's file again
   checking: ['pending', 'unconfirmed', 'sending'],
   unconfirmed: ['sending', 'checking'],
   answered: ['pending', 'sending', 'notSent', 'unconfirmed'],

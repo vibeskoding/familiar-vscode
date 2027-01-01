@@ -119,7 +119,7 @@ hookTest('a revised plan replaces the one on show, and a message of the old plan
   await settle();
   assert.equal(sim.last().plan, '# Plan 2');
   assert.deepEqual(sim.last().comments, []);
-  await sim.page({ type: 'answer', key: planKey(PLAN), choice: 'approve' });
+  await sim.page({ type: 'answer', key: planKey(PLAN), choice: 'approve', rev: sim.last().rev });
   await sim.page({ type: 'add', key: planKey(PLAN), start: 0, quote: 'x', text: 'y' });
   await settle();
   assert.equal(sim.decision(next), undefined);
@@ -137,14 +137,14 @@ hookTest('the tab answers only with the plan choices, and opens only checked lin
   await settle();
   assert.equal(sim.decision(id), undefined);
   assert.deepEqual(sim.notes, []);
-  await sim.page({ type: 'answer', key: planKey(PLAN), choice: 'auto' });
+  await sim.page({ type: 'answer', key: planKey(PLAN), choice: 'auto', rev: sim.last().rev });
   assert.equal(sim.decision(id).updatedPermissions[0].mode, 'auto');
 });
 
 const decisionFiles = (sim) => (fs.existsSync(sim.cards.spool.paths.dec(sim.id)) ? 1 : 0);
 
 for (const [variant, mode] of [['auto', 'auto'], ['acceptEdits', 'acceptEdits']]) {
-  for (const [from, send] of [['the card', (sim, id) => sim.router.dispatch(sim.entry, { v: 1, type: 'card.answer', id, choice: 'auto' })], ['the review tab', (sim) => sim.page({ type: 'answer', key: planKey(PLAN), choice: 'auto' })]]) {
+  for (const [from, send] of [['the card', (sim, id) => sim.router.dispatch(sim.entry, { v: 1, type: 'card.answer', id, choice: 'auto', rev: sim.card().plan.rev })], ['the review tab', (sim) => sim.page({ type: 'answer', key: planKey(PLAN), choice: 'auto', rev: sim.last().rev })]]) {
     hookTest(`where the CLI's own first option is ${variant}, ${from} sends that mode at once, with no question`, async () => {
       const sim = await setup({ planAuto: () => variant });
       const id = await sim.request(PLAN);
@@ -164,8 +164,8 @@ for (const [variant, mode] of [['auto', 'auto'], ['acceptEdits', 'acceptEdits']]
 hookTest('two clicks on a plan option that asks nothing write one decision', async () => {
   const sim = await setup();
   const id = await sim.request(PLAN);
-  const first = sim.cards.answer(sim.entry, { id, choice: 'auto' });
-  await sim.cards.answer(sim.entry, { id, choice: 'approve' });
+  const first = sim.cards.answer(sim.entry, { id, choice: 'auto', rev: sim.card().plan.rev });
+  await sim.cards.answer(sim.entry, { id, choice: 'approve', rev: sim.card().plan.rev });
   await first;
   assert.equal(sim.decision(id).updatedPermissions[0].mode, 'auto');
 });
@@ -174,7 +174,7 @@ hookTest('bypass is asked first, by the host, in a notification: declined, card.
   const sim = await setup({ planAuto: () => 'bypassPermissions' });
   sim.id = await sim.request(PLAN);
   host.state.messages.length = 0;
-  await sim.router.dispatch(sim.entry, { v: 1, type: 'card.answer', id: sim.id, choice: 'auto', confirmed: true });
+  await sim.router.dispatch(sim.entry, { v: 1, type: 'card.answer', id: sim.id, choice: 'auto', rev: sim.card().plan.rev, confirmed: true });
   await settle();
   assert.equal(decisionFiles(sim), 0);
   assert.equal(host.state.messages.length, 1);
@@ -184,12 +184,12 @@ hookTest('bypass is asked first, by the host, in a notification: declined, card.
   assert.equal(sim.card().state, 'pending', 'the card is drawn again, its buttons on');
   await sim.review.reopen(sim.entry);
   await sim.page({ type: 'ready' });
-  await sim.page({ type: 'answer', key: planKey(PLAN), choice: 'auto' });
+  await sim.page({ type: 'answer', key: planKey(PLAN), choice: 'auto', rev: sim.last().rev });
   await settle();
   assert.equal(decisionFiles(sim), 0);
   assert.equal(sim.last().status, 'pending');
   host.state.answers.push('Approve');
-  await sim.page({ type: 'answer', key: planKey(PLAN), choice: 'auto' });
+  await sim.page({ type: 'answer', key: planKey(PLAN), choice: 'auto', rev: sim.last().rev });
   assert.equal(sim.decision(sim.id).updatedPermissions[0].mode, 'bypassPermissions');
 });
 
@@ -206,7 +206,7 @@ hookTest('a bypass question nobody answers in time writes 0 decision files', asy
     return {};
   };
   try {
-    await sim.cards.answer(sim.entry, { id: sim.id, choice: 'auto' });
+    await sim.cards.answer(sim.entry, { id: sim.id, choice: 'auto', rev: sim.card().plan.rev });
     assert.equal(decisionFiles(sim), 0);
     assert.equal(sim.card().state, 'pending');
   } finally {
@@ -223,10 +223,12 @@ hookTest('a second click while the bypass question stands asks once, and a card 
   let asked = 0;
   window.showWarningMessage = () => { asked += 1; return new Promise((resolve) => { press = resolve; }); };
   try {
-    const first = sim.cards.answer(sim.entry, { id: sim.id, choice: 'auto' });
-    await sim.cards.answer(sim.entry, { id: sim.id, choice: 'auto' });
+    const first = sim.cards.answer(sim.entry, { id: sim.id, choice: 'auto', rev: sim.card().plan.rev });
+    // The question comes after the plan's text was checked: wait for it.
+    for (let i = 0; i < 100 && !asked; i += 1) await settle();
+    await sim.cards.answer(sim.entry, { id: sim.id, choice: 'auto', rev: sim.card().plan.rev });
     assert.equal(asked, 1);
-    await sim.cards.answer(sim.entry, { id: sim.id, choice: 'approve' });
+    await sim.cards.answer(sim.entry, { id: sim.id, choice: 'approve', rev: sim.card().plan.rev });
     const written = fs.readFileSync(sim.cards.spool.paths.dec(sim.id), 'utf8');
     press('Approve');
     await first;
@@ -243,7 +245,7 @@ hookTest('a mode that changed since the card was drawn redraws the card and writ
   const id = await sim.request(PLAN);
   variant = 'acceptEdits';
   host.state.messages.length = 0;
-  await sim.cards.answer(sim.entry, { id, choice: 'auto' });
+  await sim.cards.answer(sim.entry, { id, choice: 'auto', rev: sim.card().plan.rev });
   assert.equal(sim.decision(id), undefined);
   assert.equal(host.state.messages.length, 0);
   assert.equal(sim.card().autoMode, 'acceptEdits');

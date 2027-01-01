@@ -9,6 +9,7 @@
 // or changes the official Claude Code extension; its chat tab is recognised by its public webview id.
 const vscode = require('vscode');
 const notify = require('./notify');
+const { ServiceRefresh } = require('./login-refresh');
 const os = require('os');
 const path = require('path');
 const { cliversion, grouping, host, ids, lock, model, pending, projects, search, sources, tasks, text, trash, windows } = require('../core');
@@ -126,7 +127,12 @@ function activate(context) {
   const projectsSource = new projects.ProjectsSource({ configDir: host.configDir() });
   // The one session-change event (core/session-events.js): every action and every outside change is heard by every surface.
   const sessionEvents = new SessionEvents();
+  // The watch on the login is the chat panels', which are made further down.
+  let loginState;
+  const serviceRefresh = new ServiceRefresh({ login: () => loginState, memento: context.globalState, claudePath, run: host.run });
   const runClaude = async (args, cwd) => {
+    // After a login was removed, the first background start restarts the service that still has it (login-refresh.js).
+    const restarted = await serviceRefresh.beforeStart(args);
     try {
       const out = await host.run(claudePath(), args, { cwd });
       health.observe();
@@ -134,6 +140,8 @@ function activate(context) {
       return out;
     } catch (e) {
       health.observe(e);
+      // A refused start brings no service up after a restart: the running sessions would stop.
+      if (restarted) await serviceRefresh.bringBack();
       throw e;
     } finally {
       sessionEvents.changed();
@@ -278,6 +286,7 @@ function activate(context) {
     openCli: (folder) => terminals.open(`cli:${folder}`, `claude · ${path.basename(folder)}`, [], folder),
     loginChanged: () => refreshEverything(),
   });
+  loginState = panels.login;
   const activeSession = new ActiveSession({ panels, terminals, data });
   // Switch Session: the header's History popover lists this chat's messages, so sessions are switched, renamed, archived and deleted here and in the sidebar.
   const sessionPicker = new SessionPicker({

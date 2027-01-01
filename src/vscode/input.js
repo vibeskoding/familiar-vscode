@@ -164,6 +164,7 @@ class PanelInput {
         return read.job.needs;
       },
       checkText: async (sessionId, text) => this.checkText(sessionId, text),
+      beforeSend: (sessionId) => (this.loginGate ? this.loginGate.before(sessionId) : true),
       readBox: (sessionId) => this.boxScreen(sessionId, () => boxText),
       onDelivery,
       onDrawn,
@@ -191,6 +192,21 @@ class PanelInput {
       open: this.openCalls,
     });
     this.answers = { gateway: this.gateway, records, enabled: () => this.keyAnswers(), open: this.openCalls, needs: (sessionId) => this.needs(sessionId), plan: async (sessionId) => waitingPlan(await records(sessionId), this.configDir) };
+  }
+
+  /** `gate` (login-gate.js) looks at a session before a message goes to it; `release` closes the hidden terminal a restart would leave behind. */
+  useLoginGate(gate) {
+    this.loginGate = gate;
+  }
+
+  release(sessionId) {
+    this.channel.drop(sessionId);
+  }
+
+  /** The records of the session's transcript, read without a listing: a restart under way waits for nothing of itself. */
+  async recordsOnDisk(sessionId) {
+    const file = await locateTranscript(sessionId, { configDir: this.configDir });
+    return file ? this.tailOf(file).read().catch(() => []) : [];
   }
 
   /** The setting `familiar.cards.keyAnswers` (a user setting only: its scope is `machine`, so a workspace cannot turn it on). */
@@ -238,6 +254,9 @@ class PanelInput {
 
   /** `{ jobId, cwd, state, waitingFor }` of the session's live background job from a fresh listing, or undefined. */
   async agentRow(sessionId, { maxAgeMs = 0, fresh = false } = {}) {
+    // A session being started again is looked at when it is done: half-way it would read as not running, and be continued a second time.
+    const restart = this.loginGate && this.loginGate.restarting(sessionId);
+    if (restart) await restart;
     // Typing needs no process marks: the light listing skips the process snapshot (a PowerShell query on Windows).
     const rows = await (typeof this.agents.listLight === 'function' ? this.agents.listLight({ maxAgeMs, fresh }) : this.agents.list({ maxAgeMs }));
     const mine = rows.filter((r) => r.sessionId === sessionId && r.kind === 'background' && ids.isJobId(r.id));

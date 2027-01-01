@@ -15,6 +15,8 @@ const { diffstat, host, ids, model } = require('../core');
 const { CapabilityService } = require('../core/cli-capabilities');
 const { PlanUsage } = require('../core/plan-usage');
 const { LoginState } = require('../core/login-state');
+const { findRefused } = require('../core/login-failure');
+const { LoginGate } = require('./login-gate');
 const { watchLogin } = require('./login-watch');
 const { figureText } = require('../core/usage-view');
 const panelCopy = require('../core/panel-copy');
@@ -290,6 +292,9 @@ class ChatPanels {
     this.configDir = configDir;
     this.login = this.planUsage ? new LoginState({ configDir, memento: context.globalState, account: () => this.planUsage.account() }) : undefined;
     if (this.login) this.login.onChange((change) => this.onLogin(change));
+    this.loginGate = this.gateOf(input, jobs);
+    /** The refused turns already sent again, by their record: Retry sends a message once. */
+    this.retried = new Set();
     this.composer = new PanelComposer({
       caps: this.caps,
       configDir,
@@ -325,6 +330,9 @@ class ChatPanels {
       planUsage: this.planUsage,
       ...(typeof this.openCli === 'function' ? { openCli: this.openCli } : {}),
     }).register(this.router);
+    this.router
+      .on('login.signIn', (entry) => this.composer.commands.inTerminal(entry, 'login')?.run())
+      .on('login.retry', (entry) => this.retry(entry));
     this.chat = new PanelChat({ post: (entry, message) => this.post(entry, message) }).register(this.router);
     // The decision digest: counts, inline cards and the dialog's rows from the transcript, and the one-click answers through the composer's send path.
     this.digest = new PanelDigest({
@@ -377,8 +385,49 @@ class ChatPanels {
   }
 
   /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */
+  /** The gate a message passes on its way to a session that may still have a removed login (login-gate.js), or undefined in a host without one. */
+  gateOf(input, jobs) {
+    if (!this.login || typeof input.useLoginGate !== 'function' || !jobs) return undefined;
+    const gate = new LoginGate({
+      configDir: this.configDir, removedSince: (since) => this.login.removedSince(since), agents: input.agents, claudePath: () => input.claudePath(), jobs: () => jobs,
+      holder: (sessionId) => input.holder(sessionId), release: (sessionId) => input.release(sessionId), records: (sessionId) => input.recordsOnDisk(sessionId),
+      sleep: (ms) => this.life.sleep(ms), say: (sessionId, key, tone, action) => this.sayTo(sessionId, key, tone, action),
+    });
+    input.useLoginGate(gate);
+    return gate;
+  }
+
+  /** A note in the chat of the session, where one is open. */
+  sayTo(sessionId, key, tone, action) {
+    for (const entry of this.entries.values()) if (entry.state.sessionId === sessionId) this.composer.note(entry, key, tone, undefined, action);
+  }
+
+  /** The records the tab last read. */
+  recordsOf(entry) {
+    return this.composer.state(entry).records || [];
+  }
+
+  /** Send the message the refused login left unanswered, once, as the box would. */
+  async retry(entry) {
+    const failed = findRefused(this.recordsOf(entry));
+    if (!failed || !failed.prompt || this.retried.has(failed.key)) return;
+    this.retried.add(failed.key);
+    await this.composer.send(entry, { text: failed.prompt, clientId: `retry-${failed.key}`.slice(0, 64), attachments: [] });
+  }
+
+  /** What an open chat is told after a change: a session that keeps the old login says so, and a message it refused is offered again. */
+  async tellLogin(entry) {
+    const { sessionId } = entry.state;
+    if (!sessionId) return;
+    if (this.loginGate) await this.loginGate.peek(sessionId);
+    const failed = findRefused(this.recordsOf(entry));
+    if (failed && failed.prompt && !this.retried.has(failed.key)) this.composer.note(entry, 'login.retry.offer', 'info', undefined, 'retry');
+  }
+
   /** Another login, or other variables in the settings: the model list, the limits, the footers and the session list are the ones of the login now. */
   onLogin({ account, names }) {
+    // Also a new token under the same name: what the CLI says of the account does not change, what was refused may go through now.
+    for (const entry of this.entries.values()) this.tellLogin(entry).catch(NOOP);
     if (!account && !names) return;
     if (this.caps) this.caps.refresh({ force: true }).catch(NOOP);
     this.planUsage.reset();

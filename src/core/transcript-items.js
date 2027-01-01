@@ -442,7 +442,7 @@ function buildItem(i, entry, docs, id, ctx = {}) {
   if (entry.kind === E.USER) return interruptItem(base, first) || promptItem(base, first);
   if (entry.kind === E.ASSISTANT || entry.kind === E.LARGE) return replyItem(base, entry, first);
   if (entry.kind === E.NOTICE) return noticeItem(base, first);
-  if (entry.kind === E.ERROR) return { ...base, k: 'error', text: assistantText(first.doc).slice(0, MAX_DESC) };
+  if (entry.kind === E.ERROR) return { ...base, k: 'error', text: assistantText(first.doc).slice(0, MAX_DESC), ...(first.doc.error === 'authentication_failed' ? { signIn: true } : {}) };
   if (entry.kind === E.COMPACT) return { ...base, k: 'compact', ...compaction(docs) };
   if (entry.kind === E.SHELL) return shellItem(base, docs) || promptItem(base, first);
   if (entry.kind === E.TOOLS) return { ...base, k: 'tools', ts: first.time, ...groupRows(docs, ctx) };

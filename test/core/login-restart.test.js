@@ -1,0 +1,76 @@
+'use strict';
+// Which sessions still sign in with a removed login, whether one may be started again, and with what. Made-up values only.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { holdsOldLogin, restartPlan, keptFlags, lastMode, lastModel, restartArgs } = require('../../src/core/login-restart');
+const { findRefused } = require('../../src/core/login-failure');
+const { hasAttach } = require('../../src/core/attach-scan');
+
+const SID = '00000000-0000-4000-8000-000000000001';
+const job = (marker, createdAt = '2027-01-01T10:00:00.000Z') => ({ createdAt, providerEnv: { CLAUDE_BG_SESSION_CREDENTIAL: marker } });
+const removed = (names, at = Date.parse('2027-01-01T11:00:00Z')) => (since) => (at > since ? names : []);
+
+test('a job holds an old login when its own credential, or an address, was removed after it was started', () => {
+  assert.equal(holdsOldLogin(job('env-token'), removed(['ANTHROPIC_AUTH_TOKEN'])), true);
+  assert.equal(holdsOldLogin(job('env-key'), removed(['ANTHROPIC_API_KEY'])), true);
+  assert.equal(holdsOldLogin(job('env-oauth'), removed(['CLAUDE_CODE_OAUTH_TOKEN'])), true);
+  assert.equal(holdsOldLogin(job('none'), removed(['ANTHROPIC_BASE_URL'])), true, 'the login would keep going to the old address');
+  assert.equal(holdsOldLogin(job('env-login'), removed(['CLAUDE_CODE_USE_BEDROCK'])), true);
+  assert.equal(holdsOldLogin(job('env-login'), removed(['ANTHROPIC_AUTH_TOKEN'])), false, 'it never used that token');
+  assert.equal(holdsOldLogin(job('env-key'), removed(['ANTHROPIC_AUTH_TOKEN'])), false);
+  for (const name of ['ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_VERTEX_BASE_URL', 'ANTHROPIC_FOUNDRY_API_KEY']) assert.equal(holdsOldLogin(job('env-login'), removed([name])), true, name);
+  assert.equal(holdsOldLogin(job('env-login'), removed(['ANTHROPIC_FOUNDRY_RESOURCE'])), false, 'a companion that carries nothing');
+  assert.equal(holdsOldLogin(job('env-token', '2027-01-01T12:00:00.000Z'), removed(['ANTHROPIC_AUTH_TOKEN'])), false, 'started after the removal');
+  assert.equal(holdsOldLogin(job('env-token'), removed([])), false);
+  for (const none of [undefined, {}, { createdAt: 'x' }]) assert.equal(holdsOldLogin(none, removed(['ANTHROPIC_BASE_URL'])), false);
+});
+
+test('only an idle session with nothing running, held by nobody, with no worktree is started again', () => {
+  const idle = { id: 'aa000001', kind: 'background', state: 'done', status: 'idle', pid: 7 };
+  const plan = (over = {}) => restartPlan({ row: idle, held: false, pending: 0, sharesFolder: true, ...over });
+  assert.equal(plan(), 'restart');
+  assert.equal(plan({ row: undefined }), 'restart', 'a session that does not run');
+  for (const row of [{ ...idle, status: 'busy' }, { ...idle, status: 'waiting' }, { ...idle, state: 'working', status: undefined }]) assert.equal(plan({ row, pending: 3, sharesFolder: false }), 'later', JSON.stringify(row));
+  assert.equal(plan({ held: true }), 'elsewhere');
+  assert.equal(plan({ pending: 1 }), 'background');
+  assert.equal(plan({ pending: undefined }), 'unknown');
+  for (const sharesFolder of [false, undefined, null]) assert.equal(plan({ sharesFolder }), 'worktree', String(sharesFolder));
+});
+
+test('the flags a session keeps: its own, with the model and mode of now; settings and junk are left out', () => {
+  const given = ['--model', 'sonnet', '--effort=high', '--add-dir', '/a b', '--add-dir', '/c', '--settings', '{"env":{}}', '--dangerously-skip-permissions', '--name', 'x', '--model', 7, '--agent', '--other'];
+  assert.deepEqual(keptFlags(given), ['--model', 'sonnet', '--effort', 'high', '--add-dir', '/a b', '--add-dir', '/c', '--dangerously-skip-permissions']);
+  assert.deepEqual(keptFlags(['--model', 'sonnet', '--permission-mode', 'plan'], { model: 'claude-opus-5-5', permissionMode: 'acceptEdits' }), ['--model', 'claude-opus-5-5', '--permission-mode', 'acceptEdits']);
+  assert.deepEqual(keptFlags(undefined, { model: '<synthetic>', effort: '-x' }), []);
+  assert.deepEqual(restartArgs({ sessionId: SID, name: 'My work', job: { respawnFlags: ['--model', 'opus'] }, current: {} }), ['--resume', SID, '--bg', '--name=My work', '--model', 'opus']);
+});
+
+const user = (text, over = {}) => ({ type: 'user', uuid: `u-${text}`, message: { role: 'user', content: text }, ...over });
+const reply = (model, over = {}) => ({ type: 'assistant', uuid: `a-${model}`, message: { model, content: [{ type: 'text', text: 'ok' }] }, ...over });
+const refused = reply('<synthetic>', { isApiErrorMessage: true, error: 'authentication_failed', timestamp: '2027-01-01T11:00:00.000Z', message: { model: '<synthetic>', content: [{ type: 'text', text: 'Not logged in · Please run /login' }] } });
+
+test('the model and mode of now are the last ones the records name', () => {
+  const records = [user('a', { permissionMode: 'default' }), reply('claude-sonnet-5-6'), { type: 'permission-mode', permissionMode: 'plan' }, refused];
+  assert.deepEqual([lastMode(records), lastModel(records)], ['plan', 'claude-sonnet-5-6']);
+  assert.deepEqual([lastMode([]), lastModel([])], [undefined, undefined]);
+});
+
+test('a refused turn is found while it is the last word, with the message to send again', () => {
+  const found = findRefused([user('first'), reply('m'), user('please do it'), refused]);
+  assert.deepEqual([found.prompt, found.at], ['please do it', Date.parse('2027-01-01T11:00:00Z')]);
+  assert.equal(findRefused([user('x'), refused, user('again')]), undefined, 'a later message makes it history');
+  assert.equal(findRefused([user('x'), refused, reply('m')]), undefined);
+  assert.equal(findRefused([user([{ type: 'image', source: {} }]), refused]).prompt, undefined, 'a picture cannot be sent again from its words');
+  assert.equal(findRefused([user('x'), reply('<synthetic>', { isApiErrorMessage: true, error: 'rate_limit' })]), undefined);
+  assert.equal(findRefused([]), undefined);
+});
+
+test('an attached terminal is found by its command line; where the processes cannot be read it is not known', async () => {
+  const table = { 11: 'node\0server.js\0', 12: '/usr/bin/claude\0attach\0aa000001\0', 13: 'grep\0attach\0other\0' };
+  const fsp = { readdir: async () => [...Object.keys(table), 'self'], readFile: async (file) => table[file.split('/')[2]] };
+  assert.equal(await hasAttach('aa000001', { platform: 'linux', fsp }), true);
+  assert.equal(await hasAttach('aa000002', { platform: 'linux', fsp }), false);
+  assert.equal(await hasAttach('aa000001', { platform: 'darwin', run: async () => 'x\n/usr/local/bin/claude attach aa000001\n' }), true);
+  assert.equal(await hasAttach('aa000001', { platform: 'win32' }), undefined);
+  assert.equal(await hasAttach('aa000001', { platform: 'linux', fsp: { readdir: async () => { throw new Error('no /proc'); } } }), undefined);
+});

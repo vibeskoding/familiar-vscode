@@ -700,6 +700,16 @@
       });
       el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), retry);
       return;
+    } else if ((action === 'fork' || action === 'retry') && text) {
+      // About the login: it stays until it is answered or the next note. One button, and it loses nothing.
+      const button = h('button', { cls: 'link-button', text: t(action === 'fork' ? 'cmp.login.copy' : 'cmp.login.retry'), attrs: { type: 'button' } });
+      button.addEventListener('click', () => {
+        if (action === 'fork') post('menu.run', { item: 'fork' });
+        else post('login.retry');
+        notice('', 'info');
+      });
+      el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), button);
+      return;
     } else if (tone === 'error' && text && document.body && document.body.dataset && document.body.dataset.report === 'on') {
       el.notice.replaceChildren(h('span', { cls: 'cmp-notice-text', text }), h('button', { cls: 'mini-button report-link', attrs: { type: 'button', 'data-report': 'composer', 'aria-label': 'Report this problem' } }));
     } else el.notice.textContent = text;

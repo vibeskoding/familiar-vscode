@@ -292,6 +292,8 @@ const COPY = Object.freeze({
   'trn.compact.tip.before': '{when} ({utc}) · {before} tokens before',
   'trn.compact.tip.time': '{when} ({utc})',
   'trn.compactNow': 'Compact now',
+  'trn.signIn': 'Sign in',
+  'trn.signIn.hint': 'Opens /login in the session\'s terminal',
   'trn.compactNow.hint': 'Summarises the conversation so far to free up context, then you can send again',
   'trn.compacting': 'Compacting conversation…',
   'trn.live': 'Reply being written',

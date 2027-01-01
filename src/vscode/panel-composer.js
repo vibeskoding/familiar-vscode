@@ -18,7 +18,7 @@ const claudeSettings = require('../core/claude-settings');
 const compactWindow = require('../core/compact-window');
 const compactSwitch = require('../core/compact-switch');
 const autoCompact = require('../core/auto-compact');
-const { isWaiting } = require('../core/input-channel');
+const { isWaiting, turnRunning } = require('../core/input-channel');
 const { createClaims } = require('../core/auto-compact-claims');
 const host = require('../core/host');
 const capabilities = require('../core/cli-capabilities');
@@ -89,8 +89,10 @@ const PRESS_KEY = 'familiar.panel.modePress';
 /** When Familiar answered permission requests, kept so that a reloaded window still knows its own answers (composer-session.js `hookAllowed`). */
 const OWN_ALLOWS_KEY = 'familiar.panel.ownAllows';
 const MAX_OWN_ALLOWS = 200;
-/** How often the end of a turn is looked for while a mode switch waits for it. */
-const AFTER_TURN_POLL_MS = 2000;
+/** The listing a waiting switch may look at; the walk itself reads a fresh one. */
+const AFTER_TURN_AGE_MS = 1000;
+/** A walk that has not ended by now is given up: shorter than another window waits for it (input-channel.js) and than its lock lives (lock.js). */
+const WALK_MAX_MS = 45000;
 /** How long a model request waits for the CLI's answer in the transcript, and how much earlier than the click a record may be stamped (clocks of two processes). */
 const MODEL_ASK_MS = 60000;
 const MODEL_ASK_SLACK_MS = 2000;
@@ -106,11 +108,18 @@ const EFFORT_KEY = 'familiar.panel.effortSet';
 /** A burst of records costs one read of the footer: the context ring follows the turn within this long. */
 const GROW_REFRESH_MS = 500;
 const MAX_BYPASS_SESSIONS = 200;
-/** True when the listing says the job runs no turn: finished, or idle at its first message (listed `blocked`, status idle). */
-const runsNoTurn = (row) => Boolean(row) && !isWaiting(row) && (row.state === 'done' || (row.state === 'waiting' && row.row.status === 'idle'));
+/** True when background agents or commands run on after the turn: they work under the session's mode too. */
+const runsBackgroundOnly = (row) => Boolean(row) && !turnRunning(row) && row.row.status === 'busy';
+/**
+ * True only when the listing says that nothing runs which a mode would change under: no prompt that waits, no turn, nothing in the background,
+ * and the job finished or its process idle (an idle job at its first message is listed `blocked`). A state it does not name is not over.
+ */
+const turnOver = (row) => Boolean(row) && !isWaiting(row) && !turnRunning(row) && row.row.status !== 'busy' && (row.state === 'done' || row.row.status === 'idle');
+/** What the footer says of the switch that waits, if one does. */
+const waitingFacts = (waiting) => ({ modeAfterTurn: waiting ? waiting.target : null, modeAfterBackground: Boolean(waiting && waiting.background) });
 /** The note for a switch that did not reach its mode, by the result of `walkTo`. */
-const WALK_NOTE = Object.freeze({ absent: 'cmp.note.mode.absent', stuck: 'cmp.note.mode', lost: 'cmp.note.mode.lost', noLive: 'cmp.note.noLive', failed: 'cmp.note.mode' });
-const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });
+const WALK_NOTE = Object.freeze({ absent: 'cmp.note.mode.absent', stuck: 'cmp.note.mode', noLive: 'cmp.note.noLive', failed: 'cmp.note.mode' });
+const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode', looser: 'cmp.note.mode.held' });
 
 /** How long a closed chat tab's process is waited for before the held tabs are read again (the listing still decides). */
 const TAB_EXIT_WAIT_MS = 6000;
@@ -180,9 +189,8 @@ class ComposerState {
     /** The command and skill names of `commandsFolder`, once read. */
     this.registry = undefined;
     this.commandsFolder = undefined;
-    /** The mode picked while a turn ran that the way to it had to wait for: `{ sessionId, target }`, and the timer that looks for the turn's end. */
+    /** The mode picked while a turn ran that the way to it had to wait for: `{ sessionId, target, background }`. */
     this.afterTurn = undefined;
-    this.afterTurnTimer = undefined;
     /** The screen is being read because the mode menu opened. */
     this.looking = false;
     /** Messages sent from this panel that are not Sent yet: `clientId -> { text, state }`, so a rebuilt page gets them back. */
@@ -208,7 +216,10 @@ class PanelComposer {
     this.memento = memento;
     /** Sessions with a mode step being asked or pressed, by session id: a second click, or a second tab of the session, finds it and does nothing. */
     this.stepping = new Set();
-    this.afterTurnPollMs = AFTER_TURN_POLL_MS;
+    /** The run that makes a waiting switch, by session id. */
+    this.applying = new Map();
+    // A switch that waits goes before the next message of its session.
+    if (typeof input.beforeSend === 'function') input.beforeSend((sessionId) => this.applyWaiting(sessionId));
     /** When Familiar's approval hook was answered by this window (ms); the extension connects it to the cards. */
     this.answerTimes = () => [];
     this.claimsDir = claimsDir;
@@ -544,7 +555,6 @@ class PanelComposer {
     clearTimeout(composer.growTimer);
     clearTimeout(composer.liveTimer);
     if (this.status) this.status.drop(entry);
-    clearInterval(composer.afterTurnTimer);
     composer.afterTurn = undefined;
     composer.attachments.clear();
     composer.pending.clear();
@@ -621,7 +631,8 @@ class PanelComposer {
     const rawModel = probes.sessionInfo(records).model;
     const modelInfo = snapshot ? { key: capabilities.pickerOf(snapshot, rawModel).current.key, efforts: capabilities.effortsFor(snapshot, rawModel) } : {};
     const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, tasks, modePressAt: press && press.at, modeSeen: press && press.mode, bypassSeen: this.hadBypass(sessionId), screenModes: this.screenModes(), ringAt: this.ringAt(), holder, takeover: composer.takeover && Boolean(row), modelInfo, ownAllows: await this.ownAllows() });
-    payload.modeAfterTurn = composer.afterTurn ? composer.afterTurn.target : null;
+    if (composer.afterTurn) composer.afterTurn.background = runsBackgroundOnly(row);
+    Object.assign(payload, waitingFacts(composer.afterTurn), { messagesHeld: Boolean(sessionId) && this.messagesHeld(sessionId) });
     composer.flags = await claudeSettings.read({ configDir: this.configDir, cwd: entry.state.cwd, trusted: this.folderTrusted(entry.state.cwd) });
     if (this.disposed || entry.disposed || !entry.ready) return;
     // The transcript's confirmation of the last switch is newer than a settings file; the file answers when the session never confirmed one.
@@ -668,6 +679,8 @@ class PanelComposer {
     this.postFacts(entry);
     for (const observer of this.observers.session) observer(entry);
     this.loadCommands(entry).catch(NOOP);
+    // The turn may have ended with what this reading saw.
+    if (composer.afterTurn) this.applyWaiting(sessionId);
   }
 
   /** The footer and the menu from the facts held, each sent only when it changed. */
@@ -1424,11 +1437,16 @@ class PanelComposer {
     const sessionId = entry.state.sessionId;
     const composer = this.state(entry);
     const facts = composer.facts;
-    if (!sessionId || !this.active || !facts || !facts.live) return this.note(entry, 'cmp.note.noLive');
+    if (!sessionId || !this.active || !facts) return this.note(entry, 'cmp.note.noLive');
+    // The mode the button shows, picked while a switch waits, takes that one back, also when the session has ended meanwhile.
+    if (composer.afterTurn && msg.mode === facts.mode) {
+      this.dropAfterTurn(entry);
+      // Where messages are held, the pick also says where the session stands now: it is looked at as any other.
+      if (!this.messagesHeld(sessionId)) return undefined;
+    }
+    if (!facts.live) return this.note(entry, 'cmp.note.noLive');
     // As for Send: a page with a stale state must not press into a conversation that is open elsewhere.
     if (facts.readOnly) return this.note(entry, 'cmp.readonly', 'info', { client: facts.holder || copy('cmp.readonly.unknown') });
-    // The mode the button shows, picked while a switch waits for the turn, takes that one back: nothing is pressed.
-    if (composer.afterTurn && msg.mode === facts.mode) return this.dropAfterTurn(entry);
     if (this.stepping.has(sessionId)) return this.note(entry, 'mode.locked', 'info');
     if (!this.screenModes()) return this.stepMode(entry, sessionId, facts, msg.mode);
     this.stepping.add(sessionId);
@@ -1443,12 +1461,13 @@ class PanelComposer {
   }
 
   /**
-   * True unless a fresh listing says that the session's job runs no turn: a failed read, no job and any other state count as a turn that runs,
-   * so that a switch which must not pass a looser mode then waits instead of walking.
+   * True unless a fresh listing says that the session's turn is over (`turnOver`) and no message just sent is still starting one: a failed
+   * read and no job count as a turn that runs, so that a switch which must not pass a looser mode then waits instead of walking.
    */
   async turnRuns(sessionId) {
     try {
-      return !runsNoTurn(await this.input.agentRow(sessionId, { maxAgeMs: 0, fresh: true }));
+      if (!turnOver(await this.input.agentRow(sessionId, { maxAgeMs: 0, fresh: true }))) return true;
+      return typeof this.input.turnStarting === 'function' && await this.input.turnStarting(sessionId);
     } catch {
       return true;
     }
@@ -1456,57 +1475,85 @@ class PanelComposer {
 
   async switchMode(entry, sessionId, from, target) {
     if (from === BYPASS) await this.rememberBypass(sessionId);
-    if (from === target) {
-      this.dropAfterTurn(entry);
-      await this.setPress(sessionId, this.clock(), from);
-      return this.refresh(entry);
-    }
-    if (target === BYPASS && !(await this.confirmMode(target))) return undefined;
+    // Into Bypass is asked first, and so is sending on into a session that already stands there.
+    if (target === BYPASS && (from !== target || this.messagesHeld(sessionId)) && !(await this.confirmMode(target))) return undefined;
     if (this.disposed || entry.disposed) return undefined;
-    // A question may have stood for a while: the screen is looked at again.
-    const start = await this.input.screenMode(sessionId);
-    if (!start) return this.note(entry, 'cmp.note.mode.unread');
     this.dropAfterTurn(entry);
-    // A walk that passes a looser mode while a turn runs would let that turn run tools the user did not allow.
-    if (modeScreen.looserOnTheWay(start, target) && await this.turnRuns(sessionId)) return this.holdAfterTurn(entry, sessionId, target);
-    return this.walkMode(entry, sessionId, start, target);
+    return this.walkAlone(entry, sessionId, target);
   }
 
-  /** Walk the session from `from` to `target`, to the end also when the tab closes meanwhile: half a walk can stand in a looser mode. */
-  async walkMode(entry, sessionId, from, target) {
+  /**
+   * The walk to `target` with nothing else sent into the session meanwhile, by any tab or window (input-channel.js `exclusive`), and what the
+   * user is told of it. `waited`: the switch was held for the end of a turn.
+   */
+  async walkAlone(entry, sessionId, target, { waited = false } = {}) {
+    const walk = await this.input.exclusive(sessionId, (job) => this.walkExclusive(entry, sessionId, target, { job, waited }), WALK_MAX_MS);
+    if (walk.status === 'locked') return waited ? this.holdAfterTurn(entry, sessionId, target) : this.note(entry, 'cmp.note.mode.other', 'info');
+    if (walk.status !== 'failed') return this.afterWalk(entry, sessionId, target, walk);
+    // It did not end, or broke: where the session stands is not known.
+    this.input.holdBack(sessionId);
+    return this.afterWalk(entry, sessionId, target, { result: 'failed', mayBeLooser: true });
+  }
+
+  /**
+   * What runs with the session to itself: the screen, the turn, the walk to the end also when the tab closes meanwhile (half a walk can stand
+   * in a looser mode), and what it leaves for the messages that wait behind it. Resolves what `walkTo` resolves, or `{ result: 'unread' }`.
+   */
+  async walkExclusive(entry, sessionId, target, { job, waited }) {
+    // Read with the session to itself: the question may have stood for a while, and a message sent just before may have started a turn.
+    const from = await this.input.screenMode(sessionId);
+    if (!from) {
+      // A switch that waited was to be the safer mode of what comes next, which now cannot be said.
+      if (waited) this.input.holdBack(sessionId);
+      return { result: 'unread', mayBeLooser: waited };
+    }
+    // A walk that passes a looser mode while a turn runs would let that turn run tools the user did not allow.
+    if (modeScreen.looserOnTheWay(from, target) && await this.turnRuns(sessionId)) return { result: 'busy', mode: from };
     await this.setPress(sessionId, this.clock());
     this.refresh(entry).catch(NOOP);
-    const { result, mode, stray } = await modeScreen.walkTo({
-      from, target, read: () => this.input.screenMode(sessionId), press: () => this.input.pressMode(sessionId), mayEnter: async () => !(await this.turnRuns(sessionId)),
+    const walk = await modeScreen.walkTo({
+      from,
+      target,
+      read: () => this.input.screenMode(sessionId),
+      press: async () => (job.cancelled ? 'failed' : this.input.pressMode(sessionId, () => !job.cancelled)),
+      mayEnter: async () => !(await this.turnRuns(sessionId)),
     });
-    await this.setPress(sessionId, this.clock(), mode);
+    if (job.cancelled) return walk;
+    if (walk.result === 'done') this.input.letGo(sessionId);
+    else if (walk.mayBeLooser) this.input.holdBack(sessionId);
+    return walk;
+  }
+
+  /** The footer and the user are told how a walk ended. */
+  async afterWalk(entry, sessionId, target, { result, mode, mayBeLooser, stray }) {
+    if (result !== 'unread') await this.setPress(sessionId, this.clock(), mode);
     await this.refresh(entry);
     // A notification of Visual Studio Code, not a line of the tab: the tab may be hidden or closed by now.
-    if (stray) notify.warn(copy('cmp.note.mode.stray', { mode: copy(`mode.${stray}`) }));
+    if (mayBeLooser) notify.warn(stray ? copy('cmp.note.mode.stray', { mode: copy(`mode.${stray}`) }) : copy('cmp.note.mode.held'));
     if (result === 'done') return undefined;
     if (result === 'busy') return this.holdAfterTurn(entry, sessionId, target);
     if (result === 'waiting') {
-      if (!stray) this.note(entry, 'cmp.note.waiting', 'wait');
+      if (!mayBeLooser) this.note(entry, 'cmp.note.waiting', 'wait');
       return this.offerTerminal(entry);
     }
-    return stray ? undefined : this.note(entry, WALK_NOTE[result] || 'cmp.note.mode');
+    if (mayBeLooser) return undefined;
+    return this.note(entry, result === 'unread' ? 'cmp.note.mode.unread' : WALK_NOTE[result] || 'cmp.note.mode');
+  }
+
+  /** True while nothing is sent into the session, because a walk may have left it looser than asked. */
+  messagesHeld(sessionId) {
+    return typeof this.input.isHeldBack === 'function' && this.input.isHeldBack(sessionId);
   }
 
   /** Keep the switch to `target` until the turn ends: the mode button says so, the next pick replaces it, and it goes with the tab. */
   holdAfterTurn(entry, sessionId, target) {
     if (this.disposed || entry.disposed) return;
-    this.dropAfterTurn(entry);
-    const composer = this.state(entry);
-    composer.afterTurn = { sessionId, target };
-    composer.afterTurnTimer = setInterval(() => this.applyAfterTurn(entry).catch(NOOP), this.afterTurnPollMs);
-    if (typeof composer.afterTurnTimer.unref === 'function') composer.afterTurnTimer.unref();
+    this.state(entry).afterTurn = { sessionId, target, background: false };
     this.showAfterTurn(entry);
   }
 
   dropAfterTurn(entry) {
     const composer = this.state(entry);
-    clearInterval(composer.afterTurnTimer);
-    composer.afterTurnTimer = undefined;
     if (!composer.afterTurn) return;
     composer.afterTurn = undefined;
     this.showAfterTurn(entry);
@@ -1516,24 +1563,90 @@ class PanelComposer {
   showAfterTurn(entry) {
     const composer = this.state(entry);
     if (!composer.facts) return;
-    composer.facts = { ...composer.facts, modeAfterTurn: composer.afterTurn ? composer.afterTurn.target : null };
+    composer.facts = { ...composer.facts, ...waitingFacts(composer.afterTurn) };
     this.postFacts(entry);
   }
 
-  /** Make the switch that waits, once a fresh listing says the turn is over; until then, and when that is never seen, nothing is pressed. */
+  /** The tab in which a switch of the session waits, or undefined. O(tabs). */
+  waitingSwitch(sessionId) {
+    for (const entry of this.panels.entries.values()) {
+      const waiting = this.state(entry).afterTurn;
+      if (waiting && waiting.sessionId === sessionId) return entry;
+    }
+    return undefined;
+  }
+
+  /**
+   * Make the switch of the session that waits, if its turn is over: called before a message is sent (which then waits for it), when the sessions
+   * are listed and when the footer is read. One run at a time; resolves when it ended, undefined when nothing waits.
+   */
+  applyWaiting(sessionId) {
+    let run = this.applying.get(sessionId);
+    if (run) return run;
+    const entry = this.waitingSwitch(sessionId);
+    if (!entry || this.stepping.has(sessionId)) return undefined;
+    run = this.applyAfterTurn(entry).catch(NOOP).finally(() => this.applying.delete(sessionId));
+    this.applying.set(sessionId, run);
+    return run;
+  }
+
+  /** The sessions were listed anew (panel.js `sync`): a switch that waits looks again. O(tabs). */
+  onListing() {
+    for (const entry of this.panels.entries.values()) {
+      const waiting = this.state(entry).afterTurn;
+      if (waiting) this.applyWaiting(waiting.sessionId);
+    }
+  }
+
+  /** Make the switch that waits, once the listing says the turn is over; until then, and when that is never seen, nothing is pressed. */
   async applyAfterTurn(entry) {
     const composer = this.state(entry);
     const waiting = composer.afterTurn;
-    if (!waiting || this.disposed || entry.disposed || this.stepping.has(waiting.sessionId)) return;
-    if (waiting.sessionId !== entry.state.sessionId) {
-      this.dropAfterTurn(entry);
+    if (!waiting || this.disposed || entry.disposed) return;
+    const { sessionId, target } = waiting;
+    if (sessionId !== entry.state.sessionId) {
+      this.giveUp(entry, 'cmp.note.mode.dropped.ended');
       return;
     }
-    if (await this.turnRuns(waiting.sessionId) || composer.afterTurn !== waiting || this.stepping.has(waiting.sessionId)) return;
-    this.dropAfterTurn(entry);
+    let row;
+    try {
+      row = await this.input.agentRow(sessionId, { maxAgeMs: this.timedAge(AFTER_TURN_AGE_MS) });
+    } catch {
+      // A listing that failed says nothing.
+      return;
+    }
+    if (composer.afterTurn !== waiting) return;
+    if (!row) {
+      this.giveUp(entry, 'cmp.note.mode.dropped.ended');
+      return;
+    }
+    if (waiting.background !== runsBackgroundOnly(row)) {
+      waiting.background = !waiting.background;
+      this.showAfterTurn(entry);
+    }
+    if (!turnOver(row)) return;
     // A hidden tab reads nothing, so who holds the session is asked here, as Send asks.
-    if (typeof this.input.holder === 'function' && await this.input.holder(waiting.sessionId) && !composer.takeover) return;
-    await this.setMode(entry, { mode: waiting.target });
+    const holder = typeof this.input.holder === 'function' && await this.input.holder(sessionId);
+    // A newer pick, or a click that took this one back, may have come during the question.
+    if (composer.afterTurn !== waiting || this.stepping.has(sessionId)) return;
+    if (holder && !composer.takeover) {
+      this.giveUp(entry, 'cmp.note.mode.dropped.open');
+      return;
+    }
+    this.stepping.add(sessionId);
+    try {
+      this.dropAfterTurn(entry);
+      await this.walkAlone(entry, sessionId, target, { waited: true });
+    } finally {
+      this.stepping.delete(sessionId);
+    }
+  }
+
+  /** Drop the switch that waits and say why: it was picked, so it does not vanish without a word, also when the tab is hidden. */
+  giveUp(entry, key) {
+    const { target } = this.state(entry).afterTurn;
+    this.dropAfterTurn(entry);
+    notify.warn(copy(key, { mode: copy(`mode.${target}`) }));
   }
 
   /**
@@ -2273,7 +2386,6 @@ class PanelComposer {
     for (const entry of this.panels.entries.values()) {
       this.stopTimer(entry);
       clearTimeout(this.state(entry).growTimer);
-      clearInterval(this.state(entry).afterTurnTimer);
     }
   }
 }

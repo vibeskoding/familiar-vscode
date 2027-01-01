@@ -2289,3 +2289,130 @@ test('leave: nothing is kept of a session that is gone; `/clear` leaves the old 
   assert.equal(channel.ledgerOf('next').isWaiting('n'), true);
   channel.dispose();
 });
+
+// ---------- the mode walk and the sends exclude each other ----------
+
+/** A lock shared by two channels, as core/lock.js gives one to two windows. */
+function sharedLock() {
+  let held = false;
+  return async () => {
+    if (held) return undefined;
+    held = true;
+    return async () => { held = false; };
+  };
+}
+
+const gate = () => {
+  let open;
+  const closed = new Promise((resolve) => { open = resolve; });
+  return { open, closed };
+};
+const PRESS = frames.KEYS.cycleMode;
+const walkOf = (channel, wait) => channel.exclusive(SID, async () => {
+  await channel.pressMode(SID);
+  await wait;
+  await channel.pressMode(SID);
+  return { result: 'done' };
+}, 60000);
+
+test('a send waits for the walk that has the session: it is written after the last press', async () => {
+  const { channel, log } = setup();
+  const middle = gate();
+  const walk = walkOf(channel, middle.closed);
+  const sent = channel.send(SID, 'hello', { clientId: 'm1' });
+  for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(log.writes, [PRESS], 'nothing is written while the walk stands half-way');
+  middle.open();
+  assert.deepEqual([(await walk).result, (await sent).status], ['done', 'sent']);
+  assert.deepEqual(log.writes, [PRESS, PRESS, paste('hello')]);
+  channel.dispose();
+});
+
+test('a session held back is sent nothing until it is let go, and `/clear` takes that along', async () => {
+  const { channel, log } = setup();
+  channel.holdBack('before');
+  await channel.moved('before', SID);
+  assert.deepEqual([channel.isHeldBack('before'), channel.isHeldBack(SID)], [false, true]);
+  assert.deepEqual(await channel.send(SID, 'hello', { clientId: 'm1' }), { status: 'refused', reason: 'looser' });
+  assert.deepEqual(log.writes, []);
+  channel.letGo(SID);
+  assert.equal((await channel.send(SID, 'hello', { clientId: 'm2' })).status, 'sent');
+  channel.dispose();
+});
+
+test('what runs before a send is waited for', async () => {
+  const { channel, log } = setup();
+  const first = gate();
+  channel.beforeSend = () => first.closed;
+  const sent = channel.send(SID, 'hello', { clientId: 'm1' });
+  for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(log.writes, []);
+  first.open();
+  assert.equal((await sent).status, 'sent');
+  channel.dispose();
+});
+
+test('a walk that does not end in its time is given up: it is told to press no more, and the next send goes', async () => {
+  const { channel, log, timers } = setup();
+  let job;
+  const walk = channel.exclusive(SID, (given) => { job = given; return new Promise(() => {}); }, 45000);
+  for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  for (const { fn, ms } of [...timers.handles.values()]) if (ms === 45000) fn();
+  assert.equal((await walk).status, 'failed');
+  assert.equal(job.cancelled, true);
+  assert.equal((await channel.send(SID, 'hello', { clientId: 'm1' })).status, 'sent');
+  assert.deepEqual(log.writes, [paste('hello')]);
+  channel.dispose();
+});
+
+test('a press whose walk has run out of time is not written', async () => {
+  const { channel, log } = setup();
+  assert.equal(await channel.pressMode(SID, () => false), 'failed');
+  assert.deepEqual(log.writes, []);
+  channel.dispose();
+});
+
+test('two windows: a walk and a send of the other window do not cross, and neither do two walks', async () => {
+  const lock = sharedLock();
+  const here = setup();
+  const there = setup();
+  here.channel.deps.acquireLock = lock;
+  there.channel.deps.acquireLock = lock;
+  // The other window waits in real turns of the event loop, so that this one can go on meanwhile.
+  there.channel.sleep = async () => { there.clock.t += 100; await new Promise((resolve) => setImmediate(resolve)); };
+  const order = [];
+  const middle = gate();
+  const walk = here.channel.exclusive(SID, async () => { order.push('walk begins'); await middle.closed; order.push('walk ends'); return { result: 'done' }; }, 60000);
+  const other = there.channel.exclusive(SID, async () => { order.push('other walk'); return { result: 'done' }; }, 60000);
+  const sent = there.channel.send(SID, 'hello', { clientId: 'm1' });
+  for (let i = 0; i < 40; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual([order, there.log.writes], [['walk begins'], []]);
+  middle.open();
+  await Promise.all([walk, other, sent]);
+  assert.deepEqual(order, ['walk begins', 'walk ends', 'other walk']);
+  assert.deepEqual(there.log.writes, [paste('hello')]);
+  here.channel.dispose();
+  there.channel.dispose();
+});
+
+test('a session another window never lets go of: the walk says locked, the send is Not sent, and nothing is written', async () => {
+  const { channel, log } = setup();
+  channel.deps.acquireLock = async () => undefined;
+  assert.equal((await channel.exclusive(SID, () => assert.fail('never run'), 45000)).status, 'locked');
+  assert.equal((await channel.send(SID, 'hello', { clientId: 'm1' })).status, 'failed');
+  assert.deepEqual(log.writes, []);
+  channel.dispose();
+});
+
+test('a message just sent with no reply yet counts as a turn starting, for a few seconds', async () => {
+  const { channel, world, clock } = setup();
+  assert.equal(await channel.turnStarting(SID), false);
+  await channel.send(SID, 'hello', { clientId: 'm1' });
+  assert.equal(await channel.turnStarting(SID), true);
+  clock.t += 9000;
+  assert.equal(await channel.turnStarting(SID), false);
+  await channel.send(SID, 'again', { clientId: 'm2' });
+  world.records.push({ type: 'assistant', timestamp: iso(clock.t), message: { model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1 } } });
+  assert.equal(await channel.turnStarting(SID), false, 'answered');
+  channel.dispose();
+});

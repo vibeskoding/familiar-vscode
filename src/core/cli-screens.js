@@ -37,8 +37,10 @@ const FOOTER_ROWS = 3;
 /** The name of the closable screen on `rows` (`[{ text }]`), or undefined; a tree of running agents below it is left out. O(rows x titles). */
 function closableScreen(rows) {
   const drawn = rows.map((r) => r.text.trimEnd()).filter((l) => l.trim());
-  const tree = drawn.findIndex(startsAgentTree);
-  const lines = tree < 0 ? drawn : drawn.slice(0, tree);
+  // The tree stands right below the footer. The same words elsewhere are the conversation's own: a reply that says "main".
+  const tree = drawn.findLastIndex(startsAgentTree);
+  const below = tree > 0 && drawn.slice(Math.max(0, tree - FOOTER_ROWS), tree).some((line) => FOOTER.test(line));
+  const lines = below ? drawn.slice(0, tree) : drawn;
   let footer = -1;
   for (let i = lines.length - 1; i >= Math.max(0, lines.length - FOOTER_ROWS); i -= 1) {
     if (FOOTER.test(lines[i])) {

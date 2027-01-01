@@ -471,7 +471,7 @@
     const modeName = session.mode ? t(`mode.${session.mode}`) : t('cmp.mode.unknown');
     const fullKey = `mode.${session.mode}.full`;
     // A switch that waits for the turn to end is what the button says; the mode's colour stays the one the session is in.
-    const later = session.modeAfterTurn ? t('cmp.mode.later', { mode: t(`mode.${session.modeAfterTurn}`) }) : '';
+    const later = session.modeAfterTurn ? t(laterKey(), { mode: t(`mode.${session.modeAfterTurn}`) }) : '';
     el['mode-name'].textContent = later || (session.mode && Object.prototype.hasOwnProperty.call(COPY, fullKey) ? t(fullKey) : modeName);
     el['mode-short'].textContent = later || modeName;
     el.mode.hidden = !session.mode && !session.modePending && !later;
@@ -1162,10 +1162,13 @@
     return mode === session.modeNext ? '' : t('cmp.mode.step');
   }
 
+  /** The words of a switch that waits: for the turn, or for the agents and commands that run on after it. */
+  const laterKey = () => (session.modeAfterBackground ? 'cmp.mode.later.background' : 'cmp.mode.later');
+
   /** The one muted line of a mode: why it is off, else what it does (in a session with Bypass, plan mode no longer holds the tools back, and says so). */
   function modeLine(mode, blocked) {
     if (blocked) return blocked;
-    if (mode === session.modeAfterTurn) return t('cmp.mode.later.line');
+    if (mode === session.modeAfterTurn) return t(`${laterKey()}.line`);
     return t(mode === 'plan' && session.modes.includes(BYPASS) ? 'mode.plan.hint.bypass' : `mode.${mode}.hint`);
   }
 
@@ -1179,8 +1182,8 @@
     ]);
     if (mode === BYPASS) node.dataset.tone = 'danger';
     if (current) node.dataset.current = 'true';
-    // While a switch waits for the turn, the current mode's row takes it back.
-    node.run = blocked ? undefined : () => (current && !session.modeAfterTurn ? closePop(true) : stepMode(mode));
+    // While a switch waits for the turn, the current mode's row takes it back; while messages are held, it is the pick that releases them.
+    node.run = blocked ? undefined : () => (current && !session.modeAfterTurn && !session.messagesHeld ? closePop(true) : stepMode(mode));
     node.addEventListener('click', () => node.run && node.run());
     return node;
   }

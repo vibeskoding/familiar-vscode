@@ -1757,6 +1757,23 @@ test('a switch that waits for the turn is what the mode button says, in both wid
   assert.equal(t.posted('composer.mode').length, 0, 'with nothing waiting the current row only closes the menu');
 });
 
+test('a switch that waits for the agents that run on after the turn says so', () => {
+  const t = load();
+  live(t, { working: true, mode: 'acceptEdits', modes: WITH_BYPASS, modeNext: 'plan', modeAny: true, modeAfterTurn: 'default', modeAfterBackground: true });
+  assert.equal(t.el('mode-name').textContent, 'Ask first after the background work');
+  t.el('mode').emit('click');
+  assert.equal(lines(modeRowsOf(t))[0], 'After the background work');
+});
+
+test('while messages are held, picking the mode the button shows is sent to the host: it is what releases them', () => {
+  const t = load();
+  live(t, { mode: 'acceptEdits', modes: WITH_BYPASS, modeNext: 'plan', modeAny: true, messagesHeld: true });
+  t.el('mode').emit('click');
+  t.clear();
+  modeRowsOf(t)[1].emit('click');
+  assert.deepEqual(t.posted('composer.mode').map((m) => m.mode), ['acceptEdits']);
+});
+
 test('opening the mode menu asks the host to read the screen, once; a redraw of the open menu does not ask again', () => {
   const t = load();
   live(t, { mode: 'default', modes: WITH_BYPASS, modeNext: 'acceptEdits', modeAny: true });

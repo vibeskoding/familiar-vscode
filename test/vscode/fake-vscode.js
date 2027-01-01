@@ -298,7 +298,7 @@ function makeWindow(state) {
     createInputBox: () => { const box = makeInputBox(); state.inputBoxes.push(box); return box; },
     get terminals() { return state.terminals; },
     createTerminal: (options) => {
-      const terminal = { options, name: options.name, show() {}, dispose() {} };
+      const terminal = { options, name: options.name, processId: Promise.resolve(1), show() {}, dispose() {} };
       state.terminals.push(terminal);
       return terminal;
     },

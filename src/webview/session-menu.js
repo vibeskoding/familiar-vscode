@@ -19,7 +19,7 @@ const REASONS = Object.freeze({
 });
 
 /** The default binding of `familiar.panel.terminal` as `aria-keyshortcuts` names it, per platform. */
-const TERMINAL_SHORTCUT = Object.freeze({ mac: 'Meta+T', other: 'Control+T' });
+const TERMINAL_SHORTCUT = Object.freeze({ mac: 'Meta+Shift+T', other: 'Control+Shift+T' });
 
 /** Wire the menu inside `root` (the panel element; `post(type, payload)` talks to the host). Does nothing when the page has no menu. */
 function mountSessionMenu({ root, post, protocol }) {

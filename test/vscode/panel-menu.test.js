@@ -70,7 +70,9 @@ test('a session that is no longer listed (deleted or stale): nothing runs, the u
     for (const item of ['rename', 'terminal', 'dismiss', 'delete', 'changeDir']) await choose(item);
     assert.deepEqual(commandsOf(t), []);
     assert.deepEqual(calls, []);
-    assert.equal(messages(t, 'info').filter((m) => /no longer listed/.test(m)).length, 5);
+    assert.equal(messages(t, 'info').filter((m) => /no longer listed/.test(m)).length, 4);
+    // Open in Terminal looks the transcript up by id, whatever folder, and none is found here.
+    assert.equal(messages(t, 'info').filter((m) => /was not found, so nothing was started/.test(m)).length, 1);
   } finally {
     t.cleanup();
   }
@@ -160,7 +162,8 @@ test('the controls say what works: a background job, a saved session, one held b
   assert.deepEqual(await state([job(1)]), ['enabled', 'enabled', 'enabled', 'enabled']);
   assert.deepEqual(await state([{ sessionId: sid(1), cwd: DOCS, kind: 'saved' }]), ['enabled', 'notBackground', 'enabled', 'enabled']);
   assert.deepEqual(await state([job(1, { inOtherWindow: true })]), ['enabled', 'notBackground', 'none', 'none']);
-  assert.deepEqual(await state([]), ['none', 'notBackground', 'none', 'none']);
+  // No row here is no reason to refuse a terminal: a saved session of another folder has none.
+  assert.deepEqual(await state([]), ['none', 'notBackground', 'enabled', 'none']);
   assert.deepEqual(await state([job(1)], { 'familiar.attachInTerminal.enabled': false }), ['enabled', 'enabled', 'off', 'enabled']);
 });
 

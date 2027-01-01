@@ -38,6 +38,8 @@ class Terminals {
       });
       this.byKey.set(key, terminal);
       terminal.show();
+      // The first terminal of a window is shown before VS Code can give it the keyboard: shown again once it runs, unless the user moved on.
+      terminal.processId.then(() => { if (vscode.window.activeTerminal === terminal) terminal.show(); }, () => undefined);
       return terminal;
     } catch (e) {
       this.onError(e);

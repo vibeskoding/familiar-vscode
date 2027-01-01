@@ -7,8 +7,11 @@ const { settingsCredentialNames, credentialsTime } = require('./login-source');
 const loginEnv = require('./login-env');
 const { loginKey } = require('./account-status');
 
-/** Where the names the settings held, and when one was removed, are kept between windows and restarts. Names and times only. */
+/** Where the names the settings held, when one was removed, and a keyed hash of the login last seen are kept between windows and restarts. */
 const STORE_KEY = 'familiar.loginNames';
+
+/** The least time between two questions a focus of the window asks. */
+const FOCUS_INTERVAL_MS = 60000;
 
 const strings = (value) => (Array.isArray(value) ? value.filter((item) => typeof item === 'string') : []);
 
@@ -22,11 +25,15 @@ async function writtenAt(file) {
 
 class LoginState {
   /**
-   * `configDir`, `memento` (`get`, `update`), `account()` (who the CLI is signed in as now; rejects when it gives none), `env()` (the extension host's
-   * environment), `clock()`. `names` and `times` are test seams.
+   * `configDir`, `memento` (`get`, `update`), `account()` (who the CLI is signed in as, asked from now; rejects when it gives none), `mark(account)` (a
+   * hash of that login that may be kept on disk: keyed, so that it cannot be matched against names), `env()` (the extension host's environment),
+   * `clock()`. `names` and `times` are test seams.
    */
-  constructor({ configDir, memento, account, env = () => process.env, clock = Date.now, names = settingsCredentialNames, times }) {
-    Object.assign(this, { configDir, memento, account, env, clock, names });
+  constructor({ configDir, memento, account, mark = loginKey, env = () => process.env, clock = Date.now, names = settingsCredentialNames, times }) {
+    Object.assign(this, { configDir, memento, account, mark, env, clock, names });
+    this.askedAt = -Infinity;
+    /** A look or a question of this class is under way: it compares the answer itself. */
+    this.busy = false;
     const settings = path.join(configDir, 'settings.json');
     this.times = times || (() => Promise.all([credentialsTime(configDir), writtenAt(settings)]));
     this.settings = settings;
@@ -45,7 +52,7 @@ class LoginState {
   stored() {
     const saved = this.memento.get(STORE_KEY);
     const removed = saved && typeof saved.removed === 'object' && saved.removed !== null ? saved.removed : {};
-    return { names: strings(saved && saved.names), removed: { ...removed } };
+    return { names: strings(saved && saved.names), removed: { ...removed }, mark: saved && typeof saved.mark === 'string' ? saved.mark : undefined };
   }
 
   /** The credential variables the settings held and removed after `since` (all of them without it). O(names). */
@@ -56,47 +63,98 @@ class LoginState {
 
   /** Read the disk again; one look at a time, so a burst of writes is read in order. Never rejects. */
   check() {
-    this.queue = this.queue.then(() => this.look()).catch(() => undefined);
+    return this.queued(() => this.look());
+  }
+
+  /**
+   * macOS keeps the stored login in the Keychain, where no file time changes at a `/login`: who is signed in is asked again when the window gets the
+   * focus, at most once in FOCUS_INTERVAL_MS. Never rejects.
+   */
+  focused() {
+    if (this.clock() - this.askedAt < FOCUS_INTERVAL_MS) return this.queue;
+    this.askedAt = this.clock();
+    return this.queued(async () => this.tell(await this.compare(await this.account())));
+  }
+
+  /** An answer somebody else got (a view that was opened): another login than the one known is a change. Never rejects. */
+  answered(account) {
+    // A question of this class is compared by itself, and one that began before a change must not set the login back.
+    if (this.busy) return this.queue;
+    return this.queued(async () => this.tell(await this.compare(account)));
+  }
+
+  queued(task) {
+    this.queue = this.queue.then(async () => {
+      this.busy = true;
+      try {
+        await task();
+      } finally {
+        this.busy = false;
+      }
+    }).catch(() => undefined);
     return this.queue;
   }
 
+  /** Take `account` as the login known now: `{ known, same }`, `known` when there was one to compare with. */
+  async compare(account) {
+    const mark = await this.mark(account);
+    const saved = this.stored();
+    const before = this.known === undefined ? saved.mark : this.known;
+    this.known = mark;
+    if (saved.mark !== mark) await this.memento.update(STORE_KEY, { ...saved, mark });
+    return { known: before !== undefined, same: before === mark };
+  }
+
+  tell({ known, same }) {
+    if (!known || same) return;
+    this.changedAt = this.clock();
+    this.emit({ account: true, names: false });
+  }
+
+  emit(change) {
+    for (const listener of this.listeners) listener(change);
+  }
+
   async look() {
-    const [times, configured] = await Promise.all([this.times(), this.names([this.settings])]);
-    const stamp = `${times.join('|')}|${configured.join(',')}`;
+    // A file that cannot be read says nothing about its names: they and what is left out stay as they were, and its time is still compared.
+    const [times, configured] = await Promise.all([this.times(), this.names([this.settings], { strict: true }).catch(() => undefined)]);
+    const stamp = `${times.join('|')}|${configured ? configured.join(',') : '?'}`;
     if (stamp === this.stamp) return;
     const first = this.stamp === undefined;
-    const before = this.configured;
+    const renamed = configured ? await this.note(configured) : false;
     this.stamp = stamp;
-    this.configured = configured;
     if (!first) this.changedAt = this.clock();
-    await this.remember(configured);
-    loginEnv.setStale(loginEnv.staleNames({ env: this.env(), configured }));
-    // The first look only takes note: the CLI is asked when something changes, and what it says then is compared with the time before.
-    if (first) return;
-    const key = await this.accountKey();
-    // An account that cannot be asked counts as another one: reading too much again costs less than showing the one before.
-    const changed = { account: key === undefined || key !== this.key, names: before.join() !== configured.join() };
-    if (key !== undefined) this.key = key;
-    for (const listener of this.listeners) listener(changed);
-  }
-
-  /** Keep which names the settings hold, and when one went: a session started before that still has it. */
-  async remember(configured) {
-    const before = this.stored();
-    const removed = { ...before.removed };
-    for (const name of before.names) if (!configured.includes(name)) removed[name] = this.clock();
-    for (const name of configured) delete removed[name];
-    if (before.names.join() === configured.join() && Object.keys(removed).join() === Object.keys(before.removed).join()) return;
-    await this.memento.update(STORE_KEY, { names: configured, removed });
-  }
-
-  async accountKey() {
-    try {
-      return loginKey(await this.account());
-    } catch {
-      return undefined;
+    // The first look only takes note. The CLI is asked then only when no login was ever noted, so that the first change has one to be compared with.
+    if (first) {
+      if (this.stored().mark === undefined) await this.compare(await this.account());
+      return;
     }
+    const seen = await this.account().then((account) => this.compare(account)).catch(() => undefined);
+    // An account that cannot be asked counts as another one: reading too much again costs less than showing the one before.
+    this.emit({ account: !seen || !seen.same, names: renamed });
+  }
+
+  /** Take `configured` as the names the settings hold now; true when they are other ones than before. */
+  async note(configured) {
+    const saved = this.stored();
+    const next = this.noted(saved, configured);
+    const renamed = (this.configured || saved.names).join() !== configured.join();
+    // The filter first: a storage write that takes long or fails must not leave a left-over login in what is started meanwhile.
+    loginEnv.setStale(loginEnv.staleNames({ env: this.env(), configured, removed: Object.keys(next.removed) }));
+    // A write that fails leaves the look undone: the next one notes it again.
+    if (next !== saved) await this.memento.update(STORE_KEY, next);
+    this.configured = configured;
+    return renamed;
+  }
+
+  /** What is to be kept once the settings hold `configured`, `saved` itself when that says it already. A session started before a removal still has it. */
+  noted(saved, configured) {
+    const removed = { ...saved.removed };
+    for (const name of saved.names) if (!configured.includes(name)) removed[name] = this.clock();
+    for (const name of configured) delete removed[name];
+    if (saved.names.join() === configured.join() && Object.keys(removed).join() === Object.keys(saved.removed).join()) return saved;
+    return { ...saved, names: configured, removed };
   }
 }
 
-module.exports = { STORE_KEY, LoginState };
+module.exports = { STORE_KEY, FOCUS_INTERVAL_MS, LoginState };

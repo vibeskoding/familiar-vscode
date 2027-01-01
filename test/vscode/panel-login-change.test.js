@@ -31,17 +31,22 @@ test('a new stored login: the model list is asked again, the limits dropped, the
   try {
     const watcher = t.fake.state.watchers.find((w) => String(w.pattern.pattern).includes('.credentials.json'));
     assert.ok(watcher, 'the login files are watched');
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(asked.count, 0, 'nothing is asked while nothing changed');
+    await waitFor(() => asked.count === 1, 'the login noted at activation');
+    account = { ...account, email: 'other@example.test' };
     fs.writeFileSync(path.join(dir, '.credentials.json'), '{}');
     watcher.created.fire();
     await waitFor(() => changed === 1, 'the refresh after the change');
-    assert.deepEqual([forced.length, asked.count], [1, 1]);
+    assert.deepEqual([forced.length, asked.count], [1, 2]);
     assert.ok(resets >= 1);
     account = { ...account, email: 'two@example.test' };
     fs.utimesSync(path.join(dir, '.credentials.json'), 1000, 1000);
     watcher.changed.fire();
     await waitFor(() => changed === 2, 'the refresh after another account');
+    fs.utimesSync(path.join(dir, '.credentials.json'), 2000, 2000);
+    watcher.changed.fire();
+    await waitFor(() => asked.count === 4, 'the question after a token refresh');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual([changed, forced.length], [2, 2], 'the same login: nothing is read again');
   } finally {
     t.cleanup();
   }
@@ -60,5 +65,59 @@ test('what Familiar starts gets no left-over credential; a terminal is told to d
   } finally {
     if (before === undefined) delete process.env.ANTHROPIC_AUTH_TOKEN;
     else process.env.ANTHROPIC_AUTH_TOKEN = before;
+  }
+});
+
+test('the file a linked settings.json leads to is watched too, and no watcher outlives the end of the watch', async () => {
+  const dir = fs.realpathSync(tempDir('test-login-linked-'));
+  const target = path.join(fs.realpathSync(tempDir('test-login-target-')), 'dotfiles.json');
+  fs.writeFileSync(target, '{}');
+  fs.symlinkSync(target, path.join(dir, 'settings.json'));
+  const t = setup({ configDir: tempDir('test-login-linked-panel-') });
+  try {
+    const { watchLogin } = require('../../src/vscode/login-watch');
+    let looks = 0;
+    const before = t.fake.state.watchers.length;
+    const login = { check: async () => { looks += 1; } };
+    const held = watchLogin(login, dir, { platform: 'linux' });
+    await waitFor(() => t.fake.state.watchers.length === before + 2, 'the watcher of the target');
+    const [, own] = t.fake.state.watchers.slice(before);
+    looks = 0;
+    assert.deepEqual([own.pattern.base.fsPath, own.pattern.pattern], [path.dirname(target), 'dotfiles.json']);
+    own.changed.fire();
+    assert.equal(looks, 1);
+    held.forEach((item) => item.dispose());
+    assert.equal(own.disposed, true);
+    // Ended before the link was followed: the watcher that comes late is closed at once.
+    watchLogin(login, dir, { platform: 'linux' }).forEach((item) => item.dispose());
+    await waitFor(() => t.fake.state.watchers.length === before + 4, 'the late watcher');
+    assert.equal(t.fake.state.watchers.at(-1).disposed, true);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('on macOS the focus of the window asks who is signed in, elsewhere the files say it', () => {
+  const t = setup({ configDir: tempDir('test-login-focus-') });
+  try {
+    const { watchLogin } = require('../../src/vscode/login-watch');
+    let asked = 0;
+    const login = { check: async () => undefined, focused: () => { asked += 1; } };
+    const heard = [];
+    const vscode = require('vscode');
+    const original = vscode.window.onDidChangeWindowState;
+    vscode.window.onDidChangeWindowState = (listener) => { heard.push(listener); return { dispose: () => {} }; };
+    try {
+      watchLogin(login, t.dir || '.', { platform: 'linux' });
+      assert.equal(heard.length, 0);
+      watchLogin(login, t.dir || '.', { platform: 'darwin' });
+      heard[0]({ focused: false });
+      heard[0]({ focused: true });
+      assert.equal(asked, 1);
+    } finally {
+      vscode.window.onDidChangeWindowState = original;
+    }
+  } finally {
+    t.cleanup();
   }
 });

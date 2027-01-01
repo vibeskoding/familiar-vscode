@@ -67,6 +67,8 @@ class PanelCommands {
     Object.assign(this, { post, composer, rewinder: rewind, input, configDir, pickFolder, canPickFolder, openChanges, openCli, planUsage });
     this.edits = new CommandEdits({ commands: this, claudePath, ...(run ? { run } : {}), ...(git ? { git } : {}), ...(platform ? { platform } : {}) });
     this.views = new WeakMap();
+    /** What each tab's view was read as, for redraw(): `{ seq, view }`. */
+    this.kinds = new WeakMap();
     this.seq = 0;
   }
 
@@ -132,6 +134,7 @@ class PanelCommands {
     }
     // A newer command was shown meanwhile: this one is not drawn over it.
     if (this.seq !== seq) return undefined;
+    this.kinds.set(entry, { seq, view });
     return this.show(entry, name, { ...meta, ...body }, seq);
   }
 
@@ -165,6 +168,14 @@ class PanelCommands {
       const view = this.views.get(entry);
       if (view && view.seq === id) this.show(entry, view.name, { ...view.meta, ...body }, id);
     }).catch(() => undefined);
+  }
+
+  /** Read an open /status or /usage view of the tab again: after a change of login it shows the one before. */
+  redraw(entry) {
+    const shown = this.views.get(entry);
+    const kind = this.kinds.get(entry);
+    if (!shown || !kind || kind.seq !== shown.seq || !['status', 'usage'].includes(kind.view)) return;
+    this.follow(entry, shown.seq, async () => this[kind.view](entry));
   }
 
   /**

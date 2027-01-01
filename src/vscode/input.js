@@ -37,6 +37,8 @@ const { readLines } = require('../core/util');
 const { isTrusted, requireTrust } = require('./cli');
 
 const TERMINAL_NAME = 'Familiar input';
+/** The outcomes of a send after which the message is on its way. */
+const WENT_OUT = new Set(['sent', 'queued', 'unconfirmed']);
 const TAIL_BYTES = 262144;
 /** A line of a transcript that may be an input or a queue entry holds one of these. */
 const INPUT_MARKS = ['"user"', '"queued_command"', '"local_command"', '"queue-operation"'];
@@ -304,8 +306,15 @@ class PanelInput {
     return check(text);
   }
 
+  /** `held` (login-held.js) says in the chat when the session a message went to still has a removed login. */
+  useLoginNotice(held) {
+    this.loginHeld = held;
+  }
+
   async send(sessionId, text, options) {
     const result = await this.channel.send(sessionId, text, options);
+    // Not waited for: no message is held back for the look at its login.
+    if (this.loginHeld && WENT_OUT.has(result.status)) this.loginHeld.tell(sessionId);
     // These commands change the list of commands: read it again next time.
     if (/^\s*\/(reload-skills|reload-plugins|add-dir)\b/.test(text)) this.registry.byFolder.clear();
     return result;

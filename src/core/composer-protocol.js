@@ -83,6 +83,9 @@ const INBOUND = Object.freeze({
   'composer.mention': { seq: { int: [0, 1e9] }, query: { string: MAX_QUERY_CHARS } },
   'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },
   'composer.compact': {},
+  // The login: open `/login` in the session's terminal; send the message the refused login left unanswered, once.
+  'login.signIn': {},
+  'login.retry': {},
   // The `/` menu opened: the list of commands and skills is read again where it may have changed.
   'composer.commandsWanted': {},
   'composer.cacheTtl': { ttl: { enum: ['5m', '1h'] } },
@@ -174,7 +177,7 @@ const OUTBOUND = Object.freeze({
   'composer.compactWindowResult': { size: { string: 40 }, ok: 'boolean', text: { string: MAX_NOTICE_CHARS } },
   // The outcome of one `composer.autoCompact`: the state asked for, whether the user settings hold it now, and the sentence of a failure.
   'composer.autoCompactResult': { on: 'boolean', ok: 'boolean', text: { string: MAX_NOTICE_CHARS } },
-  'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal', 'compact', 'close'] } } },
+  'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal', 'compact', 'close', 'fork', 'retry'] } } },
   'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
   // The messages Familiar holds while the session works, in order: what the page draws above the box. Files are by name only.
   'queue.items': { items: { array: { shape: { id: { string: MAX_CLIENT_ID_CHARS }, text: { string: MAX_SEND_CHARS }, files: { array: { shape: { kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST }, unconfirmed: { optional: 'boolean' }, unsent: { optional: 'boolean' } } }, max: MAX_LIST } },

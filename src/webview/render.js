@@ -552,6 +552,13 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
   /** The words of an unsupported row, the type cut for the line. */
   const unsupportedText = (type) => t('trn.unsupported', { kind: String(type || '?').slice(0, 40) + (String(type || '').length > 40 ? '\u2026' : '') });
 
+  /** What helps with a failed turn: a compaction when the context did not fit, signing in when the login was refused. */
+  function errorAction(item) {
+    if (item.signIn) return h('button', { type: 'button', class: 'link-button', 'data-act': 'sign-in', title: t('trn.signIn.hint'), text: t('trn.signIn') });
+    if (!TOO_LONG.test(item.text || '')) return undefined;
+    return h('button', { type: 'button', class: 'link-button compact-now-button', 'data-act': 'compact-now', title: t('trn.compactNow.hint'), text: t('trn.compactNow') });
+  }
+
   function note(cls, name, text, action, ...more) {
     return h('div', { class: `tx-item note ${cls}` }, glyph(name), h('span', { class: 'note-text', text }), action, ...more);
   }
@@ -599,7 +606,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     else if (item.k === 'shell') el = shell(item);
     else if (item.k === 'notice') el = notice(item);
     // Too long: the row offers the compaction itself, for when nothing was sent by itself (an old error, the setting off, another window).
-    else if (item.k === 'error') el = note('error', 'error', item.text, TOO_LONG.test(item.text || '') ? h('button', { type: 'button', class: 'link-button compact-now-button', 'data-act': 'compact-now', title: t('trn.compactNow.hint'), text: t('trn.compactNow') }) : undefined,
+    else if (item.k === 'error') el = note('error', 'error', item.text, errorAction(item),
       h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'transcript', 'aria-label': REPORT.reportLabel }));
     else if (item.k === 'interrupted') el = note('interrupted', 'info', t('trn.interrupted'), item.unread ? h('span', { class: 'note-text', text: unsupportedText(item.unread) }) : undefined);
     else if (item.k === 'large') {

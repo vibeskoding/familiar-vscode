@@ -22,25 +22,47 @@ const COMPANION_VARIABLES = Object.freeze([
   'ANTHROPIC_ORGANIZATION_ID', 'ANTHROPIC_WORKSPACE_ID', 'ANTHROPIC_AWS_WORKSPACE_ID', 'ANTHROPIC_FOUNDRY_RESOURCE', 'ANTHROPIC_GOOGLE_CLOUD_PROJECT',
   'ANTHROPIC_GOOGLE_CLOUD_LOCATION', 'ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID', 'ANTHROPIC_VERTEX_PROJECT_ID', 'CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH',
   'CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH', 'CLAUDE_CODE_SKIP_BEDROCK_AUTH', 'CLAUDE_CODE_SKIP_FOUNDRY_AUTH', 'CLAUDE_CODE_SKIP_MANTLE_AUTH',
-  'CLAUDE_CODE_SKIP_VERTEX_AUTH',
+  'CLAUDE_CODE_SKIP_VERTEX_AUTH', 'ANTHROPIC_CONFIG_DIR',
 ]);
 const LOGIN_VARIABLES = Object.freeze([...CREDENTIAL_VARIABLES, ...COMPANION_VARIABLES]);
+/** The credential variables that are a secret themselves: set in the settings, it takes the place of any other login. */
+const SECRET_VARIABLES = Object.freeze([
+  'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_REFRESH_TOKEN', 'ANTHROPIC_AWS_API_KEY', 'ANTHROPIC_FOUNDRY_API_KEY',
+  'ANTHROPIC_FOUNDRY_AUTH_TOKEN', 'AWS_BEARER_TOKEN_BEDROCK',
+]);
+/** The credential variables that say where requests go (a Foundry resource names the host): a secret of unknown origin is never sent there. */
+const ADDRESS_VARIABLES = Object.freeze([...CREDENTIAL_VARIABLES.filter((name) => name.endsWith('_BASE_URL')), 'ANTHROPIC_FOUNDRY_RESOURCE']);
+/** One of these set in the settings displaces what was passed on. Custom headers can carry an authorization, which must not go to a passed-on address. */
+const DISPLACING_VARIABLES = Object.freeze([...SECRET_VARIABLES, ...ADDRESS_VARIABLES, 'ANTHROPIC_CUSTOM_HEADERS']);
 /** Set in the shell of a command a session runs: what such a shell passed on is the session's, not the user's. */
 const SESSION_MARKERS = Object.freeze(['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID']);
 
-/** The names left out now. */
-let stale = [];
-
 /**
- * Which login variables of `env` are left over: those a session's shell passed on that the user settings do not set now (`configured`: the CLI applies
- * those itself). A token and what belongs to it must not be split, so whether a login was passed on is read from the whole of `env`: also when the settings
- * now set another token and address, its headers go. Companions alone are the user's. A variable the settings held once is not dropped for that: without a
- * session marker it is as likely the user's own export, which stays. O(names).
+ * The safe start, until the first look at the settings has decided (login-state.js): in an environment a session's shell passed on, every login variable
+ * is left out, also those the settings set, which the CLI applies itself. O(names).
  */
-function staleNames({ env, configured = [] }) {
+function startNames(env) {
   if (!SESSION_MARKERS.some((marker) => env[marker] !== undefined)) return [];
   const inherited = LOGIN_VARIABLES.filter((name) => env[name] !== undefined);
-  if (!inherited.some((name) => CREDENTIAL_VARIABLES.includes(name))) return [];
+  return inherited.some((name) => CREDENTIAL_VARIABLES.includes(name)) ? inherited : [];
+}
+
+/** The names left out now. */
+let stale = startNames(process.env);
+
+/**
+ * Which login variables of `env` are left over. Only an environment a session's shell passed on can carry the settings' login, and it carries the user's
+ * own exports too. Two things say it must not be used: the user settings hold a secret or an address now (`configured`), so what was passed on would be a
+ * second login beside it, its address or headers would get that secret, or that address would get its secret; or one of the credential names passed on was
+ * held by them before (`removed`). Then every login variable the settings do not set now goes, and the CLI applies the configured ones itself. This also
+ * takes a token the user's own shell exports for an address in the settings: nothing tells it from a left-over one, and a wrong guess would send a token to
+ * another host. With neither, everything stays, as it does without a session marker: a provider flag in the settings sends nothing elsewhere. O(names).
+ */
+function staleNames({ env, configured = [], removed = [] }) {
+  if (!SESSION_MARKERS.some((marker) => env[marker] !== undefined)) return [];
+  const inherited = LOGIN_VARIABLES.filter((name) => env[name] !== undefined);
+  const gone = inherited.some((name) => CREDENTIAL_VARIABLES.includes(name) && removed.includes(name));
+  if (!gone && !configured.some((name) => DISPLACING_VARIABLES.includes(name))) return [];
   return inherited.filter((name) => !configured.includes(name));
 }
 
@@ -62,4 +84,4 @@ function terminalEnv(given) {
   return { ...given, ...Object.fromEntries(stale.map((name) => [name, null])) };
 }
 
-module.exports = { CREDENTIAL_VARIABLES, COMPANION_VARIABLES, LOGIN_VARIABLES, SESSION_MARKERS, staleNames, setStale, current, terminalEnv };
+module.exports = { CREDENTIAL_VARIABLES, COMPANION_VARIABLES, SECRET_VARIABLES, ADDRESS_VARIABLES, DISPLACING_VARIABLES, LOGIN_VARIABLES, SESSION_MARKERS, startNames, staleNames, setStale, current, terminalEnv };

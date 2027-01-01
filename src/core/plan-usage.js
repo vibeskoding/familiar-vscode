@@ -205,6 +205,7 @@ class PlanUsage {
     this.flight = undefined;
     this.accountFlight = undefined;
     this.listeners = new Set();
+    this.accountListeners = new Set();
     this.generation = 0;
     this.stopping = new AbortController();
   }
@@ -212,6 +213,18 @@ class PlanUsage {
   onChange(listener) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** `listener(account)` with every answer to who is signed in, whoever asked. */
+  onAccount(listener) {
+    this.accountListeners.add(listener);
+    return () => this.accountListeners.delete(listener);
+  }
+
+  /** Who the CLI is signed in as, asked from now on: a question under way may have begun before what changed. */
+  async freshAccount() {
+    await this.accountFlight?.catch(() => undefined);
+    return this.account();
   }
 
   announce() {
@@ -305,6 +318,7 @@ class PlanUsage {
     // A change, an answer of another login, or a login that has no limits at all.
     if (changed || (this.answer && (this.answer.owner !== owner || noLimitsReason(account, this.cliVersion())))) await this.reset();
     else if (this.cached() !== before) this.announce();
+    for (const listener of [...this.accountListeners]) listener(account);
   }
 
   /**
@@ -372,9 +386,7 @@ class PlanUsage {
    */
   async keep(report, owner) {
     const stamp = await this.stamp(this.configDir);
-    // A question that began before the report came may still name the login before.
-    await this.accountFlight?.catch(() => undefined);
-    if (await this.ownerOf(await this.account()) !== owner) return 'changed';
+    if (await this.ownerOf(await this.freshAccount()) !== owner) return 'changed';
     this.answer = { takenAt: this.clock(), ...report, owner, stamp };
     await this.save().catch(() => undefined);
     this.announce();
@@ -389,6 +401,7 @@ class PlanUsage {
   dispose() {
     this.stopping.abort();
     this.listeners.clear();
+    this.accountListeners.clear();
   }
 }
 

@@ -1193,6 +1193,7 @@ const WINDOW_ITEMS = 60;
     group: (target) => toggleGroup(itemOf(target), (target.closest('.group-head') || target).getAttribute('aria-expanded') === 'true' || target.classList.contains('collapse')),
     row: (target) => toggleRow(itemOf(target), Number(target.closest('[data-row]').dataset.row)),
     'compact-now': () => post('composer.compact'),
+    'sign-in': () => post('login.signIn'),
     compact: (target) => {
       const key = `c${itemOf(target)}`;
       if (ui.openGroups.has(key)) ui.openGroups.delete(key);

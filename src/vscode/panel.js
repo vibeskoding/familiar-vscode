@@ -15,6 +15,8 @@ const { diffstat, host, ids, model } = require('../core');
 const { CapabilityService } = require('../core/cli-capabilities');
 const { PlanUsage } = require('../core/plan-usage');
 const { LoginState } = require('../core/login-state');
+const { findRefused } = require('../core/login-failure');
+const { LoginHeld } = require('./login-held');
 const { watchLogin } = require('./login-watch');
 const { figureText } = require('../core/usage-view');
 const panelCopy = require('../core/panel-copy');
@@ -286,8 +288,14 @@ class ChatPanels {
     // A change of login is noticed from the files' times and asked of the CLI (core/login-state.js); what depends on it is read again at once.
     this.loginChanged = loginChanged;
     this.configDir = configDir;
-    this.login = this.planUsage ? new LoginState({ configDir, memento: context.globalState, account: () => this.planUsage.account() }) : undefined;
-    if (this.login) this.login.onChange((change) => this.onLogin(change));
+    this.login = this.planUsage ? new LoginState({ configDir, memento: context.globalState, account: () => this.planUsage.freshAccount(), mark: (account) => this.planUsage.ownerOf(account) }) : undefined;
+    if (this.login) {
+      this.login.onChange((change) => this.onLogin(change));
+      this.planUsage.onAccount((account) => this.login.answered(account));
+    }
+    this.loginHeld = this.heldOf(input);
+    /** The refused turns already sent again, by their record: Retry sends a message once. */
+    this.retried = new Set();
     this.composer = new PanelComposer({
       caps: this.caps,
       configDir,
@@ -323,6 +331,9 @@ class ChatPanels {
       planUsage: this.planUsage,
       ...(typeof this.openCli === 'function' ? { openCli: this.openCli } : {}),
     }).register(this.router);
+    this.router
+      .on('login.signIn', (entry) => this.composer.commands.inTerminal(entry, 'login')?.run())
+      .on('login.retry', (entry) => this.retry(entry));
     this.chat = new PanelChat({ post: (entry, message) => this.post(entry, message) }).register(this.router);
     // The decision digest: counts, inline cards and the dialog's rows from the transcript, and the one-click answers through the composer's send path.
     this.digest = new PanelDigest({
@@ -383,16 +394,63 @@ class ChatPanels {
     }
   }
 
-  /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */
+  /** The watch for sessions that still have a removed login (login-held.js), or undefined in a host without one. */
+  heldOf(input) {
+    if (!this.login || typeof input.useLoginNotice !== 'function') return undefined;
+    const held = new LoginHeld({
+      configDir: this.configDir, removedSince: (since) => this.login.removedSince(since), agents: input.agents, trusted: isTrusted,
+      say: (sessionId) => this.sayOldLogin(sessionId),
+    });
+    input.useLoginNotice(held);
+    return held;
+  }
+
+  /** The line about the old login in the chat of the session; false when no such chat is on screen, where it would be lost. */
+  sayOldLogin(sessionId) {
+    const shown = [...this.entries.values()].filter((entry) => entry.state.sessionId === sessionId && entry.ready && entry.panel.visible);
+    for (const entry of shown) this.composer.note(entry, 'login.old', 'info', undefined, 'fork');
+    return shown.length > 0;
+  }
+
+  /** The records the tab last read. */
+  recordsOf(entry) {
+    return this.composer.state(entry).records || [];
+  }
+
+  /** Send the message the refused login left unanswered, once, as the box would. */
+  async retry(entry) {
+    const failed = findRefused(this.recordsOf(entry));
+    if (!failed || !failed.prompt || this.retried.has(failed.key)) return;
+    this.retried.add(failed.key);
+    await this.composer.send(entry, { text: failed.prompt, clientId: `retry-${failed.key}`.slice(0, 64), attachments: [] });
+  }
+
+  /** What an open chat is told after a change: that its session keeps the old login, else that a message it refused can be sent again. */
+  async tellLogin(entry) {
+    const { sessionId } = entry.state;
+    if (!sessionId) return;
+    // A session that keeps the old login would refuse the message again: it gets that line, not Retry.
+    if (this.loginHeld && await this.loginHeld.tell(sessionId)) return;
+    const failed = findRefused(this.recordsOf(entry));
+    if (failed && failed.prompt && !this.retried.has(failed.key)) this.composer.note(entry, 'login.retry.offer', 'info', undefined, 'retry');
+  }
+
   /** Another login, or other variables in the settings: the model list, the limits, the footers and the session list are the ones of the login now. */
   onLogin({ account, names }) {
+    if (names && this.loginHeld) this.loginHeld.forget();
+    // Also a new token under the same name: what the CLI says of the account does not change, what was refused may go through now.
+    for (const entry of this.entries.values()) this.tellLogin(entry).catch(NOOP);
     if (!account && !names) return;
     if (this.caps) this.caps.refresh({ force: true }).catch(NOOP);
     this.planUsage.reset();
-    for (const entry of this.entries.values()) this.composer.refresh(entry).catch(NOOP);
+    for (const entry of this.entries.values()) {
+      this.composer.refresh(entry).catch(NOOP);
+      this.composer.commands.redraw(entry);
+    }
     this.loginChanged();
   }
 
+  /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */
   register() {
     // Pasted files stay while a transcript can show them; only old files that no session names are removed (30 days).
     this.composer.sweep().catch(NOOP);

@@ -42,6 +42,8 @@ module.exports = {
   'compact-switch': require('./compact-switch'),
   'link-copy': require('./link-copy'),
   'link-gesture': require('./link-gesture'),
+  'login-failure': require('./login-failure'),
+  'login-held': require('./login-held'),
   'login-env': require('./login-env'),
   'login-source': require('./login-source'),
   'login-state': require('./login-state'),

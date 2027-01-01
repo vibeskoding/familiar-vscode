@@ -12,7 +12,7 @@ Describes Familiar 2.5.3. Familiar has **no telemetry** and makes **no network c
 | Output of `claude auth status`, and of a headless `claude -p` run asked for `/usage` (no model turn, no transcript) | Who is signed in and your plan limits, in the `/status` and `/usage` views |
 | Process information: `/proc` on Linux, `/bin/ps` on macOS, PowerShell `Get-CimInstance Win32_Process` on Windows (all read-only) | Which process belongs to which window; checking a process id before Kill |
 | VS Code tab information | Recognising Claude chat tabs by their public webview id |
-| The screen of a running session, through `claude attach` | The reply being written, the permission mode, the dialog behind a card, a rewind made in the terminal, and whether the input box is empty (Linux and macOS) |
+| The screen of a running session, through `claude attach` | The reply being written, the permission mode, the dialog behind a card, a rewind made in the terminal, whether the input box is empty, and what plugins draw above the input box, which the **Plugin panel** shows and Familiar does not store (Linux and macOS) |
 
 Familiar never uses, stores or sends credentials. A Claude Code state file may contain such a value; Familiar keeps only the status fields and discards the rest. It does not read or change the official Claude Code extension.
 
@@ -51,6 +51,7 @@ On Linux it reads `/proc` and starts no extra program. It runs no other program.
 | `plan-usage.json` in Familiar's global storage folder | The last plan limits (percent, reset time, extra usage), when they were read, and what tells one login from another: a salted hash of the login, the time of the sign-in file, and the names (never the values) of the sign-in variables that are set. No e-mail, organization or token. Beside it `plan-usage.json.salt` (the random salt) and `plan-usage.json.failed` (when and why the last question failed) | When the limits are read |
 | Visual Studio Code global state | Bookmarks of the Familiar panel | When you bookmark a reply |
 | Visual Studio Code global state `familiar.loginNames` | The names (never the values) of the sign-in variables your user `settings.json` holds, when one was removed, and a salted hash that tells the login last seen from another. No e-mail, organization or token | When the settings or the login change |
+| Visual Studio Code global state | Whether you hid the Plugin panel (yes or no, nothing of what it showed) | When you press its button |
 | `hook/` in Familiar's global storage folder, a key in Visual Studio Code's secret storage, and `CLAUDE_CODE_PLUGIN_DIRS` in terminals the editor opens | The approval hook and its request and answer files | Sessions started from the Familiar panel; terminal sessions while `familiar.cards.terminalSessions` is on (on by default) |
 | Your user-level Claude Code `settings.json` | With `familiar.cards.watchAll` on (off by default): one permission hook is added; a copy of the file is saved first and your own settings stay | **Familiar: Watch All Sessions**, the button in the approvals popover or the setting; removed by **Stop Watching All Sessions** |
 | `pending/` in Familiar's global storage folder (one small file per request) | Short-lived requests for another window (open a session, start a chat); expired entries are ignored | When a session belongs to a folder opened in another window |

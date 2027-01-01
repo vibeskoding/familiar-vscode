@@ -19,6 +19,7 @@ const { modeReader } = require('../core/mode-screen');
 const { lookAtScreen } = require('../core/screen-snapshot');
 const { driveRewind, rewindScreen } = require('../core/rewind-screen');
 const { boxText } = require('../core/prompt-box');
+const { readPanel } = require('../core/plugin-panel');
 const { closableScreen } = require('../core/cli-screens');
 const probes = require('../core/input-probe');
 const { sessionScreen } = require('../core/session-screen');
@@ -399,6 +400,11 @@ class PanelInput {
   /** The permission mode on the session's screen, or undefined. */
   screenMode(sessionId) {
     return this.modes.read(sessionId);
+  }
+
+  /** The plugin panel as one read of the session's screen shows it (plugin-panel.js `readPanel`), undefined where it cannot be read. */
+  screenPluginPanel(sessionId) {
+    return this.boxScreen(sessionId, () => (rows, _cols, term) => readPanel(rows, term)).catch(() => undefined);
   }
 
   addDir(sessionId, folder) {

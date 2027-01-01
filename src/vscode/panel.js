@@ -20,6 +20,7 @@ const { LoginHeld } = require('./login-held');
 const { watchLogin } = require('./login-watch');
 const { figureText } = require('../core/usage-view');
 const panelCopy = require('../core/panel-copy');
+const { loginStamp } = require('../core/login-source');
 const panelFollow = require('../core/panel-follow');
 const panelHistory = require('../core/panel-history');
 const panelHtml = require('../core/panel-html');
@@ -171,6 +172,9 @@ class ChatPanels {
       post: (entry, message) => this.post(entry, message),
       entries: this.entries,
       counted: (entry) => this.transcripts.syncWorking(entry),
+      memento: context.globalState,
+      loginStamp: () => loginStamp(configDir),
+      look: (sessionId) => (typeof input.screenPluginPanel === 'function' ? input.screenPluginPanel(sessionId) : Promise.resolve(undefined)),
       claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined),
       cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
       enabled: () => isTrusted() && cfg().get('streaming.enabled') !== false,
@@ -236,6 +240,8 @@ class ChatPanels {
     this.router = this.diffs.handlers(new Router())
       .on('ready', (entry, msg) => this.onReady(entry, msg))
       .on('diff.open', (entry) => this.onDiffClick(entry))
+      .on('plugin.fold', (entry, msg) => this.stream.fold(msg.folded))
+      .on('plugin.terminal', (entry) => this.menu.openInTerminal(entry))
       .on('bookmarks.toggle', (entry, msg) => {
         this.update(entry, { bookmarksOpen: msg.open });
         this.bookmarkPanes.onPane(entry, msg.open);
@@ -448,6 +454,7 @@ class ChatPanels {
     if (!account && !names) return;
     if (this.caps) this.caps.refresh({ force: true }).catch(NOOP);
     this.planUsage.reset();
+    this.stream.forgetPanels();
     for (const entry of this.entries.values()) {
       this.composer.refresh(entry).catch(NOOP);
       this.composer.commands.redraw(entry);

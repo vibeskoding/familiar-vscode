@@ -365,7 +365,8 @@ body.vscode-high-contrast :is(.bubble, .agt-prompt, .agt-trace-prompt) {
   --dock-floor-chips: 0px;
   --dock-floor-shell: 0px;
   --dock-floor-size: 0px;
-  max-height: min(calc(100% - var(--familiar-hdr-h, var(--familiar-header-height))), max(min(var(--familiar-dock-max-share), calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-dock-tx-min))), calc(var(--familiar-dock-floor) + var(--dock-floor-cards) + var(--dock-floor-bar) + var(--dock-floor-chips) + var(--dock-floor-shell) + var(--dock-floor-size))));
+  --dock-floor-plugin: 0px;
+  max-height: min(calc(100% - var(--familiar-hdr-h, var(--familiar-header-height))), max(min(var(--familiar-dock-max-share), calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-dock-tx-min))), calc(var(--familiar-dock-floor) + var(--dock-floor-cards) + var(--dock-floor-bar) + var(--dock-floor-chips) + var(--dock-floor-shell) + var(--dock-floor-size) + var(--dock-floor-plugin))));
   background: var(--familiar-bg);
 }
 
@@ -421,6 +422,11 @@ body.vscode-high-contrast :is(.bubble, .agt-prompt, .agt-trace-prompt) {
 
 .dock > .composer-region {
   flex: 0 1 auto;
+}
+
+/* The plugin tray (composer.css) keeps two lines while it shows, which the floor counts. */
+.dock:has(.plg:not([hidden])) {
+  --dock-floor-plugin: var(--familiar-cmp-plg-min);
 }
 
 .dock::before {

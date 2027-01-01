@@ -4,6 +4,7 @@
 // are not forwarded. The emulator (`@xterm/headless`) is given by the caller, so core stays without dependencies. O(bytes) to emulate, one screen per report; memory is bounded by the screen and MAX_PENDING_BYTES.
 const cp = require('child_process');
 const { readScreen, PANE_ROWS, parseReply, parseStatus } = require('./screen-reply');
+const { panelReader } = require('./plugin-panel');
 
 const RENDER_MS = 125;
 /** More bytes than this waiting for the emulator means a flood that is not a reply: the reader gives up. */
@@ -12,13 +13,15 @@ const MAX_PENDING_BYTES = 256 * 1024;
 const KILL_MS = 3000;
 
 class AttachScreen {
-  /** `launch` from streamLaunch; `Terminal` of @xterm/headless; `onReply(text | null, held)` (`held`: the text stops before a table still being drawn); `onStatus(count)` with the status line's token counter while one shows; `onEnd()` once, when the process ends on its own or the reader gives up. */
-  constructor({ launch, Terminal, cwd, onReply, onStatus, onEnd, spawn = cp.spawn, renderMs = RENDER_MS }) {
+  /** `launch` from streamLaunch; `Terminal` of @xterm/headless; `onReply(text | null, held)` (`held`: the text stops before a table still being drawn); `onStatus(count)` with the status line's token counter while one shows; `onPanel(panel)` with what plugin-panel.js reads, when the screen can tell; `onEnd()` once, when the process ends on its own or the reader gives up. */
+  constructor({ launch, Terminal, cwd, onReply, onStatus, onPanel, onEnd, spawn = cp.spawn, renderMs = RENDER_MS }) {
     this.launch = launch;
     this.Terminal = Terminal;
     this.cwd = cwd;
     this.onReply = onReply;
     this.onStatus = onStatus;
+    this.onPanel = onPanel;
+    this.readPanel = panelReader();
     this.onEnd = onEnd;
     this.spawn = spawn;
     this.renderMs = renderMs;
@@ -60,6 +63,8 @@ class AttachScreen {
       const { rows, textWidth } = readScreen(this.term, PANE_ROWS.preview);
       const count = this.onStatus ? parseStatus(rows, this.term.cols) : null;
       if (count !== null) this.onStatus(count);
+      const panel = this.onPanel ? this.readPanel(rows, this.term) : undefined;
+      if (panel !== undefined) this.onPanel(panel);
       const reply = parseReply(rows, this.term.cols, this.lines, textWidth);
       if (reply) this.lines = reply.lines;
       this.onReply(reply ? reply.text : null, Boolean(reply && reply.held));

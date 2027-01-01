@@ -18,7 +18,7 @@
 //                  CLI holds it with a `queue-operation` record (as for any command it queues, CLI 2.1.357) and opens the screen when the turn ends
 //   enter          answers an open dialog (`waitingFor` names a dialog): the row goes back to `working`
 // Screen (only for a row with `mode`; a row without one shows no input box and no status line): the input box and the status line of the mode,
-// with the tree of `agentTree` running agents below, drawn when the attach starts. cycleMode turns the row's `mode` on as Shift+Tab does.
+// with the tree of `agentTree` running agents below and the rows of `band` (what plugins draw above the box) over it, drawn when the attach starts. cycleMode turns the row's `mode` on as Shift+Tab does.
 const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -163,11 +163,14 @@ class FakeAttach {
 
   /** The screen of a row with `mode`, as the CLI lays it out. */
   draw() {
-    const { mode, agentTree = 0 } = this.row() || {};
+    const { mode, agentTree = 0, band } = this.row() || {};
     if (!STATUS_LINES[mode]) return;
-    const rule = '\u2500'.repeat(process.stdout.columns || DEFAULT_COLS);
+    const cols = process.stdout.columns || DEFAULT_COLS;
+    const rule = '\u2500'.repeat(cols);
+    // The CLI keeps five cells at the right end of the band's first row for its mark.
+    const drawn = band ? [`${band[0].padEnd(cols - 3)}[-]`, ...band.slice(1)] : [];
     const tree = agentTree ? ['', '\u25cf main', ...Array.from({ length: agentTree }, (_, i) => `\u25ef general-purpose  Task ${i + 1}`)] : [];
-    process.stdout.write(`\u001b[2J\u001b[H${[rule, '\u276f ', rule, `  ${STATUS_LINES[mode]} (shift+tab to cycle)`, ...tree].join('\r\n')}\r\n`);
+    process.stdout.write(`\u001b[2J\u001b[H${[...drawn, rule, '\u276f ', rule, `  ${STATUS_LINES[mode]} (shift+tab to cycle)`, ...tree].join('\r\n')}\r\n`);
   }
 
   cycleMode() {

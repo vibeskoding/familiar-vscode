@@ -42,6 +42,8 @@ const MAX_BLANK_ROWS = 2;
 const BAND_MARK = /\[-\]$/;
 /** That row ends this near the right edge at least: the emulator counts an emoji one column narrower than the CLI. */
 const BAND_EDGE = 4;
+/** The highest band looked for above the input box. */
+const MAX_BAND_ROWS = 60;
 const DIALOG = /Do you want to |Esc to cancel|Enter to select|❯ \d\. /;
 /** Rows of the same block that are not words of the reply: a list item, a quote, a fence, a table. A wrapped line is not joined onto them. */
 const NO_JOIN = /^\s*(?:[-*+] |\d{1,3}[.)] |[│┌├└╭╰|>])/;
@@ -197,14 +199,20 @@ function inputBoxTop(rows, width) {
   return -1;
 }
 
+/** A row the CLI starts itself in column 0 (a prompt, a shell line, a reply or tool row, the spinner): never the first row of a band. */
+const ofTheCli = (text) => text.startsWith(PROMPT) || text.startsWith(MARKER) || text.startsWith('!') || SPINNER_ROW.test(text);
+
 /**
  * Where the conversation ends above the input box whose upper rule is row `box`: at the first row of a mod's band, else at the box. The band is
- * told by its place and the CLI's mark, never by what its rows say: they can be anything a reply can be. -1 stays -1. O(rows).
+ * told by its place and the CLI's mark, never by what its rows say: they can be anything a reply can be. So the search is bounded: it goes
+ * MAX_BAND_ROWS up at most, and no further than a prompt the CLI highlights. -1 stays -1. O(MAX_BAND_ROWS).
  */
 function aboveBand(rows, box) {
-  for (let i = box - 1; i >= 0; i -= 1) {
-    const { indent, text } = rows[i];
-    if (indent === 0 && BAND_MARK.test(text) && text.length >= rows[box].text.length - BAND_EDGE) return i;
+  for (let i = box - 1; i >= Math.max(0, box - MAX_BAND_ROWS); i -= 1) {
+    const { indent, text, bg } = rows[i];
+    if (indent) continue;
+    if (bg && text.startsWith(PROMPT)) break;
+    if (BAND_MARK.test(text) && text.length >= rows[box].text.length - BAND_EDGE && !ofTheCli(text)) return i;
   }
   return box;
 }
@@ -323,4 +331,4 @@ function parseReply(rows, width, previous, textWidth = width) {
   return text ? { lines, text, held: restored.held } : null;
 }
 
-module.exports = { readScreen, PANE_ROWS, aboveBand, parseReply, parseStatus, tokenCount };
+module.exports = { readScreen, PANE_ROWS, inputBoxTop, aboveBand, MAX_BAND_ROWS, parseReply, parseStatus, tokenCount };

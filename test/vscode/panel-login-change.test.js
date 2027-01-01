@@ -52,6 +52,29 @@ test('a new stored login: the model list is asked again, the limits dropped, the
   }
 });
 
+test('a new stored login: no tab keeps the plugin panel read under the one before', async () => {
+  const dir = tempDir('test-login-panel-');
+  const planUsage = new PlanUsage({
+    claudePath: () => '/fake/claude', dir: path.join(dir, 'cli-account'), file: path.join(dir, 'plan-usage.json'), configDir: dir, cliVersion: () => '2.1.357',
+    prepare: async (folder) => folder, account: async () => ({ how: 'claude', source: 'claude.ai', email: 'one@example.test' }),
+  });
+  const t = setup({ planUsage, configDir: dir });
+  try {
+    const panel = await t.open(1);
+    const [entry] = t.panels.entries.values();
+    const blocks = () => panel.got('transcript.pluginPanel').map((message) => message.blocks.length);
+    t.panels.stream.keepPanel(entry, { blocks: [{ kind: 'text', text: 'of the old login' }] }, { sessionId: entry.state.sessionId, jobId: entry.state.jobId });
+    assert.deepEqual(blocks(), [1]);
+    const watcher = t.fake.state.watchers.find((w) => String(w.pattern.pattern).includes('.credentials.json'));
+    fs.writeFileSync(path.join(dir, '.credentials.json'), '{}');
+    watcher.created.fire();
+    await waitFor(() => blocks().at(-1) === 0, 'the panel taken away');
+    assert.equal(entry.pluginPanel, undefined);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('what Familiar starts gets no left-over credential; a terminal is told to drop it', async () => {
   const before = process.env.ANTHROPIC_AUTH_TOKEN;
   process.env.ANTHROPIC_AUTH_TOKEN = 'made-up';

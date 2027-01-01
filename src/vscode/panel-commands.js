@@ -69,6 +69,8 @@ class PanelCommands {
     this.views = new WeakMap();
     /** What each tab's view was read as, for redraw(): `{ seq, view }`. */
     this.kinds = new WeakMap();
+    /** The first number that no action of the tab's view `seq` has had yet: `{ seq, next }`. */
+    this.numbers = new WeakMap();
     this.seq = 0;
   }
 
@@ -141,23 +143,29 @@ class PanelCommands {
   /**
    * Post the view of `/name`: `{ note?, sections?, buttons?, heading?, icon?, tone?, input? }`, where a row or a button may carry a `run` (an
    * action that closes the view) or a `go(text)` (the next step, drawn in the open view: it resolves the next body), both kept by the host.
-   * `seq` is the number a loading frame of the same view already showed.
+   * `seq` is the number a loading frame of the same view already showed. A view drawn again gives its actions new numbers and keeps the earlier
+   * ones while it waits for a click: a click that was on its way when it was drawn again does what the user saw, never what now stands there.
    */
   show(entry, name, { note, sections = [], buttons = [], heading, icon, tone, input, more, later }, seq) {
-    const actions = [];
+    if (seq === undefined) this.seq += 1;
+    const id = seq === undefined ? this.seq : seq;
+    const [waiting, numbered] = [this.views.get(entry), this.numbers.get(entry)];
+    const actions = new Map(waiting && waiting.seq === id ? waiting.actions : []);
+    let next = numbered && numbered.seq === id ? numbered.next : 0;
     const keep = (thing) => {
       const { run, go, ...shown } = thing;
       if (!run && !go) return shown;
-      actions.push(go ? { go } : { run });
-      return { ...shown, action: actions.length - 1, ...(go ? { next: true } : {}) };
+      const action = next;
+      next += 1;
+      actions.set(action, go ? { go } : { run });
+      return { ...shown, action, ...(go ? { next: true } : {}) };
     };
-    if (seq === undefined) this.seq += 1;
-    const id = seq === undefined ? this.seq : seq;
     const message = {
       seq: id, title: `/${name}`, sections: sections.filter((s) => s.rows.length).map((s) => ({ ...s, rows: s.rows.map(keep) })), buttons: buttons.filter(Boolean).map(keep),
       ...(note ? { note } : {}), ...(heading ? { heading } : {}), ...(icon ? { icon } : {}), ...(tone ? { tone } : {}), ...(input ? { input } : {}), ...(more ? { more } : {}),
     };
     this.views.set(entry, { seq: id, actions, name, meta: { heading, icon } });
+    this.numbers.set(entry, { seq: id, next });
     this.post(entry, protocol.message('command.view', message));
     if (later) this.follow(entry, id, later);
   }
@@ -184,9 +192,9 @@ class PanelCommands {
    */
   async act(entry, { seq, id, text }) {
     const view = this.views.get(entry);
-    if (!view || view.seq !== seq || !view.actions[id]) return;
+    if (!view || view.seq !== seq || !view.actions.has(id)) return;
     this.views.delete(entry);
-    const { run, go } = view.actions[id];
+    const { run, go } = view.actions.get(id);
     if (run) {
       await run();
       return;

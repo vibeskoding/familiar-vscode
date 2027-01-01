@@ -102,7 +102,7 @@ const INBOUND = Object.freeze({
   // A bare slash command the panel answers itself (command-routes.js), and a click on a row or button of the view it opened, by its number.
   'command.run': { name: { string: 100 } },
   // `text` is what the view's field holds when it has one (a rule, a name, an address): the host checks it before anything uses it.
-  'command.act': { seq: { int: [0, 1e9] }, id: { int: [0, MAX_LIST] }, text: { optional: { string: MAX_FIELD_TEXT } } },
+  'command.act': { seq: { int: [0, 1e9] }, id: { int: [0, 1e9] }, text: { optional: { string: MAX_FIELD_TEXT } } },
   // Focus view was switched in this tab; the host keeps it for every tab.
   'composer.focusView': { on: 'boolean' },
   // The page starts with Focus view on from its own saved state.

@@ -10,6 +10,8 @@
 | Understand sessions, states, groups, archive and trash | [Concepts](concepts.md) |
 | Fix a problem | [Troubleshooting](troubleshooting.md) |
 | Find a quick answer | [FAQ](faq.md) |
+| Check a limit before you rely on something | [Known issues](known-issues.md) |
+| Read what a sidebar bullet means | [Session status icons](status-icons.md) |
 | Know what Familiar reads and writes | [Privacy](privacy.md) |
 | Look up views, bullets, commands and settings | [Guide](guide.md) |
 | Know which names you can rely on across versions | [Stability policy](stability.md) |

@@ -1,6 +1,6 @@
 # Launch kit
 
-For maintainers. Launch copy for Familiar 2.0.0. Not shipped in the extension package.
+For maintainers. Launch copy for Familiar 2.5.3. Not shipped in the extension package.
 
 > Familiar is an independent, unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic. Claude and Claude Code are trademarks of Anthropic PBC.
 
@@ -23,6 +23,7 @@ Every Claude Code session, one sidebar. Open it, chat with it, close the tab, an
 
 - A chat panel of its own: any session opens in the window you are in, whatever its folder
 - Projects, Background, Archived and Search in one place, with a colour for each state
+- Permission modes and approval cards in the chat, Fork, and one key to the session's terminal
 - Search inside transcripts, group, archive, and a delete that moves files to a trash you can restore from
 - Works locally and over Remote-SSH and WSL on Linux, macOS and Windows
 - Free, MIT, no telemetry, no network calls of its own
@@ -77,15 +78,15 @@ Every post: say it is free and open source, disclose you are the author, lead wi
 ### X (one post, under 280 characters)
 
 ```
-Familiar 2.0: a free Visual Studio Code extension with its own chat panel for every Claude Code session. Close the tab, it keeps working. Search, group, restore. No telemetry. MIT. <MARKETPLACE_URL> (unofficial, not affiliated with Anthropic)
+Familiar 2.5: a free Visual Studio Code extension with a chat panel for every Claude Code session. Close the tab, it keeps working. Approve, fork, search. No telemetry. MIT. <MARKETPLACE_URL> (unofficial, not affiliated with Anthropic)
 ```
 
 ### LinkedIn
 
 ```
-Familiar 2.0 is out: every Claude Code session in one Visual Studio Code sidebar, with its own chat panel.
+Familiar 2.5 is out: every Claude Code session in one Visual Studio Code sidebar, with its own chat panel.
 
-Open any session in the window you are in, chat with it, close the tab and it keeps working. Search inside transcripts, group and archive, and delete into a trash you can restore from.
+Open any session in the window you are in, chat with it, close the tab and it keeps working. Pick the permission mode, approve requests, fork a conversation. Search inside transcripts, group and archive, and delete into a trash you can restore from.
 
 Free and open source (MIT). No telemetry, no network calls of its own; it reads Claude Code's local files and runs your local claude CLI.
 

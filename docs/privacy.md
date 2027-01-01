@@ -1,6 +1,6 @@
 # Privacy
 
-Describes Familiar 2.0.1. Familiar has **no telemetry** and makes **no network calls of its own**.
+Describes Familiar 2.5.3. Familiar has **no telemetry** and makes **no network calls of its own**.
 
 ## What Familiar reads
 
@@ -11,6 +11,7 @@ Describes Familiar 2.0.1. Familiar has **no telemetry** and makes **no network c
 | Output of `claude agents --json --all` | The list of background sessions |
 | Process information: `/proc` on Linux, `/bin/ps` on macOS, PowerShell `Get-CimInstance Win32_Process` on Windows (all read-only) | Which process belongs to which window; checking a process id before Kill |
 | VS Code tab information | Recognising Claude chat tabs by their public webview id |
+| The screen of a running session, through `claude attach` | The reply being written, the permission mode, the dialog behind a card, a rewind made in the terminal, and whether the input box is empty (Linux and macOS) |
 
 Familiar never uses, stores or sends credentials. A Claude Code state file may contain such a value; Familiar keeps only the status fields and discards the rest. It does not read or change the official Claude Code extension.
 
@@ -45,8 +46,10 @@ On Linux it reads `/proc` and starts no extra program. It runs no other program.
 | Your user-level Claude Code `settings.json` | With `familiar.cards.watchAll` on (off by default): one permission hook is added; a copy of the file is saved first and your own settings stay | **Familiar: Watch All Sessions**, the button in the approvals popover or the setting; removed by **Stop Watching All Sessions** |
 | `pending/` in Familiar's global storage folder (one small file per request) | Short-lived requests for another window (open a session, start a chat); expired entries are ignored | When a session belongs to a folder opened in another window |
 | `windows.json.d/` in Familiar's global storage folder (one small file per open VS Code window) | The window's extension-host process id, its start time, the poll interval and a timestamp; no session content | On every poll, so each window can tell which chats are open in another window; removed when the window closes |
-| `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) | Moved files and a `manifest.json` | **Delete…**. Includes the session's `file-history/<session id>/` and `tasks/<session id>/` folders when they exist. Also every removal of a background job (Dismiss, Remove All, Dismiss Background, Familiar's tidy-ups): the job's `tmp/` files, when there are any |
+| `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) | Moved files and a `manifest.json` | **Delete Session**. Includes the session's `file-history/<session id>/` and `tasks/<session id>/` folders when they exist. Also every removal of a background job (Dismiss, Remove All, Dismiss Background, Familiar's tidy-ups): the job's `tmp/` files, when there are any |
 | The session's transcript in `~/.claude/projects/` | Two lines appended, the new title (`custom-title`, `agent-name`), as `/rename` writes them; nothing already there changes | **Rename Session** of a conversation that runs as no background job: saved, or open in a terminal or another window |
+| A new session in `~/.claude/projects/`, written by the CLI | A copy of the conversation. The CLI runs without tools, hooks, MCP servers or the project's settings; the original is only read | **Fork**, **Fork Session** |
+| Claude Code settings files, and `claude plugin` and `claude mcp` commands | What you change in a settings view (`/skills`, `/plugin`, `/sandbox`, `/permissions`, `/mcp`, `/config`) or in the context popover | Only on your click; see [command views](command-views.md) |
 | `claude` CLI: `--resume <id> --bg -- "/cd <folder>"` | Moves a session to another folder; Claude Code does the move, Familiar does not edit or copy transcripts | **Change Directory**, Move to This Project, a drop on a folder |
 | `<project>/.claude/settings.local.json` | With `familiar.move.addPreviousFolder` on (off by default): after a move, the previous folder is added to `permissions.additionalDirectories`; nothing else in the file changes | A move |
 | `familiar-locks-<user id>/<session id>` in the operating system's temp folder | One small file per session: process id, time and a random token | While a background start is being made; removed when it settles. A file older than 60 seconds is ignored and replaced |
@@ -93,7 +96,7 @@ format is in [report-format.md](report-format.md).
 
 ## What it never does
 
-No analytics, crash reports, update checks or any other outbound request of its own. Transcripts and prompts are not copied, uploaded or shared.
+No analytics, crash reports, update checks or any other outbound request of its own. Transcripts and prompts are not uploaded or shared by Familiar. The copies it keeps on your own machine are listed under [What Familiar writes](#what-familiar-writes).
 
 ## Remove its data
 

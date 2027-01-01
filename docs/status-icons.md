@@ -61,6 +61,8 @@ All shapes are small circles of the same outer diameter. In the 16 px icon box t
 
 A session open in the Claude Code panel shows its own state; the tooltip says it is open there.
 
+**Sort Sessions…** by status uses this order: needs input, running, killed, done, idle, archived. The session you are in is the selected row, with its text in orange; its bullet does not change.
+
 ## Location and fork
 
 - **Root:** the session's working folder is a folder open in this window.

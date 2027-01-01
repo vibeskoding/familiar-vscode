@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Get back to work fast: find the symptom, follow the steps. Describes Familiar 2.0.1.
+Get back to work fast: find the symptom, follow the steps. Describes Familiar 2.5.3.
 
 ## The `claude` CLI is not found
 
@@ -16,6 +16,24 @@ Familiar shows "Claude Code CLI not found. Install Claude Code or set familiar.c
 If the section shows a card that says agent view is off, follow the card: see [when agent view is off](guide.md#when-agent-view-is-off). If you chose **Keep It Off**, run **Familiar: Set Up Agent View**.
 
 Otherwise, run `claude agents` in a terminal. If it fails or shows nothing, the CLI has no background sessions or does not support them. Familiar needs `claude agents` and `claude --bg`.
+
+## No approval or plan card
+
+A request ran, was refused or a plan went ahead, and no card showed. Check in this order:
+
+1. **Mode.** The mode button under the message box. **Edit freely**, **Auto** and **Bypass** let some or all tools run without a question.
+2. **Rules.** Type `/permissions` in the chat. An allow rule lets a request run without a question.
+3. **Your hooks.** Type `/hooks` in the chat and look for the events `PreToolUse` and `PermissionRequest`. The matcher says which tools each covers; `ExitPlanMode` is the approval of a plan. **Open** shows what the hook runs. A hook that allows or denies answers before you are asked, so no card shows. The view lists hooks from settings files; also type `/hooks` in a terminal session to see the rest, such as hooks of plugins. Familiar's own hook (from **Watch all sessions**) does not answer by itself. <!-- CHECK: hook notice --> Familiar's menu also says when a hook of yours answers first.
+4. **Watching.** Click the shield button in the panel header. It says whether this session is watched and why not.
+5. **Platform.** On Windows, answer in the session's terminal. Cards for terminal sessions need Claude Code CLI 2.1.280 or later.
+
+## Ctrl+T does not open a terminal
+
+The key works in a Familiar chat tab, with focus outside the sidebar, panel and terminal. Check that `familiar.attachInTerminal.enabled` is on. A notice says why when Familiar cannot open it: a new chat that has not started, a session open somewhere else, or Restricted Mode.
+
+## Fork is dimmed or fails
+
+Fork needs a saved conversation (send a message first), a trusted workspace and the session's folder open in this window. If it fails or takes longer than 120 s, the notice says so; look in Projects for a `Fork of <title>` before you try again.
 
 ## Messages rewound in the terminal still show in the chat
 

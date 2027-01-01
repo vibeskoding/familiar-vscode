@@ -176,3 +176,27 @@ test('a signed-out CLI is said so, and an account that cannot be read is said so
     broken.t.cleanup();
   }
 });
+
+test('an open /status or /usage view is drawn again when the login changes; another view, and a closed tab, are left alone', async () => {
+  let who = 'claude';
+  const { t, panel } = await open({ who: () => who });
+  try {
+    const commands = [...t.panels.entries.values()][0];
+    ask(panel, 'status');
+    await settled(panel);
+    const shown = views(panel).length;
+    who = 'gateway';
+    t.panels.onLogin({ account: true, names: false });
+    const again = await settled(panel, shown);
+    assert.equal(again.seq, views(panel)[shown - 1].seq, 'the same view');
+    assert.ok(JSON.stringify(again).includes('gw.example.test'), JSON.stringify(again));
+    ask(panel, 'fast');
+    await waitFor(() => views(panel).at(-1).title === '/fast', 'another view');
+    const count = views(panel).length;
+    t.panels.composer.commands.redraw(commands);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(views(panel).length, count);
+  } finally {
+    t.cleanup();
+  }
+});

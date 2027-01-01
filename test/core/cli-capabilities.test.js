@@ -387,7 +387,7 @@ test('service: one run at a time, the folder is passed explicitly, and the answe
   let release;
   state.hold = new Promise((resolve) => { release = resolve; });
   const a = service.refresh();
-  const b = service.refresh({ force: true });
+  const b = service.refresh();
   const c = service.refresh();
   assert.equal(a, b);
   assert.equal(b, c, 'the same promise: one in flight');
@@ -515,4 +515,24 @@ test('dispose stops a discovery in flight: its CLI is ended and no timer is left
   await new Promise((resolve) => setImmediate(resolve));
   service.dispose();
   assert.equal(given.aborted, true, 'the service passes its stop to the run');
+});
+
+test('a refresh forced while one runs is run once more after it, also when several force it', async () => {
+  const releases = [];
+  const service = new caps.CapabilityService({
+    claudePath: () => 'claude', discoveryDir: () => '/s', memento: { get: () => undefined, update: async () => {} },
+    run: () => new Promise((resolve, reject) => { releases.push(() => reject(new Error('no CLI'))); }),
+  });
+  const first = service.refresh({ force: true });
+  const second = service.refresh({ force: true });
+  const third = service.refresh({ force: true });
+  assert.equal(releases.length, 1);
+  releases[0]();
+  await first;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(releases.length, 2);
+  releases[1]();
+  await Promise.all([second, third]);
+  assert.equal(releases.length, 2);
+  service.dispose();
 });

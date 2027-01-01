@@ -430,3 +430,20 @@ test('the login stamp holds the time of the stored login and the NAMES of the cr
   fs.writeFileSync(path.join(dir, 'settings.json'), '{ broken');
   assert.match(await source.loginStamp(dir), /^\d+\|$/);
 });
+
+test('a question asked from now does not join one under way, and every answer is told', async () => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const names = ['claude', 'gateway'];
+  let n = 0;
+  const made = new usage.PlanUsage({
+    claudePath: () => CLAUDE, dir: 'd', file: path.join(tempDir('test-usage-fresh-'), 'plan-usage.json'), configDir: 'c', cliVersion: () => '2.1.357', prepare: async (folder) => folder,
+    account: async () => { const name = names[n++]; if (name === 'claude') await held; return parsed(name); },
+  });
+  const heard = [];
+  made.onAccount((who) => heard.push(who.how));
+  const before = made.account();
+  const fresh = made.freshAccount();
+  release();
+  assert.deepEqual([(await before).how, (await fresh).how, heard], ['claude', 'token', ['claude', 'token']]);
+});

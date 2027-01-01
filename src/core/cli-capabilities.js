@@ -450,7 +450,12 @@ class CapabilityService {
   /** Ask the CLI now (`force`) or when due; one in flight at a time; never rejects. Resolves the snapshot in use. */
   refresh({ force = false } = {}) {
     if (this.disposed) return Promise.resolve(this.snapshot());
-    if (this.flight) return this.flight;
+    if (this.flight) {
+      if (!force) return this.flight;
+      // The run under way may have asked before what forces this one: once more after it, one for all who force meanwhile.
+      if (!this.again) this.again = this.flight.then(() => { this.again = undefined; return this.refresh({ force: true }); });
+      return this.again;
+    }
     if (!force && !this.due()) return Promise.resolve(this.snapshot());
     this.lastTry = this.clock();
     this.flight = (async () => {

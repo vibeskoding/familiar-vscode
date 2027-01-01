@@ -16,6 +16,8 @@ Describes Familiar 2.5.3. Familiar has **no telemetry** and makes **no network c
 
 Familiar never uses, stores or sends credentials. A Claude Code state file may contain such a value; Familiar keeps only the status fields and discards the rest. It does not read or change the official Claude Code extension.
 
+`claude auth status` also runs after each change of your login (the time of the sign-in file, or the sign-in variables in your user `settings.json`), once after installing, and on macOS, where no file shows a `/login`, when the window gets the focus, at most once a minute.
+
 Reading is automatic, on a timer (`familiar.pollSeconds`, `familiar.hiddenPollSeconds`), when Claude Code writes one of its files, and when you act. While no session works, `claude agents` runs once a minute and after such a write.
 
 The e-mail and the organization of your login are shown in the `/status` view only. Familiar does not store them, log them or put them in Report Issue, and they are not part of the saved copy of a chat.
@@ -46,6 +48,7 @@ On Linux it reads `/proc` and starts no extra program. It runs no other program.
 | `attachments/` in Familiar's global storage folder | Files and pictures you paste or drop into the message box | Kept while their session exists; files of sessions that are gone are removed after 30 days |
 | `plan-usage.json` in Familiar's global storage folder | The last plan limits (percent, reset time, extra usage), when they were read, and what tells one login from another: a salted hash of the login, the time of the sign-in file, and the names (never the values) of the sign-in variables that are set. No e-mail, organization or token. Beside it `plan-usage.json.salt` (the random salt) and `plan-usage.json.failed` (when and why the last question failed) | When the limits are read |
 | Visual Studio Code global state | Bookmarks of the Familiar panel | When you bookmark a reply |
+| Visual Studio Code global state `familiar.loginNames` | The names (never the values) of the sign-in variables your user `settings.json` holds, when one was removed, and a salted hash that tells the login last seen from another. No e-mail, organization or token | When the settings or the login change |
 | `hook/` in Familiar's global storage folder, a key in Visual Studio Code's secret storage, and `CLAUDE_CODE_PLUGIN_DIRS` in terminals the editor opens | The approval hook and its request and answer files | Sessions started from the Familiar panel; terminal sessions while `familiar.cards.terminalSessions` is on (on by default) |
 | Your user-level Claude Code `settings.json` | With `familiar.cards.watchAll` on (off by default): one permission hook is added; a copy of the file is saved first and your own settings stay | **Familiar: Watch All Sessions**, the button in the approvals popover or the setting; removed by **Stop Watching All Sessions** |
 | `pending/` in Familiar's global storage folder (one small file per request) | Short-lived requests for another window (open a session, start a chat); expired entries are ignored | When a session belongs to a folder opened in another window |

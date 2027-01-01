@@ -289,8 +289,11 @@ class ChatPanels {
     // A change of login is noticed from the files' times and asked of the CLI (core/login-state.js); what depends on it is read again at once.
     this.loginChanged = loginChanged;
     this.configDir = configDir;
-    this.login = this.planUsage ? new LoginState({ configDir, memento: context.globalState, account: () => this.planUsage.account() }) : undefined;
-    if (this.login) this.login.onChange((change) => this.onLogin(change));
+    this.login = this.planUsage ? new LoginState({ configDir, memento: context.globalState, account: () => this.planUsage.freshAccount(), mark: (account) => this.planUsage.ownerOf(account) }) : undefined;
+    if (this.login) {
+      this.login.onChange((change) => this.onLogin(change));
+      this.planUsage.onAccount((account) => this.login.answered(account));
+    }
     this.loginGate = this.gateOf(input, jobs);
     /** The refused turns already sent again, by their record: Retry sends a message once. */
     this.retried = new Set();
@@ -392,7 +395,6 @@ class ChatPanels {
     }
   }
 
-  /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */
   /** The gate a message passes on its way to a session that may still have a removed login (login-gate.js), or undefined in a host without one. */
   gateOf(input, jobs) {
     if (!this.login || typeof input.useLoginGate !== 'function' || !jobs) return undefined;
@@ -450,10 +452,14 @@ class ChatPanels {
     if (!account && !names) return;
     if (this.caps) this.caps.refresh({ force: true }).catch(NOOP);
     this.planUsage.reset();
-    for (const entry of this.entries.values()) this.composer.refresh(entry).catch(NOOP);
+    for (const entry of this.entries.values()) {
+      this.composer.refresh(entry).catch(NOOP);
+      this.composer.commands.redraw(entry);
+    }
     this.loginChanged();
   }
 
+  /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */
   register() {
     // Pasted files stay while a transcript can show them; only old files that no session names are removed (30 days).
     this.composer.sweep().catch(NOOP);

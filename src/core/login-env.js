@@ -22,25 +22,36 @@ const COMPANION_VARIABLES = Object.freeze([
   'ANTHROPIC_ORGANIZATION_ID', 'ANTHROPIC_WORKSPACE_ID', 'ANTHROPIC_AWS_WORKSPACE_ID', 'ANTHROPIC_FOUNDRY_RESOURCE', 'ANTHROPIC_GOOGLE_CLOUD_PROJECT',
   'ANTHROPIC_GOOGLE_CLOUD_LOCATION', 'ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID', 'ANTHROPIC_VERTEX_PROJECT_ID', 'CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH',
   'CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH', 'CLAUDE_CODE_SKIP_BEDROCK_AUTH', 'CLAUDE_CODE_SKIP_FOUNDRY_AUTH', 'CLAUDE_CODE_SKIP_MANTLE_AUTH',
-  'CLAUDE_CODE_SKIP_VERTEX_AUTH',
+  'CLAUDE_CODE_SKIP_VERTEX_AUTH', 'ANTHROPIC_CONFIG_DIR',
 ]);
 const LOGIN_VARIABLES = Object.freeze([...CREDENTIAL_VARIABLES, ...COMPANION_VARIABLES]);
 /** Set in the shell of a command a session runs: what such a shell passed on is the session's, not the user's. */
 const SESSION_MARKERS = Object.freeze(['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID']);
 
-/** The names left out now. */
-let stale = [];
-
 /**
- * Which login variables of `env` are left over: those a session's shell passed on that the user settings do not set now (`configured`: the CLI applies
- * those itself). A token and what belongs to it must not be split, so whether a login was passed on is read from the whole of `env`: also when the settings
- * now set another token and address, its headers go. Companions alone are the user's. A variable the settings held once is not dropped for that: without a
- * session marker it is as likely the user's own export, which stays. O(names).
+ * The safe start, until the first look at the settings has decided (login-state.js): in an environment a session's shell passed on, every login variable
+ * is left out, also those the settings set, which the CLI applies itself. O(names).
  */
-function staleNames({ env, configured = [] }) {
+function startNames(env) {
   if (!SESSION_MARKERS.some((marker) => env[marker] !== undefined)) return [];
   const inherited = LOGIN_VARIABLES.filter((name) => env[name] !== undefined);
-  if (!inherited.some((name) => CREDENTIAL_VARIABLES.includes(name))) return [];
+  return inherited.some((name) => CREDENTIAL_VARIABLES.includes(name)) ? inherited : [];
+}
+
+/** The names left out now. */
+let stale = startNames(process.env);
+
+/**
+ * Which login variables of `env` are left over. Only an environment a session's shell passed on can carry the settings' login, and it carries the user's
+ * own exports too, so there must be evidence: one of the credential names in it is, or once was, held by the user settings (`configured` now, `removed`
+ * before). Then every login variable the settings do not set now goes, so that no two logins are mixed (a token with another gateway's headers); the CLI
+ * applies the configured ones itself. Without that evidence, or without a session marker, all of them are the user's and stay. O(names).
+ */
+function staleNames({ env, configured = [], removed = [] }) {
+  if (!SESSION_MARKERS.some((marker) => env[marker] !== undefined)) return [];
+  const inherited = LOGIN_VARIABLES.filter((name) => env[name] !== undefined);
+  const ofSettings = (name) => configured.includes(name) || removed.includes(name);
+  if (!inherited.some((name) => CREDENTIAL_VARIABLES.includes(name) && ofSettings(name))) return [];
   return inherited.filter((name) => !configured.includes(name));
 }
 
@@ -62,4 +73,4 @@ function terminalEnv(given) {
   return { ...given, ...Object.fromEntries(stale.map((name) => [name, null])) };
 }
 
-module.exports = { CREDENTIAL_VARIABLES, COMPANION_VARIABLES, LOGIN_VARIABLES, SESSION_MARKERS, staleNames, setStale, current, terminalEnv };
+module.exports = { CREDENTIAL_VARIABLES, COMPANION_VARIABLES, LOGIN_VARIABLES, SESSION_MARKERS, startNames, staleNames, setStale, current, terminalEnv };

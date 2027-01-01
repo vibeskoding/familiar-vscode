@@ -20,8 +20,18 @@ async function readJson(file) {
   }
 }
 
+/** As readJson, for a caller that must not take a file it cannot read for one that sets nothing: only a missing file is undefined, else it rejects. */
+async function readStrict(file) {
+  try {
+    return JSON.parse(await boundedText(file));
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return undefined;
+    throw err;
+  }
+}
+
 /** The names of the login variables the settings files set, sorted; an unreadable or missing file sets none. O(files). */
-async function settingsCredentialNames(files, { read = readJson } = {}) {
+async function settingsCredentialNames(files, { strict = false, read = strict ? readStrict : readJson } = {}) {
   const found = new Set();
   for (const parsed of await Promise.all(files.map((file) => read(file)))) {
     const env = parsed && parsed.env;

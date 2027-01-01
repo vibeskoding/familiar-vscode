@@ -810,3 +810,13 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 **Measured.** What the CLI asks in each mode and what each answer does: [requests-by-mode](chat-panel/spikes/requests-by-mode.md).
 
 **Undo.** `git revert` the commits of `feat/plan-flow`.
+
+## D-plugin-panel. What plugins draw above the CLI's input box is shown, and never guessed at (2027-01-01, owner)
+
+**Decision.** The panel shows the rows between the CLI's `[-]` mark and its input box above the message box (`src/core/plugin-panel.js`, `src/webview/plugin-panel.js`). Nothing knows any one plugin. The rows are read with their colours and weights, understood block by block (table, progress bar, list, columns, key and value, heading, paragraph), and then checked: the words of what will be shown must be the words of the rows, in order, with no run of blanks in a proportional font. A block that fails, or has no known shape, is shown as drawn in the mono font.
+
+**Why.** Owner, 2027-01-01: the band of a plugin was visible in the console only, and which plugins a user runs cannot be known, so a wrong guess must never hide words.
+
+**Source.** The screen the live reply reader already holds, one read when a turn ends, and one when a tab of a session at rest is opened or shown (the one-time read the mode menu uses, at most once a minute per session). Nothing is typed into the session and nothing is stored, also not in the saved copy of the chat. It is taken away when two reads of the reader, or one single read, show none, and with the session, its process, the login or the switch of the live reply.
+
+**Limits.** Linux and macOS, tested CLI versions. A change in the terminal while no reader runs shows at the next read. Buttons and inputs of a plugin are text. The band is found up to 60 rows above the box and not above a prompt the CLI highlights; a plugin whose first row starts like a prompt or a reply is not found. Of the CLI's own notices under the band only the two seen are left out (the claude.ai connectors warning and the tmux focus notice); others show in the panel.

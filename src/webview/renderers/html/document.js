@@ -3,7 +3,8 @@
 // page: the frame is `<iframe sandbox="">` (frame.js: no script, no form, no popup, no meta refresh, an opaque origin); its document
 // starts with a policy that loads nothing but `data:` pictures, added to the policy of the page around it, which also refuses every
 // navigation of the frame; and the few tags and attributes that open a connection although a policy refuses the request (a preconnect
-// hint, a frame of its own, a link's `ping`) are written out of the text (`framed`). All of it is string work in front of any parser.
+// hint, a frame of its own, a link's address and `ping`) are written out of the text (`framed`). All of it is string work in front of any
+// parser.
 //
 // `tidy` is not a wall. A `srcdoc` document takes the policy of the page that makes it, which allows a style only with its nonce; a
 // page's styles apply only when its `<style>` elements carry it and its `style` attributes are rules of such an element. The browser's
@@ -29,12 +30,15 @@ const frameHead = (nonce) => `<!DOCTYPE html><meta charset="utf-8"><meta http-eq
 
 /**
  * What connects although the policy then refuses the request, as measured in Chrome (html-preview.test.js): a `link` hint (preconnect), a
- * nested frame, and the `ping` of a link that is clicked; the other elements that hold a document of their own, and `attributionsrc`,
- * go with them.
+ * nested frame, the `href` of a link that is pressed and its `ping`; the other elements that hold a document of their own, and
+ * `attributionsrc`, go with them. An `href` that stays inside the page (`#id`) or holds its picture (`data:`) is kept.
  */
 const CONNECTING_TAGS = /<(link|iframe|frame|fencedframe|portal|object|embed)(?=[\s/>])/gi;
 /** An attribute starts after white space, a slash or the quote that closed the one before it; without a value it does nothing. */
 const CONNECTING_ATTRIBUTES = /(?<=[\s/"'])(?:ping|attributionsrc)(?=\s*=)/gi;
+const CONNECTING_ADDRESSES = /(?<=[\s/"':])href(?=\s*=(?!\s*["']?\s*(?:#|data:)))/gi;
+
+const inert = (name) => `&#${name.charCodeAt(0)};${name.slice(1)}`;
 
 /**
  * `source` behind the frame's head, with the tags and attributes above made into ones that do nothing: a `link` becomes an empty `meta`,
@@ -44,7 +48,8 @@ const CONNECTING_ATTRIBUTES = /(?<=[\s/"'])(?:ping|attributionsrc)(?=\s*=)/gi;
  */
 const framed = (source, nonce) => frameHead(nonce) + source
   .replace(CONNECTING_TAGS, (tag, name) => (name.toLowerCase() === 'link' ? '<meta data-was-link' : `<x-${name}`))
-  .replace(CONNECTING_ATTRIBUTES, (name) => `&#${name.charCodeAt(0)};${name.slice(1)}`);
+  .replace(CONNECTING_ATTRIBUTES, inert)
+  .replace(CONNECTING_ADDRESSES, inert);
 
 /** What a `href` may stay as: a link goes nowhere; a drawing's own reference (`#id`) and an inline picture stay. */
 function keepReference(element, name, value) {

@@ -362,6 +362,7 @@ const COPY = Object.freeze({
   'prv.mobile': 'Mobile view',
   'prv.reveal': 'Show',
   'prv.content': 'Preview',
+  'prv.framed': 'Page preview. Plus and minus to zoom, 0 to fit, 1 for 100%.',
   'prv.stage': 'Preview. Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%, drag a picture to pan.',
   'prv.sourceOnly': 'This type is shown as source only.',
   'prv.gone': 'The file is no longer there. This is its last content.',

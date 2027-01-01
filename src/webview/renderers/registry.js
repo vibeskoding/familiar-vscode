@@ -43,7 +43,7 @@ function fenceHtml(ctx, formats = FORMATS) {
   if (ctx.verbatim && !format.verbatim) return undefined;
   if (format.fence) return format.fence({ ...ctx, kind });
   if (!format.preview || format.trust === 'never') return undefined;
-  return shellFigure({ ...ctx, kind, format: format.name, prefix: format.preview.prefix });
+  return shellFigure({ ...ctx, kind, format: format.name, prefix: format.preview.prefix, editable: format.preview.editable });
 }
 
 /** The marked extensions of the formats that read Markdown syntax (math, alerts, reply images): see docs/rendering.md. */

@@ -1,7 +1,9 @@
 'use strict';
 // Zoom, fit and pan of the preview panel's stage: a scrolling box that holds one element. A picture (an <img>, sized by the script) is
-// centred and zoomable: buttons, plus and minus, 0 and 1, Ctrl or Cmd with the wheel, dragged; so is a framed page (renderers/html),
-// which scales as one. A drawn node (text, a table, a tree) is shown as it is, top left, and only scrolls. O(1) per step.
+// centred and zoomable: buttons, plus and minus, 0 and 1, Ctrl or Cmd with the wheel, dragged. A framed page (renderers/html) zooms as
+// one by the buttons and keys; the wheel, the drag and the keys pressed over or inside the frame belong to its sandboxed document and never
+// reach this script, so they work beside the page only. A drawn node (text, a table, a tree) is shown as it is, top left, and only scrolls.
+// O(1) per step.
 const { clampZoom, fitZoom, scrollAfterZoom, ZOOM_STEP } = require('./diagram-zoom');
 
 /** The scrolling boxes of a drawing: the stage and, for a table or a tree, its own. */
@@ -147,6 +149,12 @@ function createZoomStage({ stage, level, format }) {
     zoomOut: () => setZoom(zoom / ZOOM_STEP, false),
     actual: () => setZoom(1, false),
     fit: fitNow,
+    /** The subject changed its own layout width: a fitted one is fitted again, a zoom the reader chose stays. */
+    relayout() {
+      if (!subject) return;
+      if (fit) fitNow();
+      else paint();
+    },
   };
 }
 

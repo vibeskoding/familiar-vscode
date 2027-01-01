@@ -65,16 +65,18 @@ function writtenSlice(chunk, from, to) {
 
 /**
  * The HTML of the code box. `file`: the file name the fence gave, a path link when `files` (file-links.js) is there. `digest`: the block may
- * become a decision card (digest-card.js). O(length).
+ * become a decision card (digest-card.js). `drawn`: `{ format, kind, closed }` of a drawn format that keeps the code box as its source view
+ * (renderers/shell.js adds the preview to it). O(length).
  */
-function codeBox({ text, lang, file, files, digest, t, escapeHtml }) {
+function codeBox({ text, lang, file, files, digest, drawn, t, escapeHtml }) {
   const button = (cls, attrs, key, icon) => `<button type="button" class="icon-button ${cls}" ${attrs} aria-label="${escapeHtml(t(key))}" title="${escapeHtml(t(key))}">${icon}</button>`;
   const hit = file && files ? pathOf(file) : undefined;
   const label = `<span class="code-lang">${hit ? files.html(hit, file, false) : escapeHtml(file || lang)}</span>`;
   const actions = button('code-copy', 'data-act="code-copy"', 'code.copy', svg('copy')) + button('code-wrap', 'data-code="wrap" aria-pressed="true"', 'code.wrap', svg('wrap'))
     + button('code-open', 'data-code="open"', 'code.open', svg('go-to-file'));
   const body = text.length > HUGE_CHARS ? chunks(text).map((part) => chunkHtml(part, escapeHtml)).join('') : escapeHtml(text);
-  return `<figure class="code wrap"${lang ? ` data-lang="${escapeHtml(lang)}"` : ''}${digest ? ' data-digest="1"' : ''}><figcaption class="code-head">${label}`
+  const preview = drawn ? ` data-format="${drawn.format}" data-kind="${drawn.kind}"${drawn.closed ? '' : ' data-open'}` : '';
+  return `<figure class="code ${drawn ? 'rnd ' : ''}wrap"${lang ? ` data-lang="${escapeHtml(lang)}"` : ''}${preview}${digest ? ' data-digest="1"' : ''}><figcaption class="code-head">${label}`
     + `<span class="code-actions">${actions}</span></figcaption><pre class="code-body" tabindex="0"><code>${body}</code></pre></figure>\n`;
 }
 

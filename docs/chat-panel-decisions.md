@@ -822,9 +822,9 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 | `sandbox=""`, no token (`renderers/html/frame.js`) | every script and handler, forms, popups, `meta refresh`, navigation of the page around it, its origin (so its storage and the VS Code API) | no |
 | The policy of the page around it, which a `srcdoc` document takes over (`default-src 'none'`) | every load and every navigation of the frame (`frame-src` falls back to `'none'`), so a link goes nowhere | no |
 | The frame's own policy, written in front of the source (`default-src 'none'; style-src 'nonce-…'; img-src data:; base-uri 'none'; form-action 'none'`) | the style sheets of the extension's own origin, which the outer policy allows | no |
-| Text renaming (`document.js` `framed`): the start tags `link`, `iframe`, `frame`, `fencedframe`, `portal`, `object`, `embed` and the attributes `ping`, `attributionsrc` | a TCP connection that Chrome opens although the policy then refuses the request (measured: preconnect, a nested frame's `src`, a clicked link's `ping`) | no |
+| Text renaming (`document.js` `framed`): the start tags `link`, `iframe`, `frame`, `fencedframe`, `portal`, `object`, `embed` and the attributes `ping`, `attributionsrc` and `href` (kept when it is `#…` or `data:`) | a TCP connection that Chrome opens although the policy then refuses the request (measured: preconnect, a nested frame's `src`, a pressed link's `href` and `ping`) | no |
 
-The first two walls and the renaming are tested with the parser step taken out (`test/page/html-preview.test.js`). The sandbox and policies alone do **not** keep the network quiet: without the renaming, `<link rel=preconnect>`, `<iframe src>` and `ping` each opened a connection.
+The first two walls and the renaming are tested with the parser step taken out (`test/page/html-preview.test.js`). The sandbox and policies alone do **not** keep the network quiet: without the renaming, `<link rel=preconnect>`, `<iframe src>` `ping` and a pressed link's `href` each opened a connection.
 
 **The parser step (`tidy`) is not a wall.** A `srcdoc` document may use a style only with the nonce of the outer page, so the page's `<style>` elements get the nonce and its `style` attributes become class rules of such an element; without that every page is unstyled. The browser's inert `DOMParser` does it, and removes scripts, handlers, addresses and loaders so that nothing is even tried. This is the one file exempt from the "no markup from content" gate tests; its result goes only into the frame.
 
@@ -839,7 +839,7 @@ The first two walls and the renaming are tested with the parser step taken out (
 
 **What a page loses.** Scripts, remote and relative resources, web fonts (also `data:` ones: the outer policy has no `font-src`), links (the address stays in the tooltip), in-page anchors.
 
-**Layout.** In the preview tab the frame is laid out at 412 px (mobile) or 1280 px (desktop), so the page's media queries answer to it, and scaled into the tab: fitted to the width, never enlarged by Fit, zoomable. A tab of 640 px or more starts at desktop; the reader's choice holds while the tab is open. In a reply the frame is as wide as its box and 320 px high.
+**Layout.** In the preview tab the frame is laid out at 412 px (mobile) or 1280 px (desktop), so the page's media queries answer to it, and scaled into the tab: fitted to the width, never enlarged by Fit, zoomable. A tab of 640 px or more starts at desktop; the reader's choice holds while the tab is open. In a reply the frame is as wide as its box and 320 px high. A changed source replaces the frame, so the page starts at its top again (a frame without scripts cannot be asked where it was). Wheel, drag and keys pressed over or inside the frame stay in the frame's document: zoom works there by the tool bar, and beside the page by wheel and keys; keeping the focus out would need a script or an overlay that stops the page from scrolling.
 
 | Rejected | Why |
 |---|---|

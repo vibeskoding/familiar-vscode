@@ -52,7 +52,7 @@ markup(mobileButton, svg('device-mobile'));
 mobileButton.addEventListener('click', () => {
   state.device = state.device === 'mobile' ? 'desktop' : 'mobile';
   state.frame.setDevice(state.device);
-  zoom.fit();
+  zoom.relayout();
   apply();
 });
 const zoomGroup = h('div', { class: 'dgv-group' }, zoomOut, level, zoomIn, button('dgv.fit', zoom.fit), button('prv.actual', zoom.actual), mobileButton);
@@ -117,7 +117,9 @@ function apply() {
   zoomGroup.hidden = source || !state.drawn || !zoom.isZoomable();
   mobileButton.hidden = !state.frame;
   mobileButton.setAttribute('aria-pressed', String(state.device === 'mobile'));
-  stage.setAttribute('aria-label', t(zoom.isPicture() ? 'prv.stage' : 'prv.content'));
+  let named = state.frame ? 'prv.framed' : 'prv.content';
+  if (zoom.isPicture()) named = 'prv.stage';
+  stage.setAttribute('aria-label', t(named));
   // A stage that was hidden had no size to fit to; a visible one keeps the reader's place.
   if (unhidden) zoom.refresh();
 }

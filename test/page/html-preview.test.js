@@ -217,6 +217,11 @@ for (const [width, first] of [[900, 'desktop'], [320, 'mobile']]) {
       await page.evaluate("[...document.querySelectorAll('.dgv-button')].find((b) => b.textContent === 'Zoom in').click(), true");
       assert.ok((await boxWidth(page)) > 0);
       assert.equal(await page.evaluate("document.querySelector('.dgv-stage iframe').style.width"), first === 'mobile' ? '1280px' : '412px');
+      // A zoom the reader chose stays through a change of layout.
+      const level = () => page.evaluate("document.querySelector('.dgv-level').textContent");
+      const chosen = await level();
+      await toggle(page);
+      assert.equal(await level(), chosen);
       assert.deepEqual(await page.evaluate('window.__errors'), []);
     } finally {
       await page.close();
@@ -275,6 +280,42 @@ test('a reply\'s html block starts at its source, shows the page on request unde
     await page.frames();
     const opened = posted.find((m) => m.type === 'code.open');
     assert.deepEqual([opened.text, opened.language], [source, 'html']);
+  } finally {
+    await done();
+  }
+});
+
+// The source view of a block is the code box itself: its file name, its sticky header, its chunks for a large block and one of each button.
+test('a reply\'s html block keeps what a code box has; Wrap is there on the source only', { skip }, async () => {
+  const source = Array.from({ length: 3000 }, (_, i) => `<p>line ${i}</p>`).join('\n');
+  const { page, done } = await openReply(chrome, chat, [['html docs/report.html', source]], { width: 480 });
+  try {
+    const figure = "document.querySelector('figure[data-format=html]')";
+    await page.waitFor(`${figure} && ${figure}.hasAttribute('data-tall')`, { what: 'the tall block' });
+    const count = (selector) => page.evaluate(`${figure}.querySelectorAll('${selector}').length`);
+    assert.equal(await page.evaluate(`${figure}.querySelector('.code-lang').textContent`), 'docs/report.html');
+    assert.ok(await count('.code-lang .fpath') === 1, 'the file name is a path of the chat');
+    assert.equal(await page.evaluate(`getComputedStyle(${figure}.querySelector('.code-head')).position`), 'sticky');
+    assert.ok(await count('.code-chunk') > 1);
+    assert.deepEqual([await count('[data-code="wrap"]'), await count('[data-code="open"]'), await count('[data-act$="copy"]')], [1, 1, 1]);
+    const wrapShown = () => page.evaluate(`getComputedStyle(${figure}.querySelector('[data-code="wrap"]')).display !== 'none'`);
+    assert.equal(await wrapShown(), true);
+    await page.evaluate(`${figure}.querySelector('.link-button').click(), true`);
+    await page.waitFor(`${figure}.querySelector('iframe')`, { what: 'the framed page' });
+    assert.equal(await wrapShown(), false);
+    assert.equal(await page.evaluate(`getComputedStyle(${figure}.querySelector('.code-body')).display`), 'none');
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await done();
+  }
+});
+
+test('a block that is still being written offers no preview', { skip }, async () => {
+  const { page, done } = await openReply(chrome, chat, [['html', '<p>done</p>']], { width: 480, tail: '\n\n```html\n<p>half\n\n' });
+  try {
+    await page.waitFor("document.querySelectorAll('figure[data-format=html]').length === 2");
+    const toggles = await page.evaluate("[...document.querySelectorAll('figure[data-format=html]')].map((f) => [f.hasAttribute('data-open'), f.querySelector('.rnd-toggle').hidden])");
+    assert.deepEqual(toggles, [[false, false], [true, true]]);
   } finally {
     await done();
   }

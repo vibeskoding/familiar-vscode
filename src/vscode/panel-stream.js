@@ -43,10 +43,11 @@ class PanelStream {
   /**
    * `post(entry, message)`, `entries` (the open panels), `claudePath()`, `cliVersion()`, `enabled()`, `pidOf(entry)` (the process of the
    * entry's job), `counted(entry)` (the screen's token counter changed), `memento` (keeps the fold of the band), `loginStamp()` (equal while the
-   * login is the same), `look(sessionId)` (one read of a session's plugin panel), `waits(entry)` (its session waits for an answer).
+   * login is the same), `look(sessionId)` (one read of a session's plugin panel), `show(sessionId)` (shows the one the CLI hides,
+   * input-channel.js `showPanel`), `refused(entry, result)` (says why that did not work), `waits(entry)` (its session waits for an answer).
    * Test seams: `launchOf`, `sizeOf`, `Screen`, the times.
    */
-  constructor({ post, entries, claudePath, cliVersion, enabled, pidOf, counted = () => {}, memento, loginStamp = async () => '', look, waits = () => false, launchOf = defaultLaunch, sizeOf = sessionSize, Screen = AttachScreen, holdMs = HOLD_MS, lifeMs = LIFE_MS, retryMs = RETRY_MS, sizeMs = SIZE_MS, redrawMs = REDRAW_MS, detachMs = DETACH_MS }) {
+  constructor({ post, entries, claudePath, cliVersion, enabled, pidOf, counted = () => {}, memento, loginStamp = async () => '', look, show, refused = () => {}, waits = () => false, launchOf = defaultLaunch, sizeOf = sessionSize, Screen = AttachScreen, holdMs = HOLD_MS, lifeMs = LIFE_MS, retryMs = RETRY_MS, sizeMs = SIZE_MS, redrawMs = REDRAW_MS, detachMs = DETACH_MS }) {
     this.post = post;
     this.entries = entries;
     this.claudePath = claudePath;
@@ -57,6 +58,8 @@ class PanelStream {
     this.memento = memento;
     this.loginStamp = loginStamp;
     this.look = look;
+    this.showInCli = show;
+    this.refused = refused;
     this.waits = waits;
     this.lookedAt = new Map();
     this.launchOf = launchOf;
@@ -271,15 +274,39 @@ class PanelStream {
 
   /** The page is told the plugin panel as it stands now, none included. */
   sendPanel(entry) {
-    const { blocks = [], brief } = entry.pluginPanel || {};
+    const { blocks = [], brief, shut } = entry.pluginPanel || {};
     const folded = Boolean(this.memento && this.memento.get(FOLDED_KEY));
-    this.post(entry, panelProtocol.message('transcript.pluginPanel', { blocks, folded, ...(brief ? { brief } : {}) }));
+    const more = { ...(brief ? { brief } : {}), ...(shut ? { shut: true } : {}), ...(entry.panelOpening ? { opening: true } : {}) };
+    this.post(entry, panelProtocol.message('transcript.pluginPanel', { blocks, folded, ...more }));
   }
 
-  /** The user folded or opened the panel: the choice holds for every chat, now and later. */
-  async fold(folded) {
-    if (this.memento) await this.memento.update(FOLDED_KEY, folded);
-    for (const entry of this.entries.values()) if (entry.pluginPanel) this.sendPanel(entry);
+  /** The user folded or opened the panel in the chat `by`: the choice holds for every chat, now and later. Opened, it is opened in the CLI too. */
+  async fold(folded, by) {
+    const opens = !folded && by && !by.panelOpening;
+    if (opens) by.panelOpening = true;
+    try {
+      if (this.memento) await this.memento.update(FOLDED_KEY, folded);
+      for (const entry of this.entries.values()) if (entry.pluginPanel) this.sendPanel(entry);
+      if (opens) await this.open(by);
+    } finally {
+      if (opens) {
+        by.panelOpening = false;
+        if (!by.disposed) this.sendPanel(by);
+      }
+    }
+  }
+
+  /** Show the plugin panel of `entry` as it is now, also when the CLI hides it: nobody has to go to the terminal for it. */
+  async open(entry) {
+    // What is known of a session at rest may be old.
+    if (!entry.pluginPanel?.shut) await this.lookOnce(entry);
+    if (entry.disposed || !entry.pluginPanel?.shut || !this.showInCli) return;
+    const { of } = entry.pluginPanel;
+    const { result, panel } = await this.showInCli(of.sessionId).catch(() => ({ result: 'failed' }));
+    if (entry.disposed || entry.state.sessionId !== of.sessionId || entry.state.jobId !== of.jobId) return;
+    if (panel) this.keepPanel(entry, panel, of);
+    else if (result === 'shown') this.clearPanel(entry);
+    if (result !== 'shown') this.refused(entry, result);
   }
 
   show(entry, stream, text, held = false) {

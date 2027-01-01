@@ -18,7 +18,7 @@ class ScreenLook extends AttachScreen {
 
   render() {
     this.timer = undefined;
-    if (this.stopped) return;
+    if (this.stopped || this.isMidFrame()) return;
     let found;
     try {
       const { rows, cols } = readScreen(this.term);

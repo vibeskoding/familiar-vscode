@@ -1862,6 +1862,47 @@ test('a process that never starts is bounded by the open timeout, and the termin
   channel.dispose();
 });
 
+// ---------- the plugin panel ----------
+
+const SHUT = { blocks: [], shut: 'keys' };
+const SHOWN = { blocks: [{ kind: 'text', text: 'a mod' }] };
+
+test('show panel: the two keys once, in one write, where the CLI says it is hidden; also while a turn runs', async () => {
+  for (const state of ['idle', 'working']) {
+    const { channel, log } = setup({ state });
+    const look = async () => (log.writes.length ? SHOWN : SHUT);
+    assert.deepEqual(await channel.showPanel(SID, look), { result: 'shown', panel: SHOWN });
+    assert.deepEqual(log.writes, ['\u0018\u0001']);
+    channel.dispose();
+  }
+});
+
+test('show panel: nothing is written where it shows, where other keys are named, where the screen cannot be read or an answer is waited for', async () => {
+  const cases = [
+    ['shown', SHOWN], ['shown', null], ['keys', { blocks: [], shut: 'other' }], ['failed', undefined],
+    ['waiting', SHUT, { waitingFor: 'permission prompt' }], ['waiting', SHUT, { waitingFor: 'dialog open' }], ['waiting', SHUT, { needs: 'approve Bash: ls' }], ['failed', SHUT, { needs: new Error('gone') }],
+  ];
+  for (const [want, panel, { needs, ...row } = {}] of cases) {
+    const { channel, world, log } = setup();
+    Object.assign(world.row, row);
+    world.needs = needs;
+    assert.equal((await channel.showPanel(SID, async () => panel)).result, want, JSON.stringify([panel, row]));
+    assert.deepEqual(log.writes, []);
+    channel.dispose();
+  }
+  const gone = setup();
+  gone.world.row = undefined;
+  assert.deepEqual(await gone.channel.showPanel(SID, async () => SHUT), { result: 'noLive' });
+  gone.channel.dispose();
+});
+
+test('show panel: a panel that stays hidden is not pressed again', async () => {
+  const { channel, log } = setup();
+  assert.deepEqual(await channel.showPanel(SID, async () => SHUT), { result: 'unconfirmed' });
+  assert.equal(log.writes.length, 1);
+  channel.dispose();
+});
+
 // ---------- closing a screen ----------
 
 const openScreen = (world) => { world.row.waitingFor = 'dialog open'; };

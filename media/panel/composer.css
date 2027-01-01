@@ -1964,6 +1964,14 @@ body.vscode-high-contrast .plg-mark[data-state="waiting"] {
   overflow-wrap: anywhere;
 }
 
+/* The label a plugin draws before a line. */
+.plg-tag {
+  padding: 0 var(--familiar-cmp-plg-chip-pad);
+  border-radius: var(--familiar-cmp-plg-chip-radius);
+  background: var(--familiar-cmp-plg-hover);
+  color: var(--familiar-fg);
+}
+
 .plg-m {
   color: var(--familiar-muted);
   font-variant-numeric: tabular-nums;
@@ -2364,8 +2372,13 @@ body.vscode-high-contrast .plg-btn {
   background: var(--familiar-cmp-plg-hover);
 }
 
-.plg-toggle[aria-pressed="true"] {
+/* While the panel is being shown in the CLI the button already looks pressed. */
+.plg-toggle:is([aria-pressed="true"], [aria-busy="true"]) {
   color: var(--familiar-fg);
+}
+
+.plg-toggle[aria-busy="true"] {
+  cursor: progress;
 }
 
 .plg-dial-arc {
@@ -2380,7 +2393,7 @@ body.vscode-high-contrast .plg-btn {
   opacity: 0;
 }
 
-.plg-toggle[aria-pressed="true"] .plg-fill {
+.plg-toggle:is([aria-pressed="true"], [aria-busy="true"]) .plg-fill {
   opacity: var(--familiar-cmp-plg-fill-opacity);
 }
 

@@ -9,8 +9,8 @@ const CR = '\r';
 const PASTE_START = `${ESC}[200~`;
 const PASTE_END = `${ESC}[201~`;
 
-/** Fixed single-key frames. Esc stops a turn (never Ctrl+C); Ctrl+U clears the prompt line; Enter answers the first option of a dialog; Shift+Tab cycles the mode. */
-const KEYS = Object.freeze({ escape: ESC, clearLine: '\u0015', enter: CR, cycleMode: `${ESC}[Z`, up: `${ESC}[A` });
+/** Fixed single-key frames. Esc stops a turn (never Ctrl+C); Ctrl+U clears the prompt line; Enter answers the first option of a dialog; Shift+Tab cycles the mode; Ctrl+X Ctrl+A shows or hides the plugin panel. */
+const KEYS = Object.freeze({ escape: ESC, clearLine: '\u0015', enter: CR, cycleMode: `${ESC}[Z`, up: `${ESC}[A`, pluginPanel: '\u0018\u0001' });
 
 /** The CLI's rewind dialog opens on Esc twice at an empty prompt: two writes, not one pair of bytes (a single Alt+Esc), this far apart (rewind-screen.js). */
 const REWIND_GAP_MS = 150;

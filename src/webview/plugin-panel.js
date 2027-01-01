@@ -3,7 +3,7 @@
 // the session's screen, core/plugin-panel.js; plugin-blocks.js draws it), and the button at the corner of the box that shows and hides it. The
 // words are untrusted: every one reaches the page as text. Nothing here works a plugin: its drawn buttons open the terminal. The user's choice
 // holds for every chat, so the host keeps it. While a request waits for an answer in a card the tray is away, so the card has the room, unless
-// the user presses the button; afterwards the choice holds again.
+// the user presses the button; afterwards the choice holds again. A panel the CLI hides has the button too: the host then shows it there.
 const { blockNodes } = require('./plugin-blocks');
 
 /** The states a step can be in, as core/plugin-panel.js names them; the section carries the word for each. */
@@ -59,6 +59,8 @@ function mountPluginPanel({ root, toggle, box, cards, post, focusNext, ensureIco
   let present = false;
   let percent;
   let hidden = false;
+  let shut = false;
+  let opening = false;
   let waiting = false;
   let openedWhileWaiting = false;
 
@@ -79,12 +81,13 @@ function mountPluginPanel({ root, toggle, box, cards, post, focusNext, ensureIco
   }
 
   function paint() {
-    const open = waiting ? openedWhileWaiting : !hidden;
+    const open = !shut && (waiting ? openedWhileWaiting : !hidden);
     if (!present || !open) release(root);
     if (!present) release(toggle);
     root.hidden = !present || !open;
     toggle.hidden = !present;
     toggle.setAttribute('aria-pressed', String(open));
+    toggle.setAttribute('aria-busy', String(opening));
     // Hidden with a share done, the button is a ring of it; else the tray's own icon.
     const ring = !open && percent !== undefined;
     tray.toggleAttribute('hidden', ring);
@@ -105,7 +108,11 @@ function mountPluginPanel({ root, toggle, box, cards, post, focusNext, ensureIco
   // A click must not take the focus from the text being written.
   toggle.addEventListener('mousedown', (event) => event.preventDefault());
   toggle.addEventListener('click', () => {
-    if (waiting) openedWhileWaiting = !openedWhileWaiting;
+    if (opening) return;
+    if (shut) {
+      opening = true;
+      post('plugin.fold', { folded: false });
+    } else if (waiting) openedWhileWaiting = !openedWhileWaiting;
     else {
       hidden = !hidden;
       post('plugin.fold', { folded: hidden });
@@ -121,13 +128,15 @@ function mountPluginPanel({ root, toggle, box, cards, post, focusNext, ensureIco
   }).observe(cards, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
 
   return {
-    set({ blocks, brief, folded }) {
+    set({ blocks, brief, folded, shut: isShut, opening: isOpening }) {
       const next = JSON.stringify(blocks);
       if (next !== drawn) {
         drawn = next;
         draw(blocks);
       }
-      present = blocks.length > 0;
+      shut = isShut === true;
+      opening = shut && isOpening === true;
+      present = blocks.length > 0 || shut;
       percent = brief?.percent;
       hidden = folded === true;
       paint();

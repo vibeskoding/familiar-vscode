@@ -65,6 +65,8 @@ const POLL_MS = 100;
 const CLEAR_SETTLE_MS = 50;
 const DIALOG_WAIT_MS = 3000;
 const DIALOG_POLL_MS = 150;
+/** The plugin panel is on the screen this long after its keys at most; each look at the screen is an attach of its own. */
+const PANEL_SHOWS_MS = 4000;
 const STEP_POLL_MS = 500;
 /** How long after a message the listing may still not show the turn it started. */
 const TURN_SHOWS_MS = 8000;
@@ -1122,6 +1124,37 @@ class InputChannel {
       this.write(got.entry, frames.KEYS.escape);
       await this.until(async () => !isOpen(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS })), STOP_RETRY_MS, DIALOG_POLL_MS);
     }
+  }
+
+  // ---------- the plugin panel ----------
+
+  /**
+   * Show the plugin panel the user hid in the CLI, on a click of the user. `look()` is one read of the screen: what plugin-panel.js reads there,
+   * undefined where it cannot be read. The CLI's two keys (CLI 2.1.357, 2027-01-01: also while a turn runs) hide a panel that shows, so they
+   * are written once, and only while the look right before them finds the CLI's own "hidden" row with those keys on it (`shut: 'keys'`). That
+   * row stands above the input box, which no dialog shows. Resolves `{ result, panel? }`: `shown` (also when it was shown already), `waiting`,
+   * `keys` (the row names other keys), `noLive`, `unconfirmed` or `failed`. At most one write.
+   */
+  showPanel(sessionId, look) {
+    return this.using(sessionId, () => this.serial(sessionId, () => this.showPanelHeld(sessionId, look).catch(() => ({ result: 'failed' }))));
+  }
+
+  async showPanelHeld(sessionId, look) {
+    const got = await this.ensure(sessionId, { refuseWaiting: true });
+    if (got.error) return { result: ['waiting', 'noLive'].includes(got.error) ? got.error : 'failed' };
+    const row = await this.row(sessionId, BEFORE_WRITE);
+    if (!row) return { result: 'noLive' };
+    if (isWaiting(row) || String(await this.within(this.deps.jobNeeds(row.jobId), ROW_MS) || '').startsWith('approve ')) return { result: 'waiting' };
+    let panel = await look();
+    if (panel === undefined) return { result: 'failed' };
+    if (!panel || !panel.shut) return { result: 'shown', panel };
+    if (panel.shut !== 'keys') return { result: 'keys', panel };
+    this.write(got.entry, frames.KEYS.pluginPanel);
+    const shown = await this.until(async () => {
+      panel = await look();
+      return panel !== undefined && !(panel && panel.shut);
+    }, PANEL_SHOWS_MS, DIALOG_POLL_MS);
+    return shown ? { result: 'shown', panel } : { result: 'unconfirmed' };
   }
 
   // ---------- dialogs and folders ----------

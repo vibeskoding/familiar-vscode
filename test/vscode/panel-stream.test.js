@@ -425,6 +425,44 @@ function resting({ answer = async () => PANEL, ...options } = {}) {
   return { ...s, e, reads };
 }
 
+const SHUT = { blocks: [], shut: 'keys' };
+const lastOf = (s) => { const { blocks, shut, opening, folded } = s.posts.at(-1); return [blocks.length, shut, opening, folded]; };
+
+test('a panel the CLI hides is shown there by the button, again and again; the page is told while it is on its way', async () => {
+  let now = SHUT;
+  const shows = [];
+  const refused = [];
+  const s = resting({ answer: async () => now, show: async (sessionId) => { shows.push([sessionId, lastOf(s)]); now = PANEL; return { result: 'shown', panel: PANEL }; }, refused: (e, result) => refused.push(result) });
+  for (let i = 1; i <= 3; i += 1) {
+    now = SHUT;
+    await s.stream.lookOnce(s.e);
+    assert.deepEqual(lastOf(s), [0, true, undefined, false]);
+    await s.stream.fold(false, s.e);
+    assert.deepEqual(lastOf(s), [PANEL.blocks.length, undefined, undefined, false]);
+    assert.deepEqual([shows.length, shows.at(-1)], [i, ['one', [0, true, true, false]]]);
+  }
+  // Shown in the CLI, the button only folds and opens the tray here; a session at rest is read again, because what is known of it may be old.
+  const reads = s.reads.length;
+  await s.stream.fold(true, s.e);
+  assert.equal(s.reads.length, reads);
+  await s.stream.fold(false, s.e);
+  assert.deepEqual([shows.length, s.reads.length, refused], [3, reads + 1, []]);
+});
+
+test('a panel that could not be shown says why and the button is back; a second press meanwhile does nothing', async () => {
+  let free;
+  const refused = [];
+  let shows = 0;
+  const s = resting({ answer: async () => SHUT, show: () => { shows += 1; return new Promise((resolve) => { free = resolve; }); }, refused: (e, result) => refused.push(result) });
+  await s.stream.lookOnce(s.e);
+  const first = s.stream.fold(false, s.e);
+  await s.stream.fold(false, s.e);
+  while (!free) await new Promise((resolve) => setImmediate(resolve));
+  free({ result: 'waiting' });
+  await first;
+  assert.deepEqual([shows, refused, lastOf(s)], [1, ['waiting'], [0, true, undefined, false]]);
+});
+
 test('a tab opened on a session at rest reads its screen once, and again only a minute later', async () => {
   const s = resting();
   await s.stream.lookOnce(s.e, { opened: true });

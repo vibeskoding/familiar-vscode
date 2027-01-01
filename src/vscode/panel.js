@@ -86,6 +86,8 @@ const SYNC_LISTING_MS = 2500;
 /** How long an open waits for a restored tab it revealed to be revived by the editor (its page and entry come only then). */
 const REVIVE_WAIT_MS = 1500;
 
+/** What the composer says when the plugin panel could not be shown, by the result of input-channel.js `showPanel`. */
+const PANEL_NOTE = Object.freeze({ waiting: ['plugin.waiting', 'wait'], keys: ['plugin.keys'], noLive: ['cmp.note.noLive'], failed: ['plugin.failed'] });
 /** Stub of the input channel (E4): sending `/add-dir <path>` to the live session. `available` is false until E4 replaces the stub. */
 const unavailableInput = Object.freeze({ available: false, addDir: async () => ({ status: 'unavailable' }) });
 /** Stub of the session starter: until the extension gives a real one (`panel-newchat.startSession`), New session stays disabled. */
@@ -175,6 +177,8 @@ class ChatPanels {
       memento: context.globalState,
       loginStamp: () => loginStamp(configDir),
       look: (sessionId) => (typeof input.screenPluginPanel === 'function' ? input.screenPluginPanel(sessionId) : Promise.resolve(undefined)),
+      show: typeof input.showPluginPanel === 'function' ? (sessionId) => input.showPluginPanel(sessionId) : undefined,
+      refused: (entry, result) => this.composer.note(entry, ...(PANEL_NOTE[result] || PANEL_NOTE.failed)),
       waits: (entry) => entry.fileNeeds === true || waitingNeed(this.sessionRows(entry.state.sessionId)),
       claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined),
       cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
@@ -245,7 +249,7 @@ class ChatPanels {
     this.router = this.diffs.handlers(new Router())
       .on('ready', (entry, msg) => this.onReady(entry, msg))
       .on('diff.open', (entry) => this.onDiffClick(entry))
-      .on('plugin.fold', (entry, msg) => this.stream.fold(msg.folded))
+      .on('plugin.fold', (entry, msg) => this.stream.fold(msg.folded, entry))
       .on('plugin.terminal', (entry) => this.menu.openInTerminal(entry))
       .on('bookmarks.toggle', (entry, msg) => {
         this.update(entry, { bookmarksOpen: msg.open });

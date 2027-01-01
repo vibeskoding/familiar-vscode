@@ -26,7 +26,7 @@ function shownTexts(block) {
     list: () => block.items.map((item) => item.text),
     pairs: () => block.items.flatMap((item) => [item.key, item.value]),
     drawn: () => plain(block.text).split('\n'),
-  }[block.kind] || (() => [block.text]);
+  }[block.kind] || (() => (block.label ? [block.label, block.text] : [block.text]));
   return said();
 }
 
@@ -237,6 +237,12 @@ test('a band that takes longer than the budget is shown as drawn, whole', () => 
   assert.deepEqual(blocks, [{ kind: 'drawn', text: rows.join('\n') }]);
 });
 
+test('a band that took too long once is tried again: the first read of a busy host is slow', () => {
+  const rows = BANDS.find(([name]) => name === 'music-player')[1];
+  const ticks = [0, 100];
+  assert.deepEqual(understandBand(asLines(rows), { now: () => ticks.shift() ?? 100, budgetMs: 20 }), understand(asLines(rows)));
+});
+
 test('a band whose rows are the ones of last time is not understood again', async () => {
   let calls = 0;
   const read = panelReader({ read: (lines) => { calls += 1; return understand(lines); } });
@@ -311,21 +317,54 @@ test('a row that may be data is never taken for the names of columns, and lines 
   assert.deepEqual(wrap.rows[0], ['one', 'long words']);
 });
 
-test('a panel hidden in the terminal says so, with the keys the CLI names; only the CLI\'s own row does', async () => {
-  const shown = async (...rows) => {
-    const panel = await panelOf(screen(rows), WIDTH);
-    return panel && panel.blocks.map((block) => block.text);
-  };
+test('a panel the CLI hides is told as such, with whether the row names the keys Familiar presses; only the CLI\'s own row does', async () => {
+  const shown = async (...rows) => panelOf(screen(rows), WIDTH);
   const row = '▸ plugin panel hidden · ctrl+x ctrl+a or click to show';
-  assert.deepEqual(await shown(f.fg(f.GREY, row)), ['Hidden in the terminal. Press Ctrl+X Ctrl+A there to show it']);
-  assert.deepEqual(await shown(f.fg(f.GREY, row), '  ⚠ claude.ai connectors are disabled'), ['Hidden in the terminal. Press Ctrl+X Ctrl+A there to show it']);
-  assert.deepEqual(await shown(f.fg(f.GREY, '▸ plugin panel hidden')), ['Hidden in the terminal. Show it there to see it here']);
+  const hidden = { blocks: [], shut: 'keys' };
+  assert.deepEqual(await shown(f.fg(f.GREY, row)), hidden);
+  assert.deepEqual(await shown(f.fg(f.GREY, row), '  ⚠ claude.ai connectors are disabled'), hidden);
   const notice = '1% until auto-compact · ✘ Auto-update failed · Run claude doctor';
-  assert.match((await shown(f.fg(f.GREY, row), notice.padStart(WIDTH - 1))).join(), /Press Ctrl\+X Ctrl\+A/);
-  assert.deepEqual(await shown(head('a mod'), 'its row', 'Checking for updates… ✘ Auto-update failed'.padStart(WIDTH - 1)), await shown(head('a mod'), 'its row'));
-  assert.match((await shown(head('a mod'), '  1% until auto-compact, says the mod')).join(), /says the mod/, 'a row of the plugin that does not end at the edge stays');
+  assert.deepEqual(await shown(f.fg(f.GREY, row), notice.padStart(WIDTH - 1)), hidden);
+  for (const other of ['▸ plugin panel hidden', row.replace('ctrl+a', 'ctrl+k'), row.replace('ctrl+x ctrl+a', 'ctrl+c')]) assert.deepEqual(await shown(f.fg(f.GREY, other)), { blocks: [], shut: 'other' }, other);
   for (const other of [row, `  ${f.fg(f.GREY, row)}`, f.fg(f.GREY, `${row} <b>now</b>`), f.fg(f.GREY, 'plugin panel hidden')]) assert.equal(await shown(other), null, other);
-  assert.match((await shown(head('log'), 'the plugin panel hidden by a rule')).join(), /hidden by a rule/);
+  const said = async (...rows) => (await shown(...rows)).blocks.map((block) => block.text);
+  assert.deepEqual(await said(head('a mod'), 'its row', 'Checking for updates… ✘ Auto-update failed'.padStart(WIDTH - 1)), await said(head('a mod'), 'its row'));
+  assert.match((await said(head('a mod'), '  1% until auto-compact, says the mod')).join(), /says the mod/, 'a row of the plugin that does not end at the edge stays');
+  assert.match((await said(head('log'), 'the plugin panel hidden by a rule')).join(), /hidden by a rule/);
+});
+
+const LABELLED = '\u001b[0;7m a mod \u001b[0m';
+const BOXED = ['┌───┬──────┬────┐', '│ # │ step │ st │', '├───┼──────┼────┤', '│ 1 │ read │ ✅ │', '└───┴──────┴────┘'];
+
+test('a line after a label keeps the label as its tag, its wrapped rows are one line, and the edge of the table under it is the table\'s', () => {
+  const blocks = understandBand(asLines([`${LABELLED} Now reading the answers of the test on the`, 'emulator.', ...BOXED]), { budgetMs: Infinity, width: 50 });
+  assert.deepEqual(blocks.map((block) => block.kind), ['text', 'table'], JSON.stringify(blocks));
+  assert.deepEqual(blocks[0], { kind: 'text', label: 'a mod', text: 'Now reading the answers of the test on the emulator.' });
+  assert.deepEqual([blocks[1].head, blocks[1].rows.length], [['#', 'step', 'st'], 1]);
+});
+
+test('a label says nothing more than its words: another style after it, or a label alone, stays as drawn', () => {
+  for (const row of [`${LABELLED} was \u001b[0;9mstruck\u001b[0m out`, `${LABELLED}`, `${LABELLED} \u001b[0;7mon\u001b[0m and off`, `Now ${LABELLED} reading it`]) assert.deepEqual(kindsIn([row]), ['drawn'], row);
+});
+
+test('a row goes on in the next one only where the next word had no room', () => {
+  const texts = (rows, width) => understandBand(asLines(rows), { budgetMs: Infinity, width }).map((block) => block.text);
+  assert.deepEqual(texts(['one two three', 'four five'], 16), ['one two three four five']);
+  assert.deepEqual(texts(['one two three', 'four five'], 18), ['one two three', 'four five']);
+  assert.deepEqual(texts(['one two three', 'four five']), ['one two three', 'four five']);
+});
+
+test('words over a plain rule are a heading, and the edge of a table is never taken from it', () => {
+  assert.deepEqual(kindsIn(['Deploy', '──────', 'all is well']), ['heading', 'text']);
+  const [name, table] = understand(asLines(['The steps', ...BOXED]));
+  assert.deepEqual([name, table.kind, table.rows.length], [{ kind: 'heading', text: 'The steps' }, 'table', 1]);
+});
+
+test('a table of nothing but its total is the line that sums it up', () => {
+  const [table, ...rest] = understand(asLines(['┌──┬──────┬──────┬────┐', '│  │ ✅ 16 · 🔄 2 · 88% │ ~0s/3h 41m │ 17:14 │ 🔄 │', '└──┴──────┴──────┴────┘']));
+  assert.deepEqual([rest, table.rows, table.summary.percent, table.summary.counts.length, table.summary.mark.state], [[], [], 88, 2, 'running']);
+  const [plainRow] = understand(asLines(['┌──┬──────┬──────┐', '│  │ one │ two │', '└──┴──────┴──────┘']));
+  assert.deepEqual([plainRow.rows.length, plainRow.summary], [1, null]);
 });
 
 test('the button is a ring of the one share there is', async () => {

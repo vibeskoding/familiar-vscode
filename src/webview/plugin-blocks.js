@@ -95,7 +95,7 @@ function tiles({ columns, rows, levels }) {
 function tableNodes(block, { names }) {
   const words = block.columns.filter((column) => column.kind === 'text').length;
   const draw = block.loose && !block.head && words <= 1 ? tiles : grid;
-  return [block.summary && summaryNode(block.summary, names), draw(block)].filter(Boolean);
+  return [block.summary && summaryNode(block.summary, names), block.rows.length > 0 && draw(block)].filter(Boolean);
 }
 
 function barNode({ value, before, after }) {
@@ -128,6 +128,12 @@ function pairsNode({ items }, { ensureIcon }) {
   }));
 }
 
+/** A line of words, after its label when it has one. */
+function textNode({ label, text }) {
+  if (!label) return h('p', { dir: 'auto', text });
+  return h('p', { dir: 'auto' }, h('span', { class: 'plg-tag', text: label }), ' ', text);
+}
+
 function drawnNode({ text }) {
   const node = h('pre', { class: 'plg-drawn' });
   paint(node, text);
@@ -141,7 +147,7 @@ const NODES = {
   list: ({ items }) => h('ul', { class: 'plg-list' }, items.map((item) => h('li', { dir: 'auto', 'data-level': levelOf(item.level), text: item.text }))),
   pairs: pairsNode,
   heading: ({ text }) => h('h3', { dir: 'auto', text }),
-  text: ({ text }) => h('p', { dir: 'auto', text }),
+  text: textNode,
   more: ({ text }) => h('p', { text }),
   drawn: drawnNode,
 };

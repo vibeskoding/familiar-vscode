@@ -369,6 +369,40 @@ test('the button works by keyboard and says its state, the choice is asked of th
   await page.close();
 });
 
+test('a panel the CLI hides has its button and no tray; a press asks the host once, and the tray is there when the host has it', { skip }, async () => {
+  const page = await open(760);
+  const post = async (more) => { await page.post(protocol.message('transcript.pluginPanel', { blocks: [], folded: false, ...more })); await page.frames(); };
+  const state = async () => { const seen = await page.evaluate(MEASURE); return [seen.hidden, seen.pressed, seen.label, seen.icon]; };
+  const busy = "document.getElementById('plg-toggle').getAttribute('aria-busy')";
+  for (let i = 1; i <= 3; i += 1) {
+    await post({ shut: true });
+    assert.deepEqual([await state(), await page.evaluate(busy)], [[true, 'false', 'Show plugin panel', true], 'false']);
+    await page.evaluate(press);
+    await page.evaluate(press);
+    await page.frames();
+    assert.equal(await page.evaluate(busy), 'true');
+    assert.deepEqual(page.posted.filter((m) => m.type === 'plugin.fold').map((m) => m.folded), Array(i).fill(false));
+    await post({ shut: true, opening: true });
+    assert.equal(await page.evaluate(busy), 'true');
+    await band(page, [TABLE]);
+    assert.deepEqual([await state(), await page.evaluate(busy)], [[false, 'true', 'Hide plugin panel', true], 'false']);
+  }
+  // Nothing on the page sends the user to the terminal for it.
+  assert.equal(await page.evaluate("/terminal/i.test(document.getElementById('plg-toggle').outerHTML + document.querySelector('.plg-in').textContent)"), false);
+  await page.close();
+});
+
+test('a line after its label, over a table of nothing but its total: a tag, words that wrap and one line', { skip }, async () => {
+  const page = await open(320);
+  const rows = ['\u001b[0;7m a mod \u001b[0m Now reading what the long test on the small screen said', '┌──┬──────┬──────┬────┐', '│  │ ✅ 16 · 🔄 2 · 88% │ ~0s/3h 41m │ 17:14 │ 🔄 │', '└──┴──────┴──────┴────┘'];
+  await band(page, blocksOf(rows));
+  const seen = await page.evaluate(`(() => { const q = (s) => document.querySelector('.plg-in ' + s); return { kinds: [...document.querySelectorAll('.plg-in > *')].map((e) => e.className || e.localName), tag: q('.plg-tag').textContent, words: q('p').textContent, share: q('.plg-sum b').textContent, tables: document.querySelectorAll('.plg-in table, .plg-drawn').length }; })()`);
+  assert.deepEqual(seen, { kinds: ['p', 'plg-sum'], tag: 'a mod', words: 'a mod Now reading what the long test on the small screen said', share: '88%', tables: 0 });
+  assert.equal((await page.evaluate(MEASURE)).overflow, false);
+  await shot(page, 'label-total-320');
+  await page.close();
+});
+
 test('a click on the button leaves the focus in the text being written', { skip }, async () => {
   const page = await open(760);
   await band(page, [TABLE]);

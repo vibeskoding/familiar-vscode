@@ -34,9 +34,9 @@ test('a long paste is written in pieces inside the one bracketed paste: start ma
   assert.equal(frames.pasteParts('   '), undefined);
 });
 
-test('the fixed keys are exactly Esc, Ctrl+U, Enter, Shift+Tab and Up (the rewind list); there is no Ctrl+C, Ctrl+D, Ctrl+Z, Left, Down or Backspace', () => {
-  assert.deepEqual(Object.values(frames.KEYS).sort(), ['\u0015', '\r', '\u001b', '\u001b[Z', '\u001b[A'].sort());
-  for (const forbidden of ['\u0003', '\u0004', '\u001a', '\u001b[D', '\u001b[B', '\u0018\u0013']) assert.equal(frames.isKnownFrame(forbidden), false);
+test('the fixed keys are exactly Esc, Ctrl+U, Enter, Shift+Tab, Up (the rewind list) and Ctrl+X Ctrl+A (the plugin panel); there is no Ctrl+C, Ctrl+D, Ctrl+Z, Left, Down or Backspace', () => {
+  assert.deepEqual(Object.values(frames.KEYS).sort(), ['\u0015', '\r', '\u001b', '\u001b[Z', '\u001b[A', '\u0018\u0001'].sort());
+  for (const forbidden of ['\u0003', '\u0004', '\u001a', '\u001b[D', '\u001b[B', '\u0018', '\u0001', '\u0018\u0013', '\u0018\u000b', '\u0018\u0001\u0018\u0001']) assert.equal(frames.isKnownFrame(forbidden), false);
 });
 
 test('isKnownFrame accepts the keys and well-formed paste frames only', () => {

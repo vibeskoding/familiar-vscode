@@ -409,6 +409,11 @@ class PanelInput {
     return this.boxScreen(sessionId, () => (rows, _cols, term) => readPanel(rows, term)).catch(() => undefined);
   }
 
+  /** Show the plugin panel that was hidden in the CLI (input-channel.js `showPanel`). Where no screen can be read, nothing is written. */
+  showPluginPanel(sessionId) {
+    return this.channel.showPanel(sessionId, () => this.screenPluginPanel(sessionId));
+  }
+
   addDir(sessionId, folder) {
     return this.channel.addDir(sessionId, folder);
   }

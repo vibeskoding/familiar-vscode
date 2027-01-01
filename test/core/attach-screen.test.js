@@ -73,3 +73,19 @@ test('after stop nothing more is reported', async () => {
   assert.deepEqual(r.replies, []);
   assert.deepEqual(r.ended, []);
 });
+
+test('a frame the CLI is still drawing is not looked at; one that never ends is, after a while', async () => {
+  const r = reader();
+  r.child.stdout.emit('data', bytes(f.screen([f.said('Whole')])));
+  await until(() => r.replies.length > 0);
+  r.child.stdout.emit('data', Buffer.concat([Buffer.from('\x1b[?2026h'), bytes(f.screen([f.said('Ha')]))]));
+  await wait(15);
+  assert.deepEqual(r.replies, ['Whole']);
+  r.child.stdout.emit('data', Buffer.concat([bytes(f.screen([f.said('Half and whole')])), Buffer.from('\x1b[?2026l')]));
+  await until(() => r.replies.length > 1);
+  assert.deepEqual(r.replies, ['Whole', 'Half and whole']);
+  r.child.stdout.emit('data', Buffer.concat([Buffer.from('\x1b[?2026h'), bytes(f.screen([f.said('Stuck')]))]));
+  await until(() => r.replies.length > 2);
+  assert.equal(r.replies.at(-1), 'Stuck');
+  r.screen.stop();
+});

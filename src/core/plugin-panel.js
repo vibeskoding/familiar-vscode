@@ -10,11 +10,12 @@
 // in the extension host on every repaint, so no pattern here may backtrack and one band has a time budget. O(characters of the band).
 const { inputBoxTop, aboveBand } = require('./screen-reply');
 const { visibleLine } = require('./visible-text');
-const { copy } = require('./panel-copy');
 
 const MARK = '[-]';
-/** What the CLI says in the band's place, in its secondary colour, when the panel was hidden in the terminal (2.1.357), with the keys that show it. */
+/** What the CLI says in the band's place, in its secondary colour, when the panel is hidden there (2.1.357), with the keys that show it. */
 const HIDDEN = /^▸ plugin panel hidden(?: · ((?:[a-z]+\+)+\S+(?: (?:[a-z]+\+)+\S+)?) or click to show)?$/;
+/** The keys Familiar can press (input-frames.js `pluginPanel`). Never those of the row: a plugin could draw one that names others. */
+const SHOW_KEYS = 'ctrl+x ctrl+a';
 /** Lines the CLI itself sets between the band and the box. Only these are left out: anything else under a plugin's rows is the plugin's. */
 const CLI_NOTICE = /^\s*⚠\s.*(?:claude\.ai|ANTHROPIC_)|tmux focus-events off/;
 /** The notices it sets at the right edge. */
@@ -22,8 +23,9 @@ const EDGE_NOTICE = /\d% until auto-compact|Checking for updates…|✘ Auto-upd
 /** Such a row ends this near the edge at least: the emulator counts an emoji one column narrower than the CLI. */
 const NOTICE_EDGE = 4;
 const MAX_SUMMARY_CHARS = 400;
-/** The time a band may take to understand; past it the whole band is shown as drawn. */
-const BUDGET_MS = 20;
+/** The time a band may take to understand, twice: the first read of a host that just started or is busy is slow. Past both it is shown as drawn. */
+const BUDGET_MS = 120;
+const TRIES = 2;
 
 // ---------- 1 read ----------
 
@@ -136,6 +138,9 @@ function lacksIndex(rows) {
   return above.length > 0 && (last[0] === '' || last[0] === '|') && above.every((cells) => INDEX.test(cells[0]));
 }
 
+/** True when the one row of a table without names has no number: what is left of a list whose steps are out of sight is what sums them up. */
+const isTotalAlone = (head, rows) => !head && rows.length === 1 && rows[0].length > 2 && rows[0][0] === '';
+
 /** A share in a text; `SHARE_PIECE` is a piece of a summary that is a share and nothing else, after a drawn bar or not. */
 const SHARE = /(\d{1,3}(?:\.\d{1,3})?)\s?%/g;
 const SHARE_PIECE = /^(\[[#=>\-.· ]{5,200}\]|[█▉▊▋▌▍▎▏▓▒░■□▰▱]{4,200})?\s*((?:100|[1-9]?\d)(?:\.\d{0,2}[1-9])?)%$/u;
@@ -206,7 +211,7 @@ const cellsOf = (columns) => (cells) => cells.map((text, i) => (columns[i].kind 
 const cellsShown = ({ head, rows, summary }) => [...(head || []), ...rows.flat(), ...(summary ? summary.cells : [])].map(textOf).filter(Boolean);
 
 function model(head, rows, total, extra) {
-  const columns = kindsOf(rows);
+  const columns = kindsOf(rows.length ? rows : [total]);
   const { summary = null, whole = true } = total ? summaryRow(cellsOf(columns)(total)) : {};
   const block = { kind: 'table', columns, head, rows: rows.map(cellsOf(columns)), summary, ...extra };
   return { block, shown: cellsShown(block), whole };
@@ -218,7 +223,7 @@ function model(head, rows, total, extra) {
  */
 function tableBlock({ head, rows, summary = null }, extra) {
   const body = [...rows];
-  const total = summary || (lacksIndex(body) ? body.pop() : null);
+  const total = summary || (lacksIndex(body) || isTotalAlone(head, body) ? body.pop() : null);
   if (total) {
     const apart = model(head, body, total, extra);
     if (apart.block.summary.percent !== undefined || apart.block.summary.counts.length) return apart;
@@ -466,21 +471,54 @@ function pairs(lines, from) {
   return { end, block: { kind: 'pairs', items }, drawn, shown: items.flatMap((item) => [item.key, item.value]) };
 }
 
+/** A rule that only underlines. One with corners or joints is the edge of a table, which is the table's own. */
+const PLAIN_RULE = /^[\s\u2500\u2501\u2504\u2505\u2508\u2509\u254C\u254D\u2550-]+$/;
+const isUnderline = (text) => PLAIN_RULE.test(text) && isRule(text);
+
 /** A heading: a row with a rule under it, or one drawn bold throughout. */
 function heading(lines, from) {
   const text = lines[from].text.trim();
-  const ruled = from + 1 < lines.length && isRule(lines[from + 1].text);
+  const ruled = from + 1 < lines.length && isUnderline(lines[from + 1].text);
   if (DRAWING.test(text) || !(ruled || lines[from].bold)) return undefined;
   return { end: from + (ruled ? 2 : 1), block: { kind: 'heading', text }, drawn: [text], shown: [text] };
 }
 
-/** Plain prose: mostly letters and figures, no columns, no indent. Anything else keeps its drawing. */
-function paragraph(lines, from) {
-  const { text } = lines[from];
+/** True for plain prose: mostly letters and figures, no columns, no indent. */
+function isProse(text) {
   const marks = text.replace(/\s/g, '');
   const letters = (marks.match(/[\p{L}\p{M}\p{N}]/gu) || []).length;
-  if (!/^[\p{L}\p{N}]/u.test(text) || /\s{2}/.test(text) || DRAWING.test(text) || words(text).length < 2 || letters < marks.length * 0.7) return undefined;
-  return { end: from + 1, block: { kind: 'text', text }, drawn: [text], shown: [text] };
+  return /^[\p{L}\p{N}]/u.test(text) && !/\s{2}/.test(text) && !DRAWING.test(text) && letters >= marks.length * 0.7;
+}
+
+/** Where the line that starts at row `from` ends: a row goes on in the next one when the first word of that one had no room on it. O(rows). */
+function endOfLine(lines, from, width) {
+  let end = from + 1;
+  while (end < lines.length && isProse(lines[end].text) && widthOf(lines[end - 1].text) + 1 + widthOf(words(lines[end].text)[0]) > width) end += 1;
+  return end;
+}
+
+/** Plain prose, the rows of one line put together. Anything else keeps its drawing. */
+function paragraph(lines, from, width) {
+  if (!isProse(lines[from].text) || words(lines[from].text).length < 2) return undefined;
+  const end = endOfLine(lines, from, width);
+  const drawn = lines.slice(from, end).map((line) => line.text);
+  const text = drawn.join(' ');
+  return { end, block: { kind: 'text', text }, drawn, shown: [text] };
+}
+
+/** A row that starts with a label drawn inverse; the words after it have no such style. */
+const LABEL = /^\s*\u001b\[0(?:;[1-6])*;7(?:;\d+)*m([^\u001b]{1,40})\u001b\[0(?:;\d+)*m(?=\s)/;
+
+/** A line that starts with a label: the label is a tag, so its style says nothing more. */
+function labelled(lines, from, width) {
+  const label = LABEL.exec(lines[from].ansi)?.[1].trim();
+  if (!label) return undefined;
+  const first = lines[from].text.trim().slice(label.length).trim();
+  if (!isProse(first)) return undefined;
+  const end = endOfLine(lines, from, width);
+  const text = [first, ...lines.slice(from + 1, end).map((line) => line.text)].join(' ');
+  const rest = [{ ...lines[from], ansi: lines[from].ansi.replace(LABEL, '') }, ...lines.slice(from + 1, end)];
+  return { end, block: { kind: 'text', label, text }, drawn: lines.slice(from, end).map((line) => line.text), shown: [label, text], styled: rest };
 }
 
 /** The CLI's own row for the rows that did not fit its band. */
@@ -490,7 +528,7 @@ function more(lines, from) {
   return { end: from + 1, block: { kind: 'more', text: text.trim() }, drawn: [text], shown: [text] };
 }
 
-const SHAPES = [bar, buttons, more, list, columns, pairs, heading, paragraph];
+const SHAPES = [labelled, bar, buttons, more, list, columns, pairs, heading, paragraph];
 
 /**
  * True when what will be shown says the words of the rows, every one, in order, and holds no run of blanks: a run places a word in a
@@ -533,8 +571,8 @@ function coloursAt(ansi, at) {
 const styleSays = (lines) => lines.some((line) => STYLE_SAYS.test(line.ansi))
   || new Set(lines.flatMap((line) => coloursAt(line.ansi, bulletsIn(line.text)))).size > 1;
 
-/** The shape that starts at row `from`, if any. A stretch of table rows that is no table is looked at once (`seen.tableEnd`). */
-function shapeAt(lines, from, seen) {
+/** The shape that starts at row `from` of a band `width` columns wide, if any. A stretch of table rows that is no table is looked at once (`seen.tableEnd`). */
+function shapeAt(lines, from, seen, width) {
   if (from >= seen.tableEnd && isTableRow(lines[from].text)) {
     const found = table(lines, from);
     seen.tableEnd = found.end;
@@ -542,7 +580,7 @@ function shapeAt(lines, from, seen) {
     if (!found.quiet) return found;
   }
   for (const shape of SHAPES) {
-    const found = lines[from].text.trim() ? shape(lines, from) : undefined;
+    const found = lines[from].text.trim() ? shape(lines, from, width) : undefined;
     if (found) return found;
   }
   return undefined;
@@ -572,10 +610,19 @@ function visible(value) {
 }
 
 /**
- * `[{ kind, ... }]` of the rows `lines` (`{ text, ansi, bold }`), in order; rows of no shape that follow each other are one `drawn` block, and
- * so is the whole band when it takes longer than `budgetMs`.
+ * `[{ kind, ... }]` of the rows `lines` (`{ text, ansi, bold }`) of a band `width` columns wide, in order; rows of no shape that follow each other
+ * are one `drawn` block, and so is the whole band when it takes longer than `budgetMs` each time it is tried.
  */
-function understand(lines, { now = () => performance.now(), budgetMs = BUDGET_MS } = {}) {
+function understand(lines, { now = () => performance.now(), budgetMs = BUDGET_MS, width = Infinity } = {}) {
+  for (let i = 0; i < TRIES; i += 1) {
+    const blocks = blocksOf(lines, now, now() + budgetMs, width);
+    if (blocks) return blocks;
+  }
+  return [asDrawn(lines)].filter(Boolean);
+}
+
+/** The blocks of `understand`, undefined when `deadline` passes first. */
+function blocksOf(lines, now, deadline, width) {
   const blocks = [];
   let drawn = [];
   const flush = () => {
@@ -584,12 +631,11 @@ function understand(lines, { now = () => performance.now(), budgetMs = BUDGET_MS
     drawn = [];
   };
   const seen = { tableEnd: 0 };
-  const deadline = now() + budgetMs;
   for (let i = 0; i < lines.length;) {
-    if (now() > deadline) return [asDrawn(lines)].filter(Boolean);
-    const found = shapeAt(lines, i, seen);
+    if (now() > deadline) return undefined;
+    const found = shapeAt(lines, i, seen, width);
     const end = found ? found.end : i + 1;
-    if (found && !found.failed && addsUp(found) && !styleSays(lines.slice(i, end))) {
+    if (found && !found.failed && addsUp(found) && !styleSays(found.styled || lines.slice(i, end))) {
       flush();
       blocks.push(visible(found.block));
     } else for (let k = i; k < end; k += 1) drawn.push(lines[k]);
@@ -598,7 +644,7 @@ function understand(lines, { now = () => performance.now(), budgetMs = BUDGET_MS
   flush();
   // A first line of words with something else under it names what follows, bold or not.
   const [first, second] = blocks;
-  if (first?.kind === 'text' && second && second.kind !== 'text') blocks[0] = { kind: 'heading', text: first.text };
+  if (first?.kind === 'text' && !first.label && second && second.kind !== 'text') blocks[0] = { kind: 'heading', text: first.text };
   return blocks;
 }
 
@@ -622,14 +668,14 @@ function briefOf(blocks, text) {
 /** True for a row of the CLI's own, `width` being that of the input box. */
 const isNotice = ({ text }, width) => CLI_NOTICE.test(text) || (text.startsWith('  ') && text.length >= width - NOTICE_EDGE && EDGE_NOTICE.test(text));
 
-/** The panel that says the terminal hides it, or null when the row above the input box (rule `box`) does not: no band can be read then. */
+/**
+ * The panel the CLI hides, or null when the row above the input box (rule `box`) does not say so. `shut` is `keys` when the row names the keys
+ * Familiar can press, else `other`.
+ */
 function hiddenIn(rows, box) {
   const row = rows.slice(0, box).findLast((above) => above.text && !isNotice(above, rows[box].text.length));
   const [said, keys] = (row && row.tone === 'grey' && HIDDEN.exec(row.text)) || [];
-  if (!said) return null;
-  const named = keys && keys.replace(/(^|[+ ])([a-z])/g, (_, before, letter) => before + letter.toUpperCase());
-  const text = named ? copy('plugin.hidden.keys', { keys: named }) : copy('plugin.hidden');
-  return { blocks: [{ kind: 'text', text }], brief: { counts: [], text } };
+  return said ? { blocks: [], shut: keys === SHOW_KEYS ? 'keys' : 'other' } : null;
 }
 
 /** The rows of the band whose first row is `top`, above the input box (rule `box`), styled. */
@@ -645,7 +691,7 @@ function bandOf(rows, term, top, box) {
 
 /**
  * A reader of the plugin panel of one screen after another: `(rows, term)`, `rows` as screen-reply.js gives them for the terminal `term`, gives
- * `{ blocks, brief }`, one line that says so when the terminal hides the panel; null when the input box is there and nothing is drawn above it;
+ * `{ blocks, brief }`; `{ blocks: [], shut }` when the CLI hides the panel; null when the input box is there and nothing is drawn above it;
  * undefined when the screen shows no box, so nothing can be told. A band whose rows are the ones of last time is not understood again.
  */
 function panelReader({ read = understand } = {}) {
@@ -660,7 +706,7 @@ function panelReader({ read = understand } = {}) {
     const key = lines.map((line) => line.ansi).join('\n');
     if (key !== last) {
       last = key;
-      const blocks = read(lines);
+      const blocks = read(lines, { width: term.cols });
       panel = blocks.length ? { blocks, brief: briefOf(blocks, summaryOf(lines)) } : null;
     }
     return panel;

@@ -5,8 +5,11 @@
 const cp = require('child_process');
 const { readScreen, PANE_ROWS, parseReply, parseStatus } = require('./screen-reply');
 const { panelReader } = require('./plugin-panel');
+const { countAsCli } = require('./cell-widths');
 
 const RENDER_MS = 125;
+/** The CLI marks where a frame of it starts and ends; a screen caught in between is looked at this much later, at most so many times in a row. */
+const MAX_WAITS = 8;
 /** More bytes than this waiting for the emulator means a flood that is not a reply: the reader gives up. */
 const MAX_PENDING_BYTES = 256 * 1024;
 /** After its input closes the launch ends itself within 2 s; after this long the group is killed. */
@@ -26,12 +29,13 @@ class AttachScreen {
     this.spawn = spawn;
     this.renderMs = renderMs;
     this.pending = 0;
+    this.waits = 0;
     this.stopped = false;
   }
 
   start() {
     const { file, args, env, cols, rows } = this.launch;
-    this.term = new this.Terminal({ cols, rows, scrollback: 0, allowProposedApi: true });
+    this.term = countAsCli(new this.Terminal({ cols, rows, scrollback: 0, allowProposedApi: true }));
     this.child = this.spawn(file, args, { cwd: this.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
     this.child.stdout.on('data', (data) => this.onData(data));
     this.child.stdin.on('error', () => {});
@@ -56,9 +60,20 @@ class AttachScreen {
     });
   }
 
+  /** True while the screen holds a part of a frame only: a half-drawn table is no table. Another look is then on its way. */
+  isMidFrame() {
+    if (!this.term.modes.synchronizedOutputMode || this.waits >= MAX_WAITS) {
+      this.waits = 0;
+      return false;
+    }
+    this.waits += 1;
+    this.timer = setTimeout(() => this.render(), this.renderMs);
+    return true;
+  }
+
   render() {
     this.timer = undefined;
-    if (this.stopped) return;
+    if (this.stopped || this.isMidFrame()) return;
     try {
       const { rows, textWidth } = readScreen(this.term, PANE_ROWS.preview);
       const count = this.onStatus ? parseStatus(rows, this.term.cols) : null;

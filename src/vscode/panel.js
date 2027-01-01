@@ -1080,7 +1080,6 @@ class ChatPanels {
 
   /** Called when the views redraw: titles follow renames (one label rule for the tab, the History list and a rename), the folder follows the rows, and the buttons follow whether a process runs. O(rows + panels). */
   sync() {
-    this.composer.onListing();
     this.sessions.followAll();
     const wanted = new Set([...this.entries.values()].map((e) => e.state.sessionId).filter(Boolean));
     const rowsById = this.rowsOf(wanted);

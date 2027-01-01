@@ -137,7 +137,7 @@ class PanelInput {
    * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels; `showAttach(target)` opens the user's own attach terminal (core/input-channel.js). `runner`, `openTerminal`, `platform`, `sizeOf` and `sizeWatchMs` are test seams.
    */
   constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onDrawn, onStep, showAttach, runner = host.run, openTerminal, platform = process.platform, sizeOf = sessionSize, sizeWatchMs = SIZE_WATCH_MS,
-    acquireLock = (sessionId) => lock.acquire(sessionId) }) {
+    acquireWalkLock = (sessionId) => lock.acquire(sessionId, { dir: `${lock.defaultDir()}-walk` }) }) {
     this.life = life;
     this.claudePath = claudePath;
     this.agents = agents;
@@ -170,8 +170,7 @@ class PanelInput {
       onDrawn,
       onStep,
       showAttach,
-      // A lock that cannot be taken at all never blocks a session (core/lock.js).
-      acquireLock: (sessionId) => acquireLock(sessionId).catch(() => async () => undefined),
+      acquireWalkLock,
     });
     const records = (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS });
     this.openCalls = new OpenCalls({ locate: (sessionId) => this.locate(sessionId) });
@@ -374,30 +373,13 @@ class PanelInput {
     return this.channel.pressMode(sessionId, wanted);
   }
 
-  /** Run `task` with nothing else sent into the session meanwhile (input-channel.js `exclusive`). */
+  /** Run `task` as one write of the session (input-channel.js `exclusive`). */
   exclusive(sessionId, task, maxMs) {
     return this.channel.exclusive(sessionId, task, maxMs);
   }
 
   turnStarting(sessionId) {
     return this.channel.turnStarting(sessionId);
-  }
-
-  holdBack(sessionId) {
-    this.channel.holdBack(sessionId);
-  }
-
-  letGo(sessionId) {
-    this.channel.letGo(sessionId);
-  }
-
-  isHeldBack(sessionId) {
-    return this.channel.isHeldBack(sessionId);
-  }
-
-  /** `run(sessionId)` goes before each message that is sent (input-channel.js `beforeSend`). */
-  beforeSend(run) {
-    this.channel.beforeSend = run;
   }
 
   modeScreenSupported() {

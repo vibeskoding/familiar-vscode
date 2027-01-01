@@ -10,9 +10,7 @@
 //     command is sent as typed (owner rule 2026-12-22: no artificial limits);
 //   6 the transcript is found again by session id on every read (`/clear` and `/cd` change it);
 //   7 the only write into a session that waits is `answer` (decision D-9a): one key of the closed table of answer-keys.js, after two pre-flights;
-//   8 a walk of the permission mode (`exclusive`) and a send exclude each other, across windows too, and nothing is sent into a session that a
-//     walk may have left looser than asked (`holdBack`);
-//   9 a TUI dialog (`waitingFor: "dialog open"`) is answered with Enter only for /add-dir outside the folder (option 1, "for this
+//   8 a TUI dialog (`waitingFor: "dialog open"`) is answered with Enter only for /add-dir outside the folder (option 1, "for this
 //     session", never option 2), otherwise the terminal is revealed for that step (DV-3) and hidden again after.
 // Attach lifetime (owner rule 2026-12-22: Familiar never changes another client's layout): a shared session takes the size of the client
 // that attached or resized last, so the adapter attaches at the session's own size, and the terminal exists only while an operation of the session is in flight (a send, a stop, a mode press)
@@ -69,8 +67,6 @@ const DIALOG_POLL_MS = 150;
 const STEP_POLL_MS = 500;
 /** How long after a message the listing may still not show the turn it started. */
 const TURN_SHOWS_MS = 8000;
-/** How long a write waits for another window to be done with the session: longer than its longest walk (panel-composer.js `WALK_MAX_MS`). */
-const LOCK_WAIT_MS = 50000;
 /** The bound of a terminal step: the user may take this long over a dialog. */
 const STEP_MAX_MS = 10 * 60 * 1000;
 const STOP_RETRY_MS = 1000;
@@ -107,7 +103,7 @@ const STEP_BACKOFF_MS = 2000;
 const QUEUED_DIALOG_LOOKS = 2;
 const refused = (reason) => ({ status: 'refused', reason });
 const CANCELLED = Object.freeze({ cancelled: true });
-/** Without a lock across processes: this window alone writes. */
+/** Without a lock across processes: this window alone walks. */
 const OWN_LOCK = async () => async () => undefined;
 
 class InputChannel {
@@ -123,18 +119,14 @@ class InputChannel {
    * at once instead of opening one (audit R2); it goes when the turn has ended. Off, the terminal goes with the last operation.
    * `showAttach({ sessionId, jobId, cwd, row })` shows the user's own attach of the job (a terminal at the size of the editor's terminal, which
    * follows it) and resolves `{ isClosed() }`, or undefined when none opened; without it the hidden attach itself is shown.
-   * `acquireLock(sessionId)` is the session's lock across windows (core/lock.js): a release function, or undefined while another holds it.
+   * `acquireWalkLock(sessionId)` is the lock of a mode walk across windows (core/lock.js): a release function, or undefined while another holds it.
    * `sleep(ms)`, `now()` and `timers` are test seams.
    */
   constructor({ openTerminal, probe, agentRow, jobNeeds, checkText = async () => ({ ok: true }), readBox = async () => undefined, onDelivery = () => {}, onDrawn = () => {}, onStep = () => {}, showAttach, now = Date.now,
-    acquireLock = OWN_LOCK, keepWhileWorking = false, sleep, timers = { set: setTimeout, clear: clearTimeout } }) {
-    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, readBox, onDelivery, onDrawn, onStep, showAttach, acquireLock };
-    /** The sessions nothing is sent into, because a walk may have left them looser than asked. */
-    this.heldBack = new Set();
+    acquireWalkLock = OWN_LOCK, keepWhileWorking = false, sleep, timers = { set: setTimeout, clear: clearTimeout } }) {
+    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, readBox, onDelivery, onDrawn, onStep, showAttach, acquireWalkLock };
     /** When a message was last typed into each session. */
     this.typedAt = new Map();
-    /** What runs before a message is sent: `(sessionId)` may resolve a promise the send waits for (a mode switch that goes first). */
-    this.beforeSend = () => undefined;
     this.now = now;
     this.timers = timers;
     this.sleeping = new Set();
@@ -225,44 +217,26 @@ class InputChannel {
     return next;
   }
 
-  /** Run `task` while no other window writes into the session; resolves `{ status: 'locked' }` when one still does after LOCK_WAIT_MS. */
-  async locked(sessionId, task) {
-    const release = await this.until(() => this.deps.acquireLock(sessionId), LOCK_WAIT_MS, POLL_MS);
-    if (!release) return { status: 'locked' };
-    try {
-      return await task();
-    } finally {
-      await release();
-    }
-  }
-
   /**
-   * Run `task(job)` with nothing else sent into the session meanwhile, by this window (the session's chain) or another (its lock). Resolves what
-   * `task` resolves, `{ status: 'locked' }`, or `{ status: 'failed' }` when it threw or did not end within `maxMs`; then `job.cancelled` is set,
-   * and `task` presses nothing more.
+   * Run `task(job)` as one write of the session: in its chain, so that nothing else of this window enters between two of its key presses, and under
+   * the walk lock, tried once and not waited for. Resolves what `task` resolves, `{ status: 'locked' }` while another window walks, or
+   * `{ status: 'failed' }` when it threw or did not end within `maxMs`; then `job.cancelled` is set, and `task` presses nothing more.
    */
   exclusive(sessionId, task, maxMs) {
-    return this.using(sessionId, () => this.serial(sessionId, () => this.locked(sessionId, () => this.bounded(task, maxMs))));
+    return this.using(sessionId, () => this.serial(sessionId, async () => {
+      const release = await this.deps.acquireWalkLock(sessionId);
+      if (!release) return { status: 'locked' };
+      try {
+        return await this.bounded(task, maxMs);
+      } finally {
+        await release();
+      }
+    }));
   }
 
-  /** Nothing is sent into the session from now on, until `letGo`. */
-  holdBack(sessionId) {
-    this.heldBack.add(sessionId);
-  }
-
-  letGo(sessionId) {
-    this.heldBack.delete(sessionId);
-  }
-
-  isHeldBack(sessionId) {
-    return this.heldBack.has(sessionId);
-  }
-
-  /** True while a message just sent has no reply yet: its turn runs, whether the listing shows it or not. O(records). */
-  async turnStarting(sessionId) {
-    const at = this.typedAt.get(sessionId);
-    if (at === undefined || this.now() - at >= TURN_SHOWS_MS) return false;
-    return probes.draftMayRemain(await this.records(sessionId));
+  /** True while a message just typed may still be starting its turn, which the listing shows only after a moment. O(1). */
+  turnStarting(sessionId) {
+    return this.typedAt.has(sessionId) && this.now() - this.typedAt.get(sessionId) < TURN_SHOWS_MS;
   }
 
   /** Race `promise` against `ms`: rejects with a timeout error (the timer is always cleared; `dispose` rejects what is left). O(1). */
@@ -561,8 +535,6 @@ class InputChannel {
     let terminal;
     let wrote = false;
     const run = () => this.bounded(async (job) => {
-      // Looked at here, behind a walk in the session's chain: what that walk left decides.
-      if (this.isHeldBack(sessionId)) return refused('looser');
       this.delivery.begin(ticket);
       const stillWanted = () => {
         if (job.cancelled || this.delivery.lapsed(ticket)) throw CANCELLED;
@@ -608,11 +580,8 @@ class InputChannel {
       }
       return sent;
     }, SEND_MAX_MS + 2 * drainMs(text));
-    const first = this.beforeSend(sessionId);
-    if (first) await first;
     return this.using(sessionId, async () => {
-      let result = await this.serial(sessionId, () => this.locked(sessionId, run));
-      if (result.status === 'locked') result = { status: 'failed' };
+      const result = await this.serial(sessionId, run);
       if (result.status === 'failed') result.wrote = wrote || Boolean(ticket && ticket.item.typedAt !== undefined);
       // The user may take minutes over a dialog: the step is outside the send's time limit and outside the session's chain.
       if (terminal) result.step = await this.terminalStep(sessionId, terminal);
@@ -864,7 +833,6 @@ class InputChannel {
 
   /** The session is gone, or its chat goes on under another id: what its transcript held is not asked for again. */
   leave(sessionId) {
-    this.heldBack.delete(sessionId);
     this.typedAt.delete(sessionId);
     this.ledgers.delete(sessionId);
     this.given.delete(sessionId);
@@ -885,8 +853,6 @@ class InputChannel {
    * the command runs in the new session. One that the old transcript already shows is Sent, and no item of the new one will come for it. O(waiting + records).
    */
   async moved(from, to) {
-    // `/clear` keeps the job and so its mode.
-    if (this.heldBack.delete(from)) this.heldBack.add(to);
     for (const { clientId } of this.waitingOf(from)) this.delivery.get(clientId).sessionId = to;
     const old = this.ledgerOf(from);
     const { waiting } = old;

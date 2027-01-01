@@ -470,15 +470,11 @@
     // After a Shift+Tab the mode is unknown until the next prompt shows it; the footer says so and never guesses.
     const modeName = session.mode ? t(`mode.${session.mode}`) : t('cmp.mode.unknown');
     const fullKey = `mode.${session.mode}.full`;
-    // A switch that waits for the turn to end is what the button says; the mode's colour stays the one the session is in.
-    const later = session.modeAfterTurn ? t(laterKey(), { mode: t(`mode.${session.modeAfterTurn}`) }) : '';
-    el['mode-name'].textContent = later || (session.mode && Object.prototype.hasOwnProperty.call(COPY, fullKey) ? t(fullKey) : modeName);
-    el['mode-short'].textContent = later || modeName;
-    el.mode.hidden = !session.mode && !session.modePending && !later;
+    el['mode-name'].textContent = session.mode && Object.prototype.hasOwnProperty.call(COPY, fullKey) ? t(fullKey) : modeName;
+    el['mode-short'].textContent = modeName;
+    el.mode.hidden = !session.mode && !session.modePending;
     el.mode.dataset.mode = session.mode || '';
-    el.mode.setAttribute('aria-label', t('cmp.mode.aria', { mode: later ? `${modeName}, ${later}` : modeName }));
-    // The narrowest footer shows the glyph alone: the tooltip still says what waits.
-    el.mode.title = later;
+    el.mode.setAttribute('aria-label', t('cmp.mode.aria', { mode: modeName }));
     el.box.dataset.mode = session.mode || '';
     el.cmds.dataset.dot = String(session.drift);
     el.more.dataset.dot = String(session.drift && (el.more.dataset.moved || '').split(' ').includes('commands'));
@@ -1162,13 +1158,9 @@
     return mode === session.modeNext ? '' : t('cmp.mode.step');
   }
 
-  /** The words of a switch that waits: for the turn, or for the agents and commands that run on after it. */
-  const laterKey = () => (session.modeAfterBackground ? 'cmp.mode.later.background' : 'cmp.mode.later');
-
   /** The one muted line of a mode: why it is off, else what it does (in a session with Bypass, plan mode no longer holds the tools back, and says so). */
   function modeLine(mode, blocked) {
     if (blocked) return blocked;
-    if (mode === session.modeAfterTurn) return t(`${laterKey()}.line`);
     return t(mode === 'plan' && session.modes.includes(BYPASS) ? 'mode.plan.hint.bypass' : `mode.${mode}.hint`);
   }
 
@@ -1182,8 +1174,7 @@
     ]);
     if (mode === BYPASS) node.dataset.tone = 'danger';
     if (current) node.dataset.current = 'true';
-    // While a switch waits for the turn, the current mode's row takes it back; while messages are held, it is the pick that releases them.
-    node.run = blocked ? undefined : () => (current && !session.modeAfterTurn && !session.messagesHeld ? closePop(true) : stepMode(mode));
+    node.run = blocked ? undefined : () => (current ? closePop(true) : stepMode(mode));
     node.addEventListener('click', () => node.run && node.run());
     return node;
   }

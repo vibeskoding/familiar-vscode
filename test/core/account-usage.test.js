@@ -279,7 +279,8 @@ test('the stored answer carries no name, is read by another window, and is dropp
 });
 
 test('another account drops the limits of the one before; a change while the CLI answers is not adopted', async () => {
-  const { made, clock } = service({ accounts: ['claude', 'gateway'] });
+  // Named twice while the first answer is asked (before and after the report), then another login.
+  const { made, clock } = service({ accounts: ['claude', 'claude', 'gateway'] });
   await ask(made);
   assert.ok(made.cached());
   let told = 0;
@@ -361,9 +362,10 @@ test('a failed question is not repeated at once by another window either; busy i
 });
 
 test('auth status is asked only of a CLI known to have it; an older one would take the words as a prompt', async () => {
-  for (const version of [undefined, '2.1.40']) {
+  // A version not known yet is not called old: the view says the question failed, never "update the CLI".
+  for (const [version, code] of [[undefined, 'EVERSION'], ['2.1.40', 'EOLD']]) {
     const { made, calls } = service({ cliVersion: () => version });
-    await assert.rejects(made.account(), { code: 'EOLD' });
+    await assert.rejects(made.account(), { code });
     assert.equal(calls.account, 0, String(version));
   }
 });
@@ -378,6 +380,35 @@ test('the scratch folder is emptied before a question, and a process that ignore
   assert.deepEqual(fs.readdirSync(cwd), []);
   await new Promise((resolve) => setTimeout(resolve, 2200));
   assert.deepEqual(cli.seen.killed, ['SIGTERM', 'SIGKILL']);
+});
+
+test('a report is kept when the CLI still names the same login, and dropped when it names another, whatever the files say', async () => {
+  // A token refresh rewrites the stored login: the files changed, the login did not.
+  let time = 0;
+  const refreshed = service({ stamp: async () => `${time}|`, probeWith: () => { time += 1; return { report: usage.normalizeReport(REPORT) }; } });
+  assert.deepEqual(await ask(refreshed.made), { why: '' });
+  assert.equal(refreshed.made.cached().limits.length, 3);
+  await refreshed.made.load();
+  assert.equal(refreshed.made.cached().limits.length, 3, 'stored with the stamp of now');
+  // The Keychain of macOS has no file time: the files are the same, the login is not.
+  const swapped = service({ accounts: ['claude', 'gateway'] });
+  assert.deepEqual(await ask(swapped.made), { why: 'changed' });
+  assert.deepEqual([swapped.made.cached(), swapped.calls.account], [undefined, 2]);
+  assert.ok(!fs.existsSync(path.join(swapped.dir, 'plan-usage.json')));
+  assert.ok(!fs.existsSync(path.join(swapped.dir, 'plan-usage.json.failed')), 'no failure of the question');
+});
+
+test('a question stopped by a closing window is not stored as a failure: another window asks at once', async () => {
+  const dir = tempDir('test-usage-closing-');
+  let stop;
+  const asked = new Promise((resolve) => { stop = resolve; });
+  const closing = windowOn(dir, parsed('claude'), { answer: () => { stop(); return new Promise((resolve, reject) => { closing.stopping.signal.addEventListener('abort', () => reject(Object.assign(new Error('stopped'), { code: 'EABORT' }))); }); } });
+  const pending = ask(closing);
+  await asked;
+  closing.dispose();
+  await pending;
+  assert.ok(!fs.existsSync(path.join(dir, 'plan-usage.json.failed')));
+  assert.deepEqual(await ask(windowOn(dir, parsed('claude'))), { why: '' });
 });
 
 test('while another window holds the lock nothing is asked', async () => {

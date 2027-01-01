@@ -309,7 +309,8 @@ class ChatPanels {
     }).register(this.router);
     // The words of this chat: the History popover and the Up-arrow recall, from one text index per panel.
     const rewind = new PanelRewind({ transcripts: this.transcripts, rewound: this.rewound, input, composer: this.composer, post: (entry, message) => this.post(entry, message) }).register(this.router);
-    // The Usage row of the command menu shows the last known figure; no question is asked for it.
+    // The Usage row of the command menu shows the last known figure; the limits are not asked for it. A stored figure waits until the login is named, so
+    // `figure()` asks the CLI who is signed in (`auth status`), at most once a minute (core/plan-usage.js).
     if (this.planUsage) {
       this.composer.planFigure = () => figureText(this.planUsage.figure());
       this.planUsage.onChange(() => { for (const entry of this.entries.values()) this.composer.refresh(entry).catch(NOOP); });

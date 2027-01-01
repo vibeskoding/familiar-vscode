@@ -277,13 +277,14 @@ class PlanUsage {
 
   /**
    * Who the CLI is signed in as now; one question at a time. A login other than the one the limits are of, or one without limits, drops them.
-   * Rejects when the CLI gives none, with code `EOLD` when its version is not one that is known to have the command.
+   * Rejects when the CLI gives none: with code `EVERSION` while its version is not known, `EOLD` when it is older than the command.
    */
   account() {
     if (!this.accountFlight) {
       this.accountFlight = (async () => {
         const version = this.cliVersion();
-        if (!version || !atLeast(version, STATUS_FROM)) throw Object.assign(new Error('the CLI is too old, or its version is not known yet'), { code: 'EOLD' });
+        if (!version) throw Object.assign(new Error('the CLI version is not known yet'), { code: 'EVERSION' });
+        if (!atLeast(version, STATUS_FROM)) throw Object.assign(new Error('the CLI is too old'), { code: 'EOLD' });
         const account = await this.readAccountWith({ claudePath: this.claudePath(), cwd: await this.prepare(this.dir), env: this.env(), signal: this.stopping.signal });
         await this.adopt(account);
         return account;
@@ -345,18 +346,15 @@ class PlanUsage {
     if (!release) return { why: 'busy' };
     let why = '';
     try {
-      const stamp = await this.stamp(this.configDir);
       const found = await this.probe({ claudePath: this.claudePath(), cwd: this.dir, env: this.env(), signal: this.stopping.signal });
-      // The login changed while the CLI answered: this answer is of the one before.
-      if (generation !== this.generation || stamp !== await this.stamp(this.configDir)) return { why: 'changed' };
+      // The limits were dropped while the CLI answered: this answer is of the login before.
+      if (generation !== this.generation) return { why: 'changed' };
       if (found.old) why = 'old';
       else if (!found.report) why = 'server';
-      else {
-        this.answer = { takenAt: this.clock(), ...found.report, owner, stamp };
-        await this.save().catch(() => undefined);
-        this.announce();
-      }
+      else return { why: await this.keep(found.report, owner) };
     } catch (err) {
+      // A window that closes stops its own question: that is no failure of it, and another window asks at once.
+      if (this.stopping.signal.aborted) return { why: 'failed' };
       why = err && err.code === 'ETIMEOUT' ? 'timeout' : 'failed';
       // The class of the failure only: no output of the CLI, nothing of the account.
       this.log(`plan usage: ${err && err.code ? err.code : 'error'}`);
@@ -365,6 +363,22 @@ class PlanUsage {
       await release();
     }
     return { why };
+  }
+
+  /**
+   * Keep a report only when the CLI still names the login it was asked under; resolves the `why` of `refresh()`. The files cannot say that: a token
+   * refresh rewrites the stored login, and on macOS it lives in the Keychain, which has no file time. The stamp is read first, so that a change after it
+   * drops the answer at the next `load()`.
+   */
+  async keep(report, owner) {
+    const stamp = await this.stamp(this.configDir);
+    // A question that began before the report came may still name the login before.
+    await this.accountFlight?.catch(() => undefined);
+    if (await this.ownerOf(await this.account()) !== owner) return 'changed';
+    this.answer = { takenAt: this.clock(), ...report, owner, stamp };
+    await this.save().catch(() => undefined);
+    this.announce();
+    return '';
   }
 
   async fail(why, owner) {

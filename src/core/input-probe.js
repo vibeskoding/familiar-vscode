@@ -6,7 +6,7 @@ const cacheClock = require('./cache-clock');
 const { PASTE_TAG } = require('./message-images');
 const { isMidTurnMessage, contentOf } = require('./queued-command');
 
-const COMMAND_PREFIXES = ['<command-name>', '<local-command-stdout>', '<local-command-caveat>', '<bash-stdout>'];
+const COMMAND_PREFIXES = ['<command-name>', '<local-command-stdout>', '<local-command-stderr>', '<local-command-caveat>', '<bash-stdout>', '<bash-stderr>'];
 /** A shell command (typed with a leading !) is recorded as a user record `<bash-input> cmd</bash-input>`, then `<bash-stdout>…</bash-stdout><bash-stderr>…</bash-stderr>` (observed 2026-12-22). */
 const SHELL_INPUT = '<bash-input>';
 const INTERRUPT_PREFIX = '[Request interrupted by user';

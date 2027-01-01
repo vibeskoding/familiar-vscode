@@ -302,6 +302,15 @@ test('shell mode: a command and its output are one user-initiated item, stdout a
   assert.equal(await s.resultOf(1, 2), '');
 });
 
+test('shell mode: a command that did not run has its reason as the output, and no message of its own', async () => {
+  const refused = 'Command failed: Working directory "/w/gone" no longer exists, so this command was not run.';
+  const t = new Transcript();
+  t.add('user', { message: { role: 'user', content: '<bash-input>make</bash-input>' }, promptId: 'p1', rowSource: 'local' });
+  t.add('user', { message: { role: 'user', content: `<bash-stderr>${refused}</bash-stderr>` }, promptId: 'p1', rowSource: 'local' });
+  const items = await all((await sessionOf(t)).s);
+  assert.deepEqual(items.map((i) => [i.k, i.command, i.stdout, i.stderr, i.pending]), [['shell', 'make', '', refused, false]]);
+});
+
 test('shell mode: records of different commands are not paired, a command still running is pending, an empty part stays empty', async () => {
   const t = new Transcript();
   t.add('user', { message: { role: 'user', content: '<bash-input>one</bash-input>' }, promptId: 'a' });

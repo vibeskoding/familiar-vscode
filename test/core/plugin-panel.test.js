@@ -6,11 +6,13 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { readScreen } = require('../../src/core/screen-reply');
-const { readPanel, understand } = require('../../src/core/plugin-panel');
+const { panelReader, understand: understandBand } = require('../../src/core/plugin-panel');
 const { BANDS, wordsOf } = require('../support/plugin-bands');
 const f = require('./screen-fixture');
 
 const plain = (text) => text.replace(/\u001b\[[0-9;]*m/g, '');
+// The time budget is tested by itself: a slow machine must not turn a band of another test into one drawn block.
+const understand = (lines) => understandBand(lines, { budgetMs: Infinity });
 const asLines = (rows) => rows.map((row) => ({ text: plain(row), ansi: row, bold: /^\u001b\[1m[^\u001b]*\u001b\[22m$/.test(row) }));
 
 const glyphOf = (cell) => (typeof cell === 'string' ? cell : cell.glyph);
@@ -28,7 +30,6 @@ function shownTexts(block) {
   return said();
 }
 
-/** What only draws: box lines and blocks, the pipes and rules of a table, the run of a progress bar. */
 /** The words shown are the words of the rows: none lost, none added, the same order. */
 function assertNothingLost(rows, blocks, label) {
   assert.deepEqual(wordsOf(blocks.flatMap(shownTexts)), wordsOf(rows.map(plain)), label);
@@ -38,7 +39,7 @@ function assertNothingLost(rows, blocks, label) {
 
 async function panelOf(lines, width) {
   const term = await f.terminal(lines, { width, height: Math.max(lines.length, 20) });
-  const panel = readPanel(readScreen(term).rows, term);
+  const panel = panelReader({ read: understand })(readScreen(term).rows, term);
   term.dispose();
   return panel;
 }
@@ -115,14 +116,15 @@ test('a check list in columns is a table without lines, its indent kept; columns
 test('a column is what its cells say it is, never what its head says', () => {
   const kinds = (rows) => understand(asLines(rows))[0].columns.map((column) => column.kind);
   assert.deepEqual(kinds(['State | # | Time', '--- | --- | ---', 'write the guide | soon | 5 files', 'read | 2 | now']), ['text', 'text', 'text']);
-  assert.deepEqual(kinds(['a | b | c | d', '--- | --- | --- | ---', '1 | done | 1.5 GB | +12', '2-4 | failed | ~5m/6m | 13:05']), ['index', 'state', 'measure', 'measure']);
+  assert.deepEqual(kinds(['a | b | c | d | e', '--- | --- | --- | --- | ---', '1 | done | one | 1.5 GB | +12', '2-4 | failed | two | ~5m/6m | 13:05']), ['index', 'state', 'text', 'measure', 'measure']);
 });
 
 test('the row under a rule of its own sums up the rows; so does a last row with no number where the others have one', () => {
   const [ruled] = understand(asLines(['name | done', '--- | ---', 'a | 1', 'b | 2', '--- | ---', 'both | 100%']));
   assert.deepEqual([ruled.rows.length, ruled.summary.cells, ruled.summary.percent], [2, ['both', '100%'], 100]);
   const [unnumbered] = understand(asLines(['# | step', '--- | ---', '1 | a', '2 | b', '  | 50% of 80%']));
-  assert.deepEqual([unnumbered.rows.length, unnumbered.summary.percent, unnumbered.summary.counts], [2, undefined, []]);
+  // With no count and no single share it is no summary: it stays in its place, under its columns.
+  assert.deepEqual([unnumbered.rows.length, unnumbered.summary, unnumbered.rows[2]], [3, null, ['', '50% of 80%']]);
 });
 
 test('drawn buttons are their labels; a checkbox is not one', () => {
@@ -206,4 +208,117 @@ test('the time grows with the rows, not with their square', () => {
   time(band(2000));
   const [small, large] = [time(band(4000)), time(band(32000))];
   assert.ok(large < small * 24 + 50, `${small} ms for 4000 rows, ${large} ms for 32000`);
+});
+
+/** Bands made to make a pattern that backtracks take seconds: cells that are almost measures, rules and marks that are almost whole. */
+const HOSTILE_BANDS = {
+  'cells almost measures': Array.from({ length: 15 }, () => {
+    const cell = '1 -'.repeat(13).slice(0, 38) + 'x';
+    const row = `│ ${[cell, cell, cell, cell].join(' │ ')} │`;
+    return ['├───┼───┼───┼───┤', row, row, row];
+  }).flat(),
+  'a box rule that is none': Array.from({ length: 60 }, () => `${'─ '.repeat(100)}${'──'.repeat(50)}x`),
+  'a dash rule that is none': Array.from({ length: 60 }, () => `${' '.repeat(150)}---${' '.repeat(150)}x`),
+  'a mark and a notice that are none': Array.from({ length: 60 }, () => `${' '.repeat(300)}[- ⚠ x`),
+};
+
+for (const [name, rows] of Object.entries(HOSTILE_BANDS)) {
+  test(`no pattern backtracks on ${name}`, () => {
+    const from = process.hrtime.bigint();
+    understand(asLines(rows));
+    const ms = Number(process.hrtime.bigint() - from) / 1e6;
+    assert.ok(ms < 500, `${ms} ms`);
+  });
+}
+
+test('a band that takes longer than the budget is shown as drawn, whole', () => {
+  let clock = 0;
+  const rows = BANDS.find(([name]) => name === 'music-player')[1];
+  const blocks = understandBand(asLines(rows), { now: () => (clock += 15), budgetMs: 20 });
+  assert.deepEqual(blocks, [{ kind: 'drawn', text: rows.join('\n') }]);
+});
+
+test('a band whose rows are the ones of last time is not understood again', async () => {
+  let calls = 0;
+  const read = panelReader({ read: (lines) => { calls += 1; return understand(lines); } });
+  const first = await f.terminal(screen([head('a mod'), 'Title: one']), { width: WIDTH, height: 20 });
+  const other = await f.terminal(screen([head('a mod'), 'Title: two']), { width: WIDTH, height: 20 });
+  const panel = read(readScreen(first).rows, first);
+  assert.equal(read(readScreen(first).rows, first), panel);
+  assert.equal(calls, 1);
+  assert.notEqual(read(readScreen(other).rows, other), panel);
+  assert.equal(calls, 2);
+  first.dispose();
+  other.dispose();
+});
+
+test('outside what is drawn as drawn, a character that hides or reorders is shown as its code; right-to-left words stay', () => {
+  const blocks = understand(asLines(['Title: a\u202eb\u200bc', 'File: שלום']));
+  assert.deepEqual(blocks[0].items, [{ key: 'Title:', value: 'a<U+202E>b<U+200B>c' }, { key: 'File:', value: 'שלום' }]);
+});
+
+const kindsIn = (rows) => understand(asLines(rows)).map((block) => block.kind);
+
+test('numbers are hidden only as row numbers: they run on from 0 or 1 and words stand beside them', () => {
+  const [ports] = understand(asLines(['port | up', '--- | ---', '3000 | \u2713', '8080 | \u2717']));
+  assert.deepEqual([ports.columns.map((column) => column.kind), ports.rows.map((row) => row[0])], [['measure', 'state'], ['3000', '8080']]);
+  const first = (cells) => understand(asLines(['n | name | up', '--- | --- | ---', ...cells.map((cell) => `${cell} | a | ok`)]))[0].columns[0].kind;
+  assert.deepEqual([['1', '2', '3'], ['0', '1'], ['1-2', '3', '4-7', '8']].map(first), ['index', 'index', 'index']);
+  assert.deepEqual([['2', '3'], ['1', '3'], ['1', '1'], ['404']].map(first), ['measure', 'measure', 'measure', 'measure']);
+  assert.equal(understand(asLines(['n | up', '--- | ---', '1 | ok', '2 | ok']))[0].columns[0].kind, 'measure', 'no words beside them');
+});
+
+test('what colour or style alone says stays as drawn', () => {
+  for (const rows of [['api   \u25cf', 'db    \u25cf', 'web   \u25cf'], ['name | up', '--- | ---', 'api | \u25cf', 'db | \u25cb'], ['\u25cf api   ready', '\u25cb db    ready'], ['api: \u25cf'], ['services \u25a0 \u25aa']]) {
+    assert.deepEqual(kindsIn(rows), ['drawn'], rows[0]);
+  }
+  for (const code of ['7', '9', '1;9']) assert.deepEqual(kindsIn([`Title: \u001b[0;${code}mdone\u001b[0m`]), ['drawn'], code);
+  assert.deepEqual(kindsIn(['Title: \u001b[0;38;5;9mred\u001b[0m and \u001b[0;38;2;7;9;7mdark\u001b[0m']), ['pairs'], 'a colour is no style');
+});
+
+test('the drawn bar decides what it shows; a figure sharpens it only when it is the one share and agrees within a cell', () => {
+  const value = (row) => understand(asLines([row]))[0].value;
+  assert.equal(value('[#####-----] 5.1/10 GB (+2%)'), 0.5);
+  assert.equal(value('[##########------------] 45%'), 0.45);
+  assert.equal(value('\u2593\u2593\u2593\u2593\u2591\u2591\u2591\u2591'), 0.5);
+  assert.equal(value('[#####-----] 48% of 60%'), 0.5);
+  for (const row of ['\u2588\u2588\u2588\u2588\u2588\u2588 45%', '\u2588\u2588\u2588\u2592\u2592\u2591\u2591\u2591 40%']) assert.deepEqual(kindsIn([row]), ['drawn'], row);
+  const total = (cell) => understand(asLines(['name | done', '--- | ---', 'a | 1', 'b | 2', '--- | ---', `\u2705 1 | ${cell}`]))[0].summary;
+  assert.deepEqual([total('[####----] 50%').percent, total('[####----] 50%').rest], [50, []]);
+  assert.deepEqual([total('[#####-----] 5.1/10 GB (+2%)').percent, total('[#####-----] 5.1/10 GB (+2%)').rest], [undefined, ['[#####-----] 5.1/10 GB (+2%)']]);
+  assert.deepEqual([total('[######--] 10%').percent, total('[######--] 10%').rest], [undefined, ['[######--] 10%']]);
+});
+
+test('a summary loses none of its cells: marks of nothing and arrows stay', () => {
+  const [table] = understand(asLines(['name | was | now', '--- | --- | ---', 'a | 1 | 2', 'b | 3 | 4', '--- | --- | ---', '\u2705 2 \u00b7 - | ... | =>']));
+  assert.deepEqual([table.summary.counts.length, table.summary.rest], [1, ['-', '...', '=>']]);
+  const [plain] = understand(asLines(['name | was | now', '--- | --- | ---', 'a | 1 | 2', 'b | 3 | 4', '--- | --- | ---', 'total | - | ... =>']));
+  assert.deepEqual([plain.summary, plain.rows.at(-1)], [null, ['total', '-', '... =>']]);
+});
+
+test('a numbered line alone is words; numbered buttons are two or more, on one row or running on', () => {
+  assert.deepEqual(kindsIn(['1: some error']), ['text']);
+  assert.deepEqual(understand(asLines(['1: Open', '2: Close'])), [{ kind: 'buttons', labels: ['1: Open', '2: Close'] }]);
+  assert.deepEqual(kindsIn(['2: some error', '7: another one']), ['text', 'text']);
+});
+
+test('a row that may be data is never taken for the names of columns, and lines that fill every column are rows of their own', () => {
+  const [services] = understand(asLines(['API   UP', 'DB    OK', 'WEB   OK']));
+  assert.deepEqual([services.head, services.rows.length], [null, 3]);
+  const [stated] = understand(asLines(['API   OK', 'db    ok', 'web   ok']));
+  assert.deepEqual([stated.head, stated.rows.length], [null, 3]);
+  assert.deepEqual(kindsIn(['a | b', '--- | ---', '1 | x', '2 | y', '--- | ---', '3 | z', '4 | w']), ['drawn']);
+  const [wrap] = understand(asLines(['a | b', '--- | ---', 'one | long', '| words', '--- | ---', 'two | short', '--- | ---', 'three | s']));
+  assert.deepEqual(wrap.rows[0], ['one', 'long words']);
+});
+
+test('only the CLI\'s own row says the panel is hidden', async () => {
+  const panel = await panelOf(screen([head('log'), 'the plugin panel hidden by a rule']), WIDTH);
+  assert.notEqual(panel, null);
+});
+
+test('the button is a ring of the one share there is', async () => {
+  const brief = async (rows) => (await panelOf(screen([head('a mod'), ...rows]), WIDTH)).brief.percent;
+  assert.equal(await brief(['[#####-----] disk']), 50);
+  assert.equal(await brief(['[#####-----] disk', 'and then', '[##--------] memory']), undefined);
 });

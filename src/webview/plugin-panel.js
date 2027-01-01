@@ -11,6 +11,33 @@ const STATES = ['done', 'running', 'waiting', 'failed', 'warning', 'paused'];
 /** A card the user can answer (the others are read-only copies). */
 const OPEN_CARD = '.crd-card:not(.crd-readonly, .crd-terminal-card)';
 
+/** `old` gives way to `next`, which keeps how far it was scrolled sideways; a line of blocks is renewed block by block. */
+function replace(old, next) {
+  if (old.matches('.plg-line') && next.matches('.plg-line')) renew(old, [...next.children]);
+  else {
+    const { scrollLeft } = old;
+    old.replaceWith(next);
+    next.scrollLeft = scrollLeft;
+  }
+}
+
+/**
+ * Makes the children of `parent` the `nodes`, leaving every one that is there already: a node that is not touched keeps its scroll and the focus
+ * in it. One block that came or went does not move the others. Linear in what the nodes hold.
+ */
+function renew(parent, nodes) {
+  nodes.forEach((next, i) => {
+    const old = parent.children[i];
+    if (!old) parent.append(next);
+    else if (!old.isEqualNode(next)) {
+      if (parent.children[i + 1]?.isEqualNode(next)) old.remove();
+      else if (nodes[i + 1]?.isEqualNode(old)) old.before(next);
+      else replace(old, next);
+    }
+  });
+  while (parent.children.length > nodes.length) parent.lastElementChild.remove();
+}
+
 /**
  * `root` is the (hidden) section of the tray, `toggle` the button in the message box `box`, `cards` the element the request cards stand in,
  * `focusNext()` what takes the focus when what had it goes, `ensureIcon(name)` adds a sprite symbol. `set(message)` draws what the host sends
@@ -23,6 +50,7 @@ function mountPluginPanel({ root, toggle, box, cards, post, focusNext, ensureIco
   const arc = dial.querySelector('.plg-dial-arc');
   const page = {
     button: { title: root.dataset.button, press: () => post('plugin.terminal') },
+    drawnBy: root.dataset.drawn,
     names: Object.fromEntries(STATES.map((state) => [state, root.dataset[state]])),
     ensureIcon,
   };
@@ -35,6 +63,13 @@ function mountPluginPanel({ root, toggle, box, cards, post, focusNext, ensureIco
 
   function release(node) {
     if (node.contains(document.activeElement) && focusNext()) focusNext().focus();
+  }
+
+  /** Draws the blocks; what had the focus in a block that went gives it on. */
+  function draw(blocks) {
+    const held = root.contains(document.activeElement);
+    renew(body, blockNodes(blocks, page));
+    if (held && !root.contains(document.activeElement) && focusNext()) focusNext().focus();
   }
 
   function paint() {
@@ -84,7 +119,7 @@ function mountPluginPanel({ root, toggle, box, cards, post, focusNext, ensureIco
       const next = JSON.stringify(blocks);
       if (next !== drawn) {
         drawn = next;
-        body.replaceChildren(...blockNodes(blocks, page));
+        draw(blocks);
       }
       present = blocks.length > 0;
       percent = brief?.percent;

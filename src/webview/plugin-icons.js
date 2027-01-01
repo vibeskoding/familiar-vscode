@@ -1,6 +1,6 @@
 'use strict';
 // The icons that stand for a few words a plugin draws: a closed list of button labels and of keys, each compared as a whole word without case.
-// Every other word stays text. The page's own sprite has most of them; the few it lacks are drawn here from plain shapes, in the same manner.
+// Every other word stays text, and so do the words that answer a question (yes, no, cancel): an icon would make a plugin's look like our own. The page's own sprite has most of them; the few it lacks are drawn here from plain shapes, in the same manner.
 const { h, markup } = require('./dom');
 
 const STROKE = 'fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"';
@@ -21,8 +21,8 @@ const OWN = Object.freeze({
 const wordMap = (icons) => new Map(Object.entries(icons).flatMap(([icon, words]) => words.split(' ').map((word) => [word, icon])));
 
 const BUTTON_ICONS = wordMap({
-  prev: 'prev previous', play: 'play', pause: 'pause', next: 'next', 'stop-fill': 'stop', refresh: 'refresh reload retry', close: 'close dismiss x no cancel reject',
-  'link-external': 'open', copy: 'copy', edit: 'edit', trash: 'delete remove', add: 'add new +', gear: 'settings config', search: 'search', check: 'ok yes accept',
+  prev: 'prev previous', play: 'play', pause: 'pause', next: 'next', 'stop-fill': 'stop', refresh: 'refresh reload retry', close: 'close dismiss x',
+  'link-external': 'open', copy: 'copy', edit: 'edit', trash: 'delete remove', add: 'add new +', gear: 'settings config', search: 'search',
 });
 
 const KEY_ICONS = wordMap({

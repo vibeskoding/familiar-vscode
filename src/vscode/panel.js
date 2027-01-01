@@ -395,6 +395,7 @@ class ChatPanels {
     if (!account && !names) return;
     if (this.caps) this.caps.refresh({ force: true }).catch(NOOP);
     this.planUsage.reset();
+    this.stream.forgetPanels();
     for (const entry of this.entries.values()) this.composer.refresh(entry).catch(NOOP);
     this.loginChanged();
   }

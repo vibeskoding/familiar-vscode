@@ -468,6 +468,7 @@ const COPY = Object.freeze({
   'plugin.show': 'Show plugin panel',
   'plugin.hide': 'Hide plugin panel',
   'plugin.button': 'Use this button in the terminal',
+  'plugin.drawn': 'Drawn by a plugin. Use it in the terminal',
   'plugin.state.done': 'done',
   'plugin.state.running': 'running',
   'plugin.state.waiting': 'waiting',

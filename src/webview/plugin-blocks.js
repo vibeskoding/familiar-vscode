@@ -3,6 +3,7 @@
 // drawn as one (an icon, a column name, a count) is still there as a title or an accessible name. What depends on the content is set through
 // CSSOM: the page's policy refuses style attributes. Every function is linear in what it draws.
 const { h } = require('./dom');
+const { glyph } = require('./glyph');
 const { buttonIcon, keyIcon, iconNode } = require('./plugin-icons');
 const { paint } = require('./renderers/ansi/view');
 
@@ -20,22 +21,27 @@ const unseen = (text) => h('span', { class: 'sr-only', text });
 const quiet = ({ kind }) => (kind === 'index' || kind === 'measure' ? `plg-m plg-${kind}` : undefined);
 const track = (value, attrs) => h('progress', { class: 'plg-track', max: '1', value: String(value), ...attrs });
 
+/** True when the counted steps may stand as the picture of the share: the done ones make that share, to the point a figure is rounded by. */
+function segmented(percent, counts) {
+  const steps = counts.reduce((sum, { count }) => sum + count, 0);
+  const done = counts.reduce((sum, { state, count }) => sum + (state === 'done' ? count : 0), 0);
+  return percent !== undefined && steps > 0 && steps <= MAX_SEGMENTS && Math.abs((100 * done) / steps - percent) <= 1;
+}
+
 /**
- * The line above a table that sums it up: the share, a bar with a segment for each step, and its other words. The counts are the bar's name; with
- * no share in the row they are written out, since nothing else says them. The row's own state is said, not drawn.
+ * The line above a table that sums it up: the share, a bar, and its other words. Where the counts make the share, the bar has a segment for each
+ * step and is named by them; else it is the share's own and the counts are written out. The row's own state is said, not drawn.
  */
 function summaryNode({ percent, counts, mark: own, rest }, names) {
-  const steps = counts.reduce((sum, { count }) => sum + count, 0);
-  const written = percent === undefined;
+  const steps = segmented(percent, counts);
   const said = counts.map(({ state, glyph, count }) => `${glyph} ${count} ${names[state]}`).join(', ');
-  const named = !written && said ? { 'aria-label': said, title: said } : { 'aria-hidden': 'true' };
   let progress;
-  if (steps > 0 && steps <= MAX_SEGMENTS) {
+  if (steps) {
     const segments = counts.flatMap(({ state, count }) => Array.from({ length: count }, () => h('i', { 'data-state': state })));
-    progress = h('span', { class: 'plg-steps', role: named.title ? 'img' : undefined, ...named }, segments);
-  } else if (!written) progress = track(percent / 100, named);
-  return h('div', { class: 'plg-sum' }, own && unseen(own.glyph), !written && h('b', { text: `${percent}%` }), progress,
-    written && counts.length > 0 && h('span', { class: 'plg-counts' }, counts.map((count) => h('span', null, mark(count), String(count.count)))),
+    progress = h('span', { class: 'plg-steps', role: 'img', 'aria-label': said, title: said }, segments);
+  } else if (percent !== undefined) progress = track(percent / 100, { 'aria-hidden': 'true' });
+  return h('div', { class: 'plg-sum' }, own && unseen(own.glyph), percent !== undefined && h('b', { text: `${percent}%` }), progress,
+    !steps && counts.length > 0 && h('span', { class: 'plg-counts' }, counts.map((count) => h('span', null, mark(count), String(count.count)))),
     rest.map((text) => h('span', { class: 'plg-m', dir: 'auto', text })));
 }
 
@@ -97,9 +103,13 @@ function barNode({ value, before, after }) {
     track(value, { 'aria-label': before || after || `${Math.round(value * 100)}%` }), after && h('span', { class: 'plg-m', text: after }));
 }
 
-/** The plugin's buttons work in the terminal only: a click opens it. A well-known label is an icon, named by the word. */
-function buttonsNode({ labels }, { button: { title, press }, ensureIcon }) {
-  return h('div', { class: 'plg-btns' }, labels.map((label) => {
+/**
+ * The plugin's buttons work in the terminal only: a click opens it. A well-known label is an icon, named by the word. A plug stands before them
+ * and says whose they are, so that none passes for a request of ours.
+ */
+function buttonsNode({ labels }, { button: { title, press }, drawnBy, ensureIcon }) {
+  const plug = h('span', { class: 'plg-plug', role: 'img', 'aria-label': drawnBy, title: drawnBy }, glyph('cv-plug'));
+  return h('div', { class: 'plg-btns' }, plug, labels.map((label) => {
     const icon = buttonIcon(label);
     const attrs = icon ? { class: 'plg-btn plg-icon-btn', 'aria-label': label, 'aria-description': title, title: label } : { class: 'plg-btn', title, dir: 'auto', text: label };
     const node = h('button', { type: 'button', ...attrs }, icon && iconNode(icon, ensureIcon));
@@ -138,7 +148,7 @@ const NODES = {
 
 /**
  * The elements of the blocks. A heading, pairs and buttons share one line, also with a bar drawn between them: the bar then follows the line. A
- * kind this page does not know is shown as its words. `page` is `{ button: { title, press }, names: { state: word }, ensureIcon }`.
+ * kind this page does not know is shown as its words. `page` is `{ button: { title, press }, drawnBy, names: { state: word }, ensureIcon }`.
  */
 function blockNodes(blocks, page) {
   const out = [];

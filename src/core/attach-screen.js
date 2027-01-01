@@ -4,7 +4,7 @@
 // are not forwarded. The emulator (`@xterm/headless`) is given by the caller, so core stays without dependencies. O(bytes) to emulate, one screen per report; memory is bounded by the screen and MAX_PENDING_BYTES.
 const cp = require('child_process');
 const { readScreen, PANE_ROWS, parseReply, parseStatus } = require('./screen-reply');
-const { readPanel } = require('./plugin-panel');
+const { panelReader } = require('./plugin-panel');
 
 const RENDER_MS = 125;
 /** More bytes than this waiting for the emulator means a flood that is not a reply: the reader gives up. */
@@ -21,6 +21,7 @@ class AttachScreen {
     this.onReply = onReply;
     this.onStatus = onStatus;
     this.onPanel = onPanel;
+    this.readPanel = panelReader();
     this.onEnd = onEnd;
     this.spawn = spawn;
     this.renderMs = renderMs;
@@ -62,7 +63,7 @@ class AttachScreen {
       const { rows, textWidth } = readScreen(this.term, PANE_ROWS.preview);
       const count = this.onStatus ? parseStatus(rows, this.term.cols) : null;
       if (count !== null) this.onStatus(count);
-      const panel = this.onPanel ? readPanel(rows, this.term) : undefined;
+      const panel = this.onPanel ? this.readPanel(rows, this.term) : undefined;
       if (panel !== undefined) this.onPanel(panel);
       const reply = parseReply(rows, this.term.cols, this.lines, textWidth);
       if (reply) this.lines = reply.lines;

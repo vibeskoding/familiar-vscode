@@ -32,7 +32,7 @@ const THEMES = { dark: ['vscode-dark', DARK, '#1f1f1f'], light: ['vscode-light',
 const WIDTHS = [320, 760];
 const plain = (text) => text.replace(/\u001b\[[0-9;]*m/g, '');
 /** The blocks the host sends for the rows of a band. */
-const blocksOf = (rows) => understand(rows.map((row) => ({ text: plain(row), ansi: row, bold: /^\u001b\[1m[^\u001b]*\u001b\[22m$/.test(row) })));
+const blocksOf = (rows) => understand(rows.map((row) => ({ text: plain(row), ansi: row, bold: /^\u001b\[1m[^\u001b]*\u001b\[22m$/.test(row) })), { budgetMs: Infinity });
 const rowsOf = (name) => BANDS.find(([n]) => n === name)[1];
 const banded = (name) => blocksOf(rowsOf(name));
 const STEPS = [['1-2', 'Read the config, Ask for the format', '0m/5m', '13:02', '✅'], ['3', 'Write the parser', '~3m/4m', '13:08', '🔄'], ['4', 'Update the docs', '~4m/5m', '13:09', '🔄'], ['5', 'Run the tests', '~6m/6m', '13:15', '⏳'], ['6-7', 'Review, Release', '~7m/7m', '13:22', '⏳']];
@@ -238,11 +238,15 @@ test('at 320 px a step takes two lines at most and the measures stand a blank ap
 
 test('well-known words are icons named by the word, every other word stays text', { skip }, async () => {
   const page = await open(760);
-  await band(page, [...banded('music-player'), { kind: 'buttons', labels: ['Rewind', 'STOP', 'constructor'] }, { kind: 'pairs', items: [{ key: 'Branch:', value: 'main' }, { key: 'toString:', value: 'x' }] }]);
+  await band(page, [...banded('music-player'), { kind: 'buttons', labels: ['Rewind', 'STOP', 'constructor', 'yes', 'Cancel'] }, { kind: 'pairs', items: [{ key: 'Branch:', value: 'main' }, { key: 'toString:', value: 'x' }] }]);
   const buttons = await page.evaluate("[...document.querySelectorAll('.plg-btn')].map((b) => [b.textContent, b.title, b.getAttribute('aria-label'), Boolean(b.querySelector('svg'))])");
   const icon = (word) => ['', word, word, true];
   const text = (word) => [word, 'Use this button in the terminal', null, false];
-  assert.deepEqual(buttons, [icon('prev'), icon('pause'), icon('next'), text('Rewind'), icon('STOP'), text('constructor')]);
+  assert.deepEqual(buttons, [icon('prev'), icon('pause'), icon('next'), text('Rewind'), icon('STOP'), text('constructor'), text('yes'), text('Cancel')]);
+  // Each row of drawn buttons has the plug before it, which says whose they are, in no words on the page.
+  const plugs = await page.evaluate("[...document.querySelectorAll('.plg-btns')].map((row) => [row.firstChild.title, row.firstChild.getAttribute('aria-label'), row.firstChild.textContent])");
+  const drawnBy = 'Drawn by a plugin. Use it in the terminal';
+  assert.deepEqual(plugs, [[drawnBy, drawnBy, ''], [drawnBy, drawnBy, '']]);
   const keys = await page.evaluate("[...document.querySelectorAll('.plg-pairs dt')].map((dt) => [dt.textContent, dt.querySelector('[role=img]')?.getAttribute('aria-label') ?? null])");
   assert.deepEqual(keys, [['', 'Title'], ['', 'Artist'], ['', 'Branch'], ['toString', null]]);
   const off = await page.evaluate("[...document.querySelectorAll('.plg-pairs > div')].filter((pair) => pair.querySelector('svg')).map((pair) => { const [icon, text] = [pair.querySelector('svg'), pair.querySelector('dd')].map((n) => n.getBoundingClientRect()); return Math.abs(icon.top + icon.height / 2 - text.top - text.height / 2); })");
@@ -385,6 +389,32 @@ test('the same rows are not drawn again; nothing to show takes the tray and the 
   await page.evaluate("document.querySelector('.plg-in').focus(), true");
   await band(page, []);
   assert.deepEqual(await page.evaluate("[document.getElementById('plugin-panel').hidden, document.getElementById('plg-toggle').hidden, document.activeElement.id, 'plugin' in document.getElementById('cmp-box').dataset]"), [true, true, 'cmp-text', false]);
+  await page.close();
+});
+
+test('a change draws only its own block again: another keeps its place, its sideways scroll and the focus on a button', { skip }, async () => {
+  const page = await open(320);
+  const wide = (word) => ({ kind: 'drawn', text: `${word} ${'-'.repeat(200)}` });
+  const buttons = { kind: 'buttons', labels: ['Rewind', 'Forward'] };
+  const title = (value) => ({ kind: 'pairs', items: [{ key: 'Title:', value }] });
+  await band(page, [title('one'), buttons, wide('left'), wide('right')]);
+  await page.evaluate("(() => { const [a, b] = document.querySelectorAll('.plg-drawn'); a.scrollLeft = 40; b.scrollLeft = 60; window.__kept = a; document.querySelectorAll('.plg-btn')[1].focus(); return true; })()");
+  await band(page, [title('two'), buttons, wide('left'), wide('RIGHT')]);
+  const seen = "(() => { const [a, b] = document.querySelectorAll('.plg-drawn'); return [a === window.__kept, a.scrollLeft, b.scrollLeft, b.textContent.slice(0, 5), document.activeElement.textContent, document.querySelector('.plg-pairs dd').textContent]; })()";
+  assert.deepEqual(await page.evaluate(seen), [true, 40, 60, 'RIGHT', 'Forward', 'two']);
+  // A block that comes above moves no other, and one that goes with the focus in it hands the focus on.
+  await band(page, [{ kind: 'text', text: 'news' }, title('two'), buttons, wide('left'), wide('RIGHT')]);
+  assert.equal(await page.evaluate("window.__kept === document.querySelector('.plg-drawn') && document.activeElement.textContent"), 'Forward');
+  await band(page, [title('two'), wide('left')]);
+  assert.deepEqual(await page.evaluate("[document.querySelectorAll('.plg-in > *').length, window.__kept === document.querySelector('.plg-drawn'), document.activeElement.id]"), [2, true, 'cmp-text']);
+  await page.close();
+});
+
+test('counts that do not make the share are written beside the bar of the share', { skip }, async () => {
+  const page = await open(760);
+  const counts = [{ state: 'done', glyph: '\u2705', count: 1 }];
+  await band(page, [{ ...TABLE, summary: { ...TABLE.summary, percent: 16, counts } }]);
+  assert.deepEqual(await page.evaluate("[document.querySelectorAll('.plg-steps').length, document.querySelector('.plg-sum progress').value, document.querySelector('.plg-counts').textContent]"), [0, 0.16, '1']);
   await page.close();
 });
 

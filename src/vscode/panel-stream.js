@@ -260,6 +260,12 @@ class PanelStream {
     this.sendPanel(entry);
   }
 
+  /** Another login: what any tab shows of the plugin panel was read under the one before. */
+  forgetPanels() {
+    this.lookedAt.clear();
+    for (const entry of this.entries.values()) if (entry.pluginPanel) this.clearPanel(entry);
+  }
+
   /** The page is told the plugin panel as it stands now, none included. */
   sendPanel(entry) {
     const { blocks = [], brief } = entry.pluginPanel || {};

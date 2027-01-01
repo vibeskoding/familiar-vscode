@@ -2287,6 +2287,12 @@ body.vscode-high-contrast .plg-mark[data-state="waiting"] {
   gap: var(--familiar-cmp-plg-chip-gap);
 }
 
+.plg-plug {
+  display: flex;
+  align-items: center;
+  color: var(--familiar-muted);
+}
+
 .plg-btn {
   height: var(--familiar-cmp-plg-chip-height);
   padding: 0 var(--familiar-cmp-plg-chip-pad);

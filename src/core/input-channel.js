@@ -53,8 +53,6 @@ const ROW_MS = 3000;
 const OPEN_MS = 5000;
 /** One send from the call to the end of its confirmation: past this it is Not sent (retry shows). Worst honest case: row 3 s, open 5 s, settle 0.4 s, row 3 s, two confirms of 1.5 s and a row between. */
 const SEND_MAX_MS = 20000;
-/** The longest a message waits for its session to be started again with the login of now: stop, remove, resume and the wait for its process. */
-const RESTART_MS = 120000;
 /** The first listing of a send may be this old; the one right before the write is always fresh (the waiting rule). */
 const ROW_AGE_MS = 2000;
 /** The read that guards a write: no cached listing, and none that began before the read was asked for. */
@@ -125,15 +123,13 @@ class InputChannel {
    * `acquireWalkLock(sessionId)` is the lock of a mode walk across windows (core/lock.js): a release function, or undefined while another holds it.
    * `sleep(ms)`, `now()` and `timers` are test seams.
    */
-  constructor({ openTerminal, probe, agentRow, jobNeeds, checkText = async () => ({ ok: true }), beforeSend = () => true, readBox = async () => undefined, onDelivery = () => {}, onDrawn = () => {}, onStep = () => {}, showAttach, now = Date.now,
+  constructor({ openTerminal, probe, agentRow, jobNeeds, checkText = async () => ({ ok: true }), readBox = async () => undefined, onDelivery = () => {}, onDrawn = () => {}, onStep = () => {}, showAttach, now = Date.now,
     acquireWalkLock = OWN_LOCK, keepWhileWorking = false, sleep, timers = { set: setTimeout, clear: clearTimeout } }) {
-    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, beforeSend, readBox, onDelivery, onDrawn, onStep, showAttach, acquireWalkLock };
+    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, readBox, onDelivery, onDrawn, onStep, showAttach, acquireWalkLock };
     /** When something that starts a turn was last typed into each session. */
     this.typedAt = new Map();
     /** How many walks of each session ended in a mode that may be looser than asked. */
     this.strays = new Map();
-    /** How often the mode key of each session was written. */
-    this.presses = new Map();
     this.now = now;
     this.timers = timers;
     this.sleeping = new Set();
@@ -544,8 +540,6 @@ class InputChannel {
     const verdict = await this.within(Promise.resolve(this.deps.checkText(sessionId, text)), ROW_MS);
     // /exit and /quit mean "leave": the panel closes its tab and the session keeps running. They are never typed (typed, they would detach the hidden terminal).
     if (verdict.cls === 'detach') return { status: 'detach' };
-    // A session with a removed login may be started again first (vscode/login-gate.js); when that fails, nothing was written.
-    if (!await this.within(Promise.resolve(this.deps.beforeSend(sessionId)), RESTART_MS)) return { status: 'failed', wrote: false };
     const command = Boolean(verdict.name);
     // A command with an argument (/model sonnet) runs without a dialog; /add-dir may open the trust dialog.
     const dialog = command && verdict.cls === 'dialog' && !/\s/.test(text);
@@ -1027,10 +1021,6 @@ class InputChannel {
     return this.using(sessionId, () => this.pressHeld(sessionId, wanted).catch(() => 'failed'));
   }
 
-  pressCount(sessionId) {
-    return this.presses.get(sessionId) || 0;
-  }
-
   async pressHeld(sessionId, wanted) {
     const got = await this.ensure(sessionId, { refuseWaiting: true });
     if (got.error === 'waiting') return 'waiting';
@@ -1039,7 +1029,6 @@ class InputChannel {
     // The walk may have run out of time while the terminal was opened.
     if (!wanted()) return 'failed';
     this.write(got.entry, frames.KEYS.cycleMode);
-    this.presses.set(sessionId, this.pressCount(sessionId) + 1);
     await this.sleep(FLUSH_MS);
     return 'sent';
   }

@@ -1,5 +1,5 @@
 'use strict';
-// The login in an open chat: the gate a message passes is set, a refused turn offers Retry once after the login changed, Sign in opens /login.
+// The login in an open chat: a session with a removed login says so, a refused turn offers Retry once after the login changed, Sign in opens /login.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -19,13 +19,19 @@ const REFUSED = [
   { type: 'assistant', uuid: 'a1', timestamp: '2027-01-01T10:00:01.000Z', isApiErrorMessage: true, error: 'authentication_failed', message: { model: '<synthetic>', content: [{ type: 'text', text: 'Not logged in · Please run /login' }] } },
 ];
 
-async function open({ records = REFUSED } = {}) {
-  const dir = tempDir('test-login-restart-panel-');
+/** `settings` are the user settings before the start, `job` the record of the session's background job. */
+async function open({ records = REFUSED, settings, job } = {}) {
+  const dir = tempDir('test-login-held-panel-');
+  if (settings) fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(settings));
+  if (job) {
+    fs.mkdirSync(path.join(dir, 'jobs', row.jobId), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'jobs', row.jobId, 'state.json'), JSON.stringify(job));
+  }
   const sent = [];
   const typed = [];
-  const gates = [];
+  const watches = [];
   const input = {
-    available: true, tracking: false, agents: { listLight: async () => [row.row] }, claudePath: () => '/fake/claude', useLoginGate: (gate) => gates.push(gate),
+    available: true, tracking: false, agents: { listLight: async () => [row.row] }, claudePath: () => '/fake/claude', useLoginNotice: (held) => watches.push(held),
     agentRow: async () => row, records: async () => records, commands: async () => undefined, poll: async () => undefined, holder: async () => null,
     send: async (sessionId, text) => { (text.startsWith('/') ? typed : sent).push(text); return { status: 'sent' }; }, reveal: async () => 'shown',
   };
@@ -33,24 +39,31 @@ async function open({ records = REFUSED } = {}) {
     claudePath: () => '/fake/claude', dir: path.join(dir, 'cli-account'), file: path.join(dir, 'plan-usage.json'), configDir: dir, cliVersion: () => '2.1.357',
     prepare: async (folder) => folder, account: async () => ({ how: 'claude', source: '', provider: '', host: '', email: '', organization: '' }),
   });
-  const t = setup({ input, planUsage, configDir: dir, jobs: { run: async () => undefined, claim: () => undefined, refresh: () => undefined } });
+  const t = setup({ input, planUsage, configDir: dir });
   const panel = await t.open(1);
   await waitFor(() => panel.got('composer.session').length > 0, 'the footer facts');
+  const fire = (name) => t.fake.state.watchers.filter((w) => String(w.pattern.pattern).includes(name)).forEach((w) => { w.created.fire(); w.changed.fire(); });
   const change = () => {
     fs.writeFileSync(path.join(dir, '.credentials.json'), '{}');
-    t.fake.state.watchers.find((w) => String(w.pattern.pattern).includes('.credentials.json')).created.fire();
+    fire('.credentials.json');
   };
-  return { t, panel, sent, typed, gates, change };
+  const takeOut = () => {
+    fs.writeFileSync(path.join(dir, 'settings.json'), '{}');
+    fire('settings');
+  };
+  // The first look has to have taken note before anything changes: it reads the files after it was queued.
+  await new Promise((resolve) => setImmediate(resolve));
+  await t.panels.login.queue;
+  await waitFor(() => [...t.panels.entries.values()].some((entry) => t.panels.recordsOf(entry).length === records.length), 'the records of the tab');
+  return { t, panel, sent, typed, watches, change, takeOut };
 }
 
 const offers = (panel) => panel.got('composer.notice').filter((m) => m.action === 'retry');
 
 test('after the login changed a refused turn is offered again, and Retry sends that message once', async () => {
-  const { t, panel, sent, gates, change } = await open();
+  const { t, panel, sent, watches, change } = await open();
   try {
-    assert.equal(gates.length, 1, 'messages pass the login gate');
-    // The first look has to have taken note before the change.
-    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(watches.length, 1, 'messages that go out are looked at');
     assert.equal(offers(panel).length, 0);
     change();
     await waitFor(() => offers(panel).length > 0, 'the offer');
@@ -67,12 +80,30 @@ test('after the login changed a refused turn is offered again, and Retry sends t
 test('a turn that ended well gets no offer, and Retry sends nothing', async () => {
   const { t, panel, sent, change } = await open({ records: REFUSED.slice(0, 1) });
   try {
-    await new Promise((resolve) => setImmediate(resolve));
     change();
     await new Promise((resolve) => setTimeout(resolve, 200));
     panel.send({ v: 1, type: 'login.retry' });
     await new Promise((resolve) => setTimeout(resolve, 100));
     assert.deepEqual([offers(panel).length, sent], [0, []]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a session with a removed login says so with the way to a copy, once for the change, and is not offered a Retry', async () => {
+  const job = { createdAt: '2020-01-01T10:00:00Z', providerEnv: { CLAUDE_BG_SESSION_CREDENTIAL: 'env-token' } };
+  const { t, panel, sent, watches, change, takeOut } = await open({ settings: { env: { ANTHROPIC_AUTH_TOKEN: 'made-up' } }, job });
+  const lines = () => panel.got('composer.notice').filter((m) => m.action === 'fork');
+  try {
+    takeOut();
+    await waitFor(() => lines().length > 0, 'the line');
+    assert.equal(lines()[0].text, 'This session still uses the old login. To use the new one, continue in a copy');
+    assert.equal(await watches[0].tell(sid(1)), true);
+    change();
+    await new Promise((resolve) => setImmediate(resolve));
+    await t.panels.login.queue;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual([lines().length, offers(panel).length, sent], [1, 0, []]);
   } finally {
     t.cleanup();
   }

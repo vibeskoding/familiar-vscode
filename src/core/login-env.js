@@ -25,6 +25,11 @@ const COMPANION_VARIABLES = Object.freeze([
   'CLAUDE_CODE_SKIP_VERTEX_AUTH', 'ANTHROPIC_CONFIG_DIR',
 ]);
 const LOGIN_VARIABLES = Object.freeze([...CREDENTIAL_VARIABLES, ...COMPANION_VARIABLES]);
+/** The credential variables that are a secret themselves: only one of these set in the settings takes the place of a secret the user exports. */
+const SECRET_VARIABLES = Object.freeze([
+  'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_REFRESH_TOKEN', 'ANTHROPIC_AWS_API_KEY', 'ANTHROPIC_FOUNDRY_API_KEY',
+  'ANTHROPIC_FOUNDRY_AUTH_TOKEN', 'AWS_BEARER_TOKEN_BEDROCK',
+]);
 /** Set in the shell of a command a session runs: what such a shell passed on is the session's, not the user's. */
 const SESSION_MARKERS = Object.freeze(['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID']);
 
@@ -43,16 +48,16 @@ let stale = startNames(process.env);
 
 /**
  * Which login variables of `env` are left over. Only an environment a session's shell passed on can carry the settings' login, and it carries the user's
- * own exports too. Two things say it is not all the user's: the user settings hold a credential name now (`configured`), so whatever else was passed on
- * would be a second login beside it; or one of the credential names passed on was held by them before (`removed`). Then every login variable the settings
- * do not set now goes, and the CLI applies the configured ones itself. With neither, what was passed on is one login, so nothing mixes, and it may be the
- * user's own export: it stays, as everything does without a session marker. O(names).
+ * own exports too. Two things say it is not all the user's: the user settings hold a secret now (`configured`), so whatever else was passed on would be a
+ * second login beside it, or its address or headers would get that secret; or one of the credential names passed on was held by them before (`removed`).
+ * Then every login variable the settings do not set now goes, and the CLI applies the configured ones itself. With neither, everything stays, as it does
+ * without a session marker: a provider flag or an address in the settings is the usual companion of a token the user's own shell exports. O(names).
  */
 function staleNames({ env, configured = [], removed = [] }) {
   if (!SESSION_MARKERS.some((marker) => env[marker] !== undefined)) return [];
   const inherited = LOGIN_VARIABLES.filter((name) => env[name] !== undefined);
-  const credential = (name) => CREDENTIAL_VARIABLES.includes(name);
-  if (!configured.some(credential) && !inherited.some((name) => credential(name) && removed.includes(name))) return [];
+  const gone = inherited.some((name) => CREDENTIAL_VARIABLES.includes(name) && removed.includes(name));
+  if (!gone && !configured.some((name) => SECRET_VARIABLES.includes(name))) return [];
   return inherited.filter((name) => !configured.includes(name));
 }
 
@@ -74,4 +79,4 @@ function terminalEnv(given) {
   return { ...given, ...Object.fromEntries(stale.map((name) => [name, null])) };
 }
 
-module.exports = { CREDENTIAL_VARIABLES, COMPANION_VARIABLES, LOGIN_VARIABLES, SESSION_MARKERS, startNames, staleNames, setStale, current, terminalEnv };
+module.exports = { CREDENTIAL_VARIABLES, COMPANION_VARIABLES, SECRET_VARIABLES, LOGIN_VARIABLES, SESSION_MARKERS, startNames, staleNames, setStale, current, terminalEnv };

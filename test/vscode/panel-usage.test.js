@@ -124,6 +124,8 @@ test('a gateway token gets the true reason and no question; a failed question ke
 test('the Usage row of the command menu shows the active figure once known, and no question is asked for it', async () => {
   const { t, panel, calls } = await open();
   try {
+    // The menu follows the footer facts: a busy machine posts it later.
+    await waitFor(() => usageRow(panel), 'the menu');
     assert.equal(usageRow(panel).value, '');
     ask(panel, 'usage');
     await settled(panel);

@@ -11,10 +11,13 @@ const CREDENTIALS_FILE = '.credentials.json';
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
+/** The text of the user's own settings file. A link (dotfiles) is followed; one that leads nowhere is a missing file. */
+const settingsText = async (file) => boundedText(await fs.promises.realpath(file));
+
 /** The parsed settings file, or undefined when it is missing, too big, not a regular file or not JSON. */
 async function readJson(file) {
   try {
-    return JSON.parse(await boundedText(file));
+    return JSON.parse(await settingsText(file));
   } catch {
     return undefined;
   }
@@ -23,7 +26,7 @@ async function readJson(file) {
 /** As readJson, for a caller that must not take a file it cannot read for one that sets nothing: only a missing file is undefined, else it rejects. */
 async function readStrict(file) {
   try {
-    return JSON.parse(await boundedText(file));
+    return JSON.parse(await settingsText(file));
   } catch (err) {
     if (err && err.code === 'ENOENT') return undefined;
     throw err;

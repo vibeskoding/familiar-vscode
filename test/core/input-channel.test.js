@@ -2290,22 +2290,6 @@ test('leave: nothing is kept of a session that is gone; `/clear` leaves the old 
   channel.dispose();
 });
 
-test('a session that could not be started again with the new login gets nothing typed; the message is Not sent', async () => {
-  let opened = 0;
-  const asked = [];
-  const channel = new InputChannel({
-    openTerminal: async () => { opened += 1; return { write() {}, show() {}, hide() {}, dispose() {}, isClosed: () => false }; },
-    probe: async () => [], agentRow: async () => ({ jobId: 'aa000001', cwd: CWD, state: 'done' }),
-    beforeSend: async (sessionId) => { asked.push(sessionId); return false; },
-  });
-  try {
-    assert.deepEqual(await channel.send(SID, 'hi', { clientId: 'c1' }), { status: 'failed', wrote: false });
-    assert.deepEqual([asked, opened], [[SID], 0]);
-  } finally {
-    channel.dispose();
-  }
-});
-
 // ---------- the mode walk ----------
 
 /** A walk lock shared by two channels, as core/lock.js gives one to two windows. */

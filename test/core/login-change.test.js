@@ -16,16 +16,26 @@ test.after(cleanup);
 const memento = (map = new Map()) => ({ map, get: (k) => map.get(k), update: async (k, v) => { map.set(k, v); } });
 
 test('only a login the user settings hold or held is taken out of what a session\'s shell passed on; the user\'s own export stays', () => {
-  const { staleNames, CREDENTIAL_VARIABLES, COMPANION_VARIABLES } = loginEnv;
+  const { staleNames, CREDENTIAL_VARIABLES, COMPANION_VARIABLES, SECRET_VARIABLES } = loginEnv;
   const env = { CLAUDECODE: '1', ANTHROPIC_AUTH_TOKEN: 'made-up', ANTHROPIC_BASE_URL: 'http://gateway.invalid', PATH: '/bin' };
   const both = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'];
   // The user's own gateway or provider export, in a Visual Studio Code a session's shell started: no evidence, so it stays.
   assert.deepEqual(staleNames({ env }), []);
   assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', CLAUDE_CODE_USE_BEDROCK: '1', AWS_BEARER_TOKEN_BEDROCK: 'made-up' }, removed: ['ANTHROPIC_AUTH_TOKEN'] }), []);
-  // The settings set a credential now: what else was passed on would be a second login beside it, whatever its names.
+  // The settings set a secret now: what else was passed on would be a second login beside it, whatever its names.
   assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ANTHROPIC_API_KEY: 'made-up' }, configured: ['ANTHROPIC_AUTH_TOKEN'] }), ['ANTHROPIC_API_KEY']);
   assert.deepEqual(staleNames({ env, removed: ['ANTHROPIC_AUTH_TOKEN'] }), both, 'one name of the settings takes the whole login with it');
-  assert.deepEqual(staleNames({ env: { ...env, CLAUDECODE: undefined, CLAUDE_CODE_SESSION_ID: 'x' }, configured: ['ANTHROPIC_BASE_URL'] }), ['ANTHROPIC_AUTH_TOKEN'], 'what the settings set now the CLI applies itself');
+  assert.deepEqual(staleNames({ env: { ...env, CLAUDECODE: undefined, CLAUDE_CODE_SESSION_ID: 'x' }, configured: both }), [], 'what the settings set now the CLI applies itself');
+  // Only an address or a provider flag in the settings: the token the user exports for it stays.
+  for (const configured of [['ANTHROPIC_BASE_URL'], ['CLAUDE_CODE_USE_BEDROCK'], ['ANTHROPIC_PROFILE', 'ANTHROPIC_CUSTOM_HEADERS']]) {
+    assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ANTHROPIC_AUTH_TOKEN: 'made-up', AWS_BEARER_TOKEN_BEDROCK: 'made-up' }, configured }), [], configured.join());
+  }
+  // A secret in the settings: an inherited address or header of another login never gets it.
+  for (const secret of SECRET_VARIABLES) {
+    const other = { CLAUDECODE: '1', ANTHROPIC_VERTEX_BASE_URL: 'http://other.invalid', ANTHROPIC_CUSTOM_HEADERS: 'made-up', [secret]: 'made-up' };
+    assert.deepEqual(staleNames({ env: other, configured: [secret] }), ['ANTHROPIC_VERTEX_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS'], secret);
+    assert.ok(CREDENTIAL_VARIABLES.includes(secret), secret);
+  }
   assert.deepEqual(staleNames({ env: { ANTHROPIC_AUTH_TOKEN: 'made-up' }, removed: both, configured: both }), [], 'no session marker: the user\'s own');
   assert.deepEqual(staleNames({ env: { CLAUDECODE: '1' }, removed: both }), []);
   for (const name of CREDENTIAL_VARIABLES) {
@@ -36,7 +46,7 @@ test('only a login the user settings hold or held is taken out of what a session
   const companions = Object.fromEntries(COMPANION_VARIABLES.map((name) => [name, 'made-up']));
   assert.deepEqual(staleNames({ env: { ...env, ...companions }, configured: both }), [...COMPANION_VARIABLES]);
   assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ...companions }, removed: COMPANION_VARIABLES }), [], 'companions alone are no login');
-  assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ...companions }, configured: ['ANTHROPIC_BASE_URL'] }), [...COMPANION_VARIABLES], 'and go where the settings set one');
+  assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ...companions }, configured: ['ANTHROPIC_API_KEY'] }), [...COMPANION_VARIABLES], 'and go where the settings set a secret');
   for (const name of ['ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_CONFIG_DIR']) assert.ok(COMPANION_VARIABLES.includes(name), name);
 });
 
@@ -124,17 +134,17 @@ test('a removal is still known after a restart, and forgotten when the variable 
   assert.deepEqual(w.seen.at(-1), { account: false, names: false });
 });
 
-test('a CLI that gives no account and no files at all are looked past; a settings file that cannot be read changes nothing', async () => {
+test('a CLI that gives no account and no files at all are looked past; a settings file that cannot be read names nothing', async () => {
   let fail = true;
   const w = world({ who: () => { if (fail) throw new Error('no CLI'); return { how: 'claude' }; } });
   await w.state.check();
   fs.writeFileSync(path.join(w.dir, 'settings.json'), '{ not json');
   await w.state.check();
-  assert.deepEqual(w.seen, [], 'not taken for a file that sets nothing');
+  assert.deepEqual(w.seen, [{ account: true, names: false }], 'it was written; no account to compare counts as another');
   fail = false;
   w.write('settings.json', {});
   await w.state.check();
-  assert.deepEqual(w.seen, [{ account: true, names: false }], 'nothing known to compare with counts as changed');
+  assert.deepEqual(w.seen.at(-1), { account: true, names: false }, 'nothing known to compare with counts as changed');
   w.write('.credentials.json', {});
   await w.state.check();
   assert.deepEqual(w.seen.at(-1), { account: false, names: false }, 'a token refresh is no other login');
@@ -181,4 +191,71 @@ test('another login named by any answer, or found when the window gets the focus
   assert.deepEqual([w.seen, w.asked.count], [[{ account: true, names: false }], 3]);
   await w.state.answered({ how: 'apiKey' });
   assert.equal(w.seen.length, 2);
+});
+
+/** A settings.json that is a link into another folder, as a dotfiles setup has it. */
+function linked(w) {
+  const target = path.join(tempDir('test-login-dotfiles-'), 'claude-settings.json');
+  fs.symlinkSync(target, path.join(w.dir, 'settings.json'));
+  return (value) => {
+    fs.writeFileSync(target, JSON.stringify(value));
+    w.clock.t += 60000;
+    fs.utimesSync(target, w.clock.t / 1000, w.clock.t / 1000);
+  };
+}
+
+test('a linked settings file is followed: its names are read, a removal is noticed and the start filter follows', async () => {
+  const env = { CLAUDECODE: '1', ANTHROPIC_AUTH_TOKEN: 'made-up' };
+  const w = world({ env });
+  const write = linked(w);
+  write({ env: { ANTHROPIC_AUTH_TOKEN: 'made-up' } });
+  await w.state.check();
+  assert.equal(loginEnv.current(env), env);
+  write({});
+  await w.state.check();
+  assert.deepEqual([w.seen, w.state.removedSince(0)], [[{ account: false, names: true }], ['ANTHROPIC_AUTH_TOKEN']]);
+  assert.deepEqual(loginEnv.current(env), { CLAUDECODE: '1' });
+});
+
+test('a link that leads nowhere counts as no settings file: other changes are noticed', async () => {
+  const w = world();
+  linked(w);
+  await w.state.check();
+  w.write('.credentials.json', {});
+  await w.state.check();
+  assert.deepEqual(w.seen, [{ account: false, names: false }]);
+});
+
+test('with a settings file that cannot be read the times are still compared, and no name counts as removed', async () => {
+  const env = { CLAUDECODE: '1', ANTHROPIC_AUTH_TOKEN: 'made-up' };
+  const w = world({ env });
+  const file = path.join(w.dir, 'settings.json');
+  w.write('settings.json', { env: { ANTHROPIC_API_KEY: 'made-up' } });
+  await w.state.check();
+  assert.deepEqual(loginEnv.current(env), { CLAUDECODE: '1' });
+  fs.writeFileSync(file, '{ not json');
+  fs.chmodSync(file, 0o000);
+  try {
+    w.write('.credentials.json', {});
+    await w.state.check();
+    assert.deepEqual([w.seen, w.state.removedSince(0)], [[{ account: false, names: false }], []]);
+    assert.deepEqual(loginEnv.current(env), { CLAUDECODE: '1' }, 'what was left out stays left out');
+  } finally {
+    fs.chmodSync(file, 0o600);
+  }
+  w.write('settings.json', {});
+  await w.state.check();
+  assert.deepEqual([w.seen.at(-1), w.state.removedSince(0)], [{ account: false, names: true }, ['ANTHROPIC_API_KEY']]);
+});
+
+test('unreadable at the first look: the times are compared from then on, and the names once they can be read', async () => {
+  const w = world({ store: memento(new Map([[STORE_KEY, { names: ['ANTHROPIC_API_KEY'], removed: {}, mark: 'x' }]])) });
+  fs.writeFileSync(path.join(w.dir, 'settings.json'), '{ not json');
+  await w.state.check();
+  w.write('.credentials.json', {});
+  await w.state.check();
+  assert.equal(w.seen.length, 1);
+  w.write('settings.json', {});
+  await w.state.check();
+  assert.deepEqual([w.seen.at(-1).names, w.state.removedSince(0)], [true, ['ANTHROPIC_API_KEY']]);
 });

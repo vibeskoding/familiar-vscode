@@ -44,64 +44,46 @@ No public command clears the stored gateway (`claude respawn --help` offers only
 ## What Familiar does with it
 
 - A changed or added credential needs nothing: the session follows it.
-- After a removal, a session is started again (`stop`, `rm`, `--resume --bg` with `--name` and the launch flags, its scratch files kept) right before its
-  next message, only when it is idle, runs no background work, no other window or terminal has it, and its job is known to have no worktree
-  (`bgIsolation: "none"`, the rule of `core/sources.js` `jobSharesFolder`).
-- The flags come back as follows. `--model`, `--effort`, `--permission-mode`, `--add-dir`, `--agent` and the two skip-permissions flags are kept, with
-  the model and mode of now. The mode of a running session is read from its screen (a Shift+Tab is in no record until the next prompt); without that
-  reading it is not started again, whatever it started with. In any mode but Bypass, `--dangerously-skip-permissions` becomes
-  `--allow-dangerously-skip-permissions`. Familiar's own `--settings` file is written anew. A job with any other flag (tool lists, MCP configuration,
-  setting sources, a system prompt, someone else's `--settings`) is left alone, so no restriction is lost.
-- Restricted Mode: nothing of the session is looked at, stopped or started.
-- Any other such session is left as it is, with a line that says it still uses the old login and one button that continues the conversation in a copy.
-- The name is put into the transcript (`custom-title`) before the job is removed. When the start after `rm` fails or times out, the conversation is listed
-  as saved under its name, the message shows as not sent, and sending it again starts the session.
-- A working or waiting session goes on, and is started again before the first message after that.
+- After a removal, Familiar only says so: a background session whose job started before the removal, and used what was removed, shows **This session
+  still uses the old login** with **Continue in a copy**, once per session and login change, when the change is noticed and when a message goes to it.
+  The message goes to the session as it is. `core/login-held.js` decides from the job record (`createdAt`, the marker in `providerEnv`) and the names
+  removed from the settings; no value is read.
+- A turn refused for the login offers **Sign in**, and after a change **Retry** (that message once more), not where the session keeps a removed login.
+- Restricted Mode: nothing is listed or read for this.
 
-## Each step of a start again, and what happens without its answer
+## Decision (2027-01-01): Familiar never stops or removes a session for a login change
 
-"Left" means: nothing is stopped or removed, the message goes to the session as it is; where a reason is named the chat says it.
+An automatic start again (`stop`, `rm`, `--resume --bg` before the next message of an idle session) was built and left out of 2.5.3. Code review
+refused it, and it had never run end to end against a real CLI:
 
-| Step | Answer missing, old or wrong | Outcome |
-|---|---|---|
-| Workspace trust | not trusted, or not said | nothing is looked at |
-| Removed variables (memento) | none noted, or the memento is lost | left |
-| Listing of the session | fails, or has no background row of it | left |
-| Job record | unreadable, no `providerEnv`, no `createdAt` | left |
-| Status of the row | busy, waiting, working, or a value not known | left until the next message |
-| Holder (another window) | held, or the listing fails | left: `elsewhere` |
-| Background work | some, or cannot be counted | left: `background`, `unknown` |
-| Worktree | any `bgIsolation` but `"none"`, or unreadable | left: `worktree` |
-| Flags of the job | not a list, unknown flag, a value that cannot be read | left: `flags` |
-| Screen mode | unreadable, not read in 15 s, not one of the five modes | left: `mode` |
-| Process of the job | ended or started since the screen was read | left: `changed` |
-| Mode of a job without a process | its records name none, or `acceptEdits`, `auto`, `bypassPermissions` | left: `mode` |
-| Session lock | held by another window | the message stays, nothing stopped |
-| Attached terminals | one attached, or they cannot be seen (Windows) | left: `elsewhere`, `unseen` |
-| Second look under the lock | any of the above since the first | as above |
-| Transcript | no records | left: `transcript` |
-| Folder of the session | missing | left: `folder` |
-| Familiar's settings file | cannot be written | left: `flags` |
-| A turn or mode press since the screen was read | the last record or the press count differs | left: `changed` |
-| Name into the transcript | cannot be written | left: `transcript` |
-| `stop` | refused, or the process does not end in 10 s | nothing removed; the message stays |
-| `rm` | refused | the stopped job stays; the message stays; the next send tries again |
-| `--resume --bg` | fails or times out, or no process in 20 s | the conversation is saved under its name; the message stays; sending it again starts it |
+| Finding | Effect |
+|---|---|
+| The start after `rm` can fail | The job's launch flags, restrictions included, are gone with the record: the next continuation runs without them |
+| A second window sees the job removed | It takes that for a dismiss and closes its tab of the session |
+| The session changed folder with `/cd` | It is resumed in the folder of the listing row, not the one it works in |
+| A self-paced `/loop` | It is not counted as background work, so the session counts as idle and the loop ends |
 
-Not closed: a turn or a switch made between the last check and `stop` (milliseconds, and only from a process that attached after the attach check). A
-model id of the old provider is passed on as `--model`; where the new login does not know it, the start or the first reply says so.
+Weaker than a wrong or lost session: a session that keeps the old login fails visibly or goes on as before, and a copy loses nothing. The way back to
+an automatic start is a public CLI command that clears the stored gateway of a job, which does not exist (above).
 
 ## Decided: what counts as left over in Visual Studio Code's environment
 
 What Familiar starts loses a login variable only when a session's shell passed it on (`CLAUDECODE` or `CLAUDE_CODE_SESSION_ID` is set), the user
-settings do not set it now, and either those settings set some credential, provider or address now, or one of the passed-on ones was theirs before
-(`core/login-env.js`). Then all of them go, headers, certificates and identifiers too, so that two logins are never mixed. Where the settings set none and
-none was ever theirs, everything stays: it is one login, so nothing mixes, and it may be the user's own export. Until the settings are read, everything
-passed on is left out. Claude Code sets `CLAUDECODE` in the shells, hooks, status line commands and stdio MCP servers it starts
-(https://code.claude.com/docs/en/env-vars, read 2027-01-01).
+settings do not set it now, and either those settings set a secret now (a token, a key or a bearer token), or one of the passed-on credential,
+provider or address variables was theirs before (`core/login-env.js`). Then all of them go, headers, certificates and identifiers too, so that two
+logins are never mixed. Otherwise everything stays: a provider flag or a base URL in the settings is the usual companion of a token the user's own shell
+exports. Until the settings are read, everything passed on is left out. Claude Code sets `CLAUDECODE` in the shells, hooks, status line commands and
+stdio MCP servers it starts (https://code.claude.com/docs/en/env-vars, read 2027-01-01).
+
+A linked `settings.json` (dotfiles) is followed, and the folder it leads to is watched. A file that cannot be read keeps the names and the filter as
+they were; the file times are still compared.
 
 - Not covered: a Visual Studio Code that a session opened in a way that sets no marker (an external editor opened by the CLI itself, not measured). It keeps
   the old variables until it is closed and opened again.
+- Not covered: a token the settings held before Familiar first read them, passed on to a Visual Studio Code whose settings now hold only another base URL.
+  Nothing tells it from the user's own export, so it stays.
+- Not covered: a link that is pointed at another folder while Visual Studio Code runs is read at once, but edits of the new target are seen only after
+  the window is reloaded.
 - The other way round: the same page says IDE extensions set `CLAUDECODE` in their integrated terminals. A Visual Studio Code started from one, by a user
   who exports a credential in that shell, would have that export left out.
 
@@ -110,5 +92,4 @@ passed on is left out. Claude Code sets `CLAUDECODE` in the shells, hooks, statu
 - macOS (the login is in the Keychain: no file time changes) and Windows.
 - Bedrock, Vertex, Foundry and the other provider variables, and custom headers: their removal is treated as that of an address.
 - `apiKeyHelper` changes.
-- How often a job of a real project says `bgIsolation: "none"`: the scratch jobs, in folders without git, had no `bgIsolation` key at all, and a job
-  without it is left alone.
+- Whether a copy (Fork) of such a session takes the login of now: a new job did after `rm` and `--resume --bg`; a fork was not measured.

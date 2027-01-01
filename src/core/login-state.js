@@ -116,19 +116,13 @@ class LoginState {
   }
 
   async look() {
-    const [times, configured] = await Promise.all([this.times(), this.names([this.settings], { strict: true })]);
-    const stamp = `${times.join('|')}|${configured.join(',')}`;
+    // A file that cannot be read says nothing about its names: they and what is left out stay as they were, and its time is still compared.
+    const [times, configured] = await Promise.all([this.times(), this.names([this.settings], { strict: true }).catch(() => undefined)]);
+    const stamp = `${times.join('|')}|${configured ? configured.join(',') : '?'}`;
     if (stamp === this.stamp) return;
     const first = this.stamp === undefined;
-    const before = this.configured;
-    const saved = this.stored();
-    const next = this.noted(saved, configured);
-    // The filter first: a storage write that takes long or fails must not leave a left-over login in what is started meanwhile.
-    loginEnv.setStale(loginEnv.staleNames({ env: this.env(), configured, removed: Object.keys(next.removed) }));
-    // A write that fails leaves the look undone: the next one notes it again.
-    if (next !== saved) await this.memento.update(STORE_KEY, next);
+    const renamed = configured ? await this.note(configured) : false;
     this.stamp = stamp;
-    this.configured = configured;
     if (!first) this.changedAt = this.clock();
     // The first look only takes note. The CLI is asked then only when no login was ever noted, so that the first change has one to be compared with.
     if (first) {
@@ -137,7 +131,20 @@ class LoginState {
     }
     const seen = await this.account().then((account) => this.compare(account)).catch(() => undefined);
     // An account that cannot be asked counts as another one: reading too much again costs less than showing the one before.
-    this.emit({ account: !seen || !seen.same, names: before.join() !== configured.join() });
+    this.emit({ account: !seen || !seen.same, names: renamed });
+  }
+
+  /** Take `configured` as the names the settings hold now; true when they are other ones than before. */
+  async note(configured) {
+    const saved = this.stored();
+    const next = this.noted(saved, configured);
+    const renamed = (this.configured || saved.names).join() !== configured.join();
+    // The filter first: a storage write that takes long or fails must not leave a left-over login in what is started meanwhile.
+    loginEnv.setStale(loginEnv.staleNames({ env: this.env(), configured, removed: Object.keys(next.removed) }));
+    // A write that fails leaves the look undone: the next one notes it again.
+    if (next !== saved) await this.memento.update(STORE_KEY, next);
+    this.configured = configured;
+    return renamed;
   }
 
   /** What is to be kept once the settings hold `configured`, `saved` itself when that says it already. A session started before a removal still has it. */

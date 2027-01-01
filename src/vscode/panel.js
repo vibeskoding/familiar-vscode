@@ -16,7 +16,7 @@ const { CapabilityService } = require('../core/cli-capabilities');
 const { PlanUsage } = require('../core/plan-usage');
 const { LoginState } = require('../core/login-state');
 const { findRefused } = require('../core/login-failure');
-const { LoginGate } = require('./login-gate');
+const { LoginHeld } = require('./login-held');
 const { watchLogin } = require('./login-watch');
 const { figureText } = require('../core/usage-view');
 const panelCopy = require('../core/panel-copy');
@@ -59,7 +59,6 @@ const { PanelDiffs } = require('./panel-diffs');
 const { PanelSessions, plainLabel } = require('./panel-sessions');
 const { Router } = require('./panel-router');
 const { PanelSessionStates } = require('./panel-session-states');
-const sessionState = require('../core/session-state');
 const { Transcripts, openFile } = require('./panel-transcript');
 const { PreviewPanel } = require('./panel-preview');
 const { PlanReviewPanel } = require('./panel-plan');
@@ -294,7 +293,7 @@ class ChatPanels {
       this.login.onChange((change) => this.onLogin(change));
       this.planUsage.onAccount((account) => this.login.answered(account));
     }
-    this.loginGate = this.gateOf(input, jobs);
+    this.loginHeld = this.heldOf(input);
     /** The refused turns already sent again, by their record: Retry sends a message once. */
     this.retried = new Set();
     this.composer = new PanelComposer({
@@ -395,32 +394,22 @@ class ChatPanels {
     }
   }
 
-  /** The gate a message passes on its way to a session that may still have a removed login (login-gate.js), or undefined in a host without one. */
-  gateOf(input, jobs) {
-    if (!this.login || typeof input.useLoginGate !== 'function' || !jobs) return undefined;
-    const gate = new LoginGate({
-      configDir: this.configDir, removedSince: (since) => this.login.removedSince(since), agents: input.agents, claudePath: () => input.claudePath(), jobs: () => jobs,
-      // Rejects when the listing does: the gate then takes the session as held.
-      holder: async (sessionId) => sessionState.holderOf(await input.agents.list({ maxAgeMs: 0 }), sessionId), release: (sessionId) => input.release(sessionId), records: (sessionId) => input.recordsOnDisk(sessionId),
-      sleep: (ms) => this.life.sleep(ms), say: (sessionId, key, tone, action) => this.sayTo(sessionId, key, tone, action),
-      trusted: isTrusted, screenMode: (sessionId) => input.screenMode(sessionId), presses: (sessionId) => input.modePresses(sessionId),
-      keepName: (sessionId, name, live) => input.keepName(sessionId, name, live),
-      ownSettings: (file) => this.settingsKeyOf(file), settingsArgs: async (key) => (await this.cards.sessionSettings(key)).args,
+  /** The watch for sessions that still have a removed login (login-held.js), or undefined in a host without one. */
+  heldOf(input) {
+    if (!this.login || typeof input.useLoginNotice !== 'function') return undefined;
+    const held = new LoginHeld({
+      configDir: this.configDir, removedSince: (since) => this.login.removedSince(since), agents: input.agents, trusted: isTrusted,
+      say: (sessionId) => this.sayOldLogin(sessionId),
     });
-    input.useLoginGate(gate);
-    return gate;
+    input.useLoginNotice(held);
+    return held;
   }
 
-  /** The key of a settings file Familiar wrote for one session (panel-cards.js `sessionSettings`), else undefined. */
-  settingsKeyOf(file) {
-    if (!this.cards || !this.cards.storageDir) return undefined;
-    const key = path.basename(file, '.json');
-    return /^[\w-]+$/.test(key) && file === path.join(this.cards.settingsRoot, `${key}.json`) ? key : undefined;
-  }
-
-  /** A note in the chat of the session, where one is open. */
-  sayTo(sessionId, key, tone, action) {
-    for (const entry of this.entries.values()) if (entry.state.sessionId === sessionId) this.composer.note(entry, key, tone, undefined, action);
+  /** The line about the old login in the chat of the session; false when no such chat is on screen, where it would be lost. */
+  sayOldLogin(sessionId) {
+    const shown = [...this.entries.values()].filter((entry) => entry.state.sessionId === sessionId && entry.ready && entry.panel.visible);
+    for (const entry of shown) this.composer.note(entry, 'login.old', 'info', undefined, 'fork');
+    return shown.length > 0;
   }
 
   /** The records the tab last read. */
@@ -436,17 +425,19 @@ class ChatPanels {
     await this.composer.send(entry, { text: failed.prompt, clientId: `retry-${failed.key}`.slice(0, 64), attachments: [] });
   }
 
-  /** What an open chat is told after a change: a session that keeps the old login says so, and a message it refused is offered again. */
+  /** What an open chat is told after a change: that its session keeps the old login, else that a message it refused can be sent again. */
   async tellLogin(entry) {
     const { sessionId } = entry.state;
     if (!sessionId) return;
-    if (this.loginGate) await this.loginGate.peek(sessionId);
+    // A session that keeps the old login would refuse the message again: it gets that line, not Retry.
+    if (this.loginHeld && await this.loginHeld.tell(sessionId)) return;
     const failed = findRefused(this.recordsOf(entry));
     if (failed && failed.prompt && !this.retried.has(failed.key)) this.composer.note(entry, 'login.retry.offer', 'info', undefined, 'retry');
   }
 
   /** Another login, or other variables in the settings: the model list, the limits, the footers and the session list are the ones of the login now. */
   onLogin({ account, names }) {
+    if (names && this.loginHeld) this.loginHeld.forget();
     // Also a new token under the same name: what the CLI says of the account does not change, what was refused may go through now.
     for (const entry of this.entries.values()) this.tellLogin(entry).catch(NOOP);
     if (!account && !names) return;

@@ -35,9 +35,10 @@ const { locateTranscript } = require('../core/panel-follow');
 const lock = require('../core/lock');
 const { readLines } = require('../core/util');
 const { isTrusted, requireTrust } = require('./cli');
-const { writeTitle, currentTitle } = require('./renaming');
 
 const TERMINAL_NAME = 'Familiar input';
+/** The outcomes of a send after which the message is on its way. */
+const WENT_OUT = new Set(['sent', 'queued', 'unconfirmed']);
 const TAIL_BYTES = 262144;
 /** A line of a transcript that may be an input or a queue entry holds one of these. */
 const INPUT_MARKS = ['"user"', '"queued_command"', '"local_command"', '"queue-operation"'];
@@ -167,7 +168,6 @@ class PanelInput {
         return read.job.needs;
       },
       checkText: async (sessionId, text) => this.checkText(sessionId, text),
-      beforeSend: (sessionId) => (this.loginGate ? this.loginGate.before(sessionId) : true),
       readBox: (sessionId) => this.boxScreen(sessionId, () => boxText),
       onDelivery,
       onDrawn,
@@ -196,35 +196,6 @@ class PanelInput {
       open: this.openCalls,
     });
     this.answers = { gateway: this.gateway, records, enabled: () => this.keyAnswers(), open: this.openCalls, needs: (sessionId) => this.needs(sessionId), plan: async (sessionId) => waitingPlan(await records(sessionId), this.configDir) };
-  }
-
-  /** `gate` (login-gate.js) looks at a session before a message goes to it; `release` closes the hidden terminal a restart would leave behind. */
-  useLoginGate(gate) {
-    this.loginGate = gate;
-  }
-
-  release(sessionId) {
-    this.channel.drop(sessionId);
-  }
-
-  /** How often Familiar pressed the mode key of the session in this window. */
-  modePresses(sessionId) {
-    return this.channel.pressCount(sessionId);
-  }
-
-  /** Put the name of the session into its transcript, unless it ends with it already; false when it cannot. `live`: a process may be writing it. */
-  async keepName(sessionId, name, live) {
-    const clean = model.cleanName(name);
-    if (!clean) return true;
-    const file = await locateTranscript(sessionId, { configDir: this.configDir });
-    if (!file) return false;
-    return await currentTitle(file) === clean || writeTitle(file, sessionId, clean, { live });
-  }
-
-  /** The records of the session's transcript, read without a listing: a restart under way waits for nothing of itself. */
-  async recordsOnDisk(sessionId) {
-    const file = await locateTranscript(sessionId, { configDir: this.configDir });
-    return file ? this.tailOf(file).read().catch(() => []) : [];
   }
 
   /** The setting `familiar.cards.keyAnswers` (a user setting only: its scope is `machine`, so a workspace cannot turn it on). */
@@ -272,9 +243,6 @@ class PanelInput {
 
   /** `{ jobId, cwd, state, waitingFor }` of the session's live background job from a fresh listing, or undefined. */
   async agentRow(sessionId, { maxAgeMs = 0, fresh = false } = {}) {
-    // A session being started again is looked at when it is done: half-way it would read as not running, and be continued a second time.
-    const restart = this.loginGate && this.loginGate.restarting(sessionId);
-    if (restart) await restart;
     // Typing needs no process marks: the light listing skips the process snapshot (a PowerShell query on Windows).
     const rows = await (typeof this.agents.listLight === 'function' ? this.agents.listLight({ maxAgeMs, fresh }) : this.agents.list({ maxAgeMs }));
     const mine = rows.filter((r) => r.sessionId === sessionId && r.kind === 'background' && ids.isJobId(r.id));
@@ -338,8 +306,15 @@ class PanelInput {
     return check(text);
   }
 
+  /** `held` (login-held.js) says in the chat when the session a message went to still has a removed login. */
+  useLoginNotice(held) {
+    this.loginHeld = held;
+  }
+
   async send(sessionId, text, options) {
     const result = await this.channel.send(sessionId, text, options);
+    // Not waited for: no message is held back for the look at its login.
+    if (this.loginHeld && WENT_OUT.has(result.status)) this.loginHeld.tell(sessionId);
     // These commands change the list of commands: read it again next time.
     if (/^\s*\/(reload-skills|reload-plugins|add-dir)\b/.test(text)) this.registry.byFolder.clear();
     return result;

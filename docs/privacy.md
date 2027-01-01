@@ -18,6 +18,8 @@ Familiar never uses, stores or sends credentials. A Claude Code state file may c
 
 `claude auth status` also runs after each change of your login (the time of the sign-in file, or the sign-in variables in your user `settings.json`), once after installing, and on macOS, where no file shows a `/login`, when the window gets the focus, at most once a minute.
 
+For that, a linked `settings.json` is followed to the file it names. After you removed a sign-in variable, Familiar reads in the record of a session's background job which kind of credential it was started with (a marker, no value), to say in its chat that it still uses the old login. It stops and removes nothing for this.
+
 Reading is automatic, on a timer (`familiar.pollSeconds`, `familiar.hiddenPollSeconds`), when Claude Code writes one of its files, and when you act. While no session works, `claude agents` runs once a minute and after such a write.
 
 The e-mail and the organization of your login are shown in the `/status` view only. Familiar does not store them, log them or put them in Report Issue, and they are not part of the saved copy of a chat.

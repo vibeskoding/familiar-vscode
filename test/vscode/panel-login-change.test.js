@@ -68,6 +68,26 @@ test('what Familiar starts gets no left-over credential; a terminal is told to d
   }
 });
 
+test('the file a linked settings.json leads to is watched too', () => {
+  const dir = fs.realpathSync(tempDir('test-login-linked-'));
+  const target = path.join(fs.realpathSync(tempDir('test-login-target-')), 'dotfiles.json');
+  fs.writeFileSync(target, '{}');
+  fs.symlinkSync(target, path.join(dir, 'settings.json'));
+  const t = setup({ configDir: tempDir('test-login-linked-panel-') });
+  try {
+    const { watchLogin } = require('../../src/vscode/login-watch');
+    let looks = 0;
+    const before = t.fake.state.watchers.length;
+    watchLogin({ check: async () => { looks += 1; } }, dir, { platform: 'linux' });
+    const [, own] = t.fake.state.watchers.slice(before);
+    assert.deepEqual([own.pattern.base.fsPath, own.pattern.pattern], [path.dirname(target), 'dotfiles.json']);
+    own.changed.fire();
+    assert.equal(looks, 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('on macOS the focus of the window asks who is signed in, elsewhere the files say it', () => {
   const t = setup({ configDir: tempDir('test-login-focus-') });
   try {

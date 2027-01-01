@@ -8,14 +8,17 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [2.5.3] - 2027-01-01
 
-Switching the permission mode no longer asks first, except where it can end in Bypass, and no question opens a system dialog any more, and Ctrl+Shift+T (Cmd+Shift+T on a Mac) opens the session of a chat in a terminal. 75 commands and 27 settings in total.
+A plan can be approved, edited or sent back from one card, switching the permission mode asks only where it can end in Bypass, and Ctrl+Shift+T (Cmd+Shift+T on a Mac) opens the session of a chat in a terminal. No question opens a system dialog any more. 75 commands and 27 settings in total.
 
 ### Added
 
 - Chat panel: **Ctrl+Shift+T** (**Cmd+Shift+T** on a Mac) opens the session of the chat you are in in a terminal, on that session's own Claude Code screen, and you can type at once; the chat stays open. It is the keyboard way to **Open in Terminal** of the chat's `⋯` menu, which now names the key, and a command of its own, **Open This Session in Terminal**. When it cannot work, a notice says why. With `familiar.attachInTerminal.enabled` off, and everywhere outside a Familiar chat, the key does what it always did in Visual Studio Code: Reopen Closed Editor.
+- Chat panel: **Edit plan** on a plan card and in the review tab opens the plan's file beside the chat. The card shows what you save, marked **Edited by you**, and approving continues with that text.
 
 ### Changed
 
+- Chat panel: a plan that waits is shown whole on its card, drawn as Markdown, with **Show more**. Below it are three clear answers: approve, write what should change (**Enter** sends it), or keep planning. The review tab uses the same words.
+- Chat panel: after the answer the plan's row in the chat says what happened: approved and into which mode, sent back with your text, or **Approved by a hook on this computer, you were not asked**.
 - Chat panel: a switch between Ask first, Edit freely, Plan only and Auto, from the mode menu or with Shift+Tab, happens at once. So do **Approve, use auto mode** and **Approve, edit freely** on a plan.
 - Chat panel: a question stays where it matters: a switch to Bypass, **Approve, bypass permissions**, and, where Familiar cannot read the session's screen (always on Windows), the step out of Plan, whose next mode may be Bypass. It is an ordinary Visual Studio Code notification, like every other question: no dialog of the operating system, and no answer within 60 seconds means no.
 - Chat panel: the mode menu lists Bypass last.
@@ -27,6 +30,9 @@ Switching the permission mode no longer asks first, except where it can end in B
 
 - Chat panel: **Open in Terminal** was off for a saved session of a folder that is not open in this window, as if the session did not exist. It now continues that session in its own folder; when its folder or its saved conversation is gone, a notice says so and nothing is started.
 - The first terminal Familiar opened in a window did not take the keyboard until you clicked it.
+- Chat panel: on a narrow or short panel the buttons of a plan card covered the message preview, and some had no visible shape.
+- Chat panel: an approval could continue with a text that was not on screen: the CLI reads the plan's file, which may have changed. The file is now read again before every approval, **Retry** included.
+- Chat panel: a plan presented outside plan mode, which Claude Code refuses itself, was shown as **Kept planning**.
 - Chat panel: in a session that is not running, the mode menu said "One step at a time" and offered a switch that could only fail. Every other mode is now off and says why, also in a session that is open elsewhere.
 - Chat panel: a `!` command that Claude Code did not run, for example because its folder is gone, stayed on "Running…", and the reason showed below it as a message of yours with its `<bash-stderr>` tags. The reason is now the command's output.
 - A session's state could stay behind when Claude Code wrote it twice within a few milliseconds, where file times move in coarse steps, as on Windows: a session that had just started to work still read as idle until its next change.

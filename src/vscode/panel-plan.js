@@ -55,6 +55,8 @@ class PlanReviewPanel {
     this.ready = false;
     /** `{ sessionId, key, original, text }` of the plan on show: `text` is `original` unless the plan was edited. */
     this.current = undefined;
+    /** `{ cardId, rev }` of the waiting plan whose text the page was last given. */
+    this.handed = undefined;
     this.listeners = [];
     this.seq = 0;
   }
@@ -102,7 +104,7 @@ class PlanReviewPanel {
     this.panel = panel;
     this.ready = false;
     panel.title = cleanTitle(panelCopy.copy('pln.title'), 'Plan');
-    this.listeners.push(panel.webview.onDidReceiveMessage((msg) => this.onMessage(msg)), panel.onDidDispose(() => this.closed()));
+    this.listeners.push(panel.webview.onDidReceiveMessage((msg) => this.onMessage(msg)), panel.onDidDispose(() => this.closed()), panel.onDidChangeViewState(() => this.unlock()));
     try {
       panel.webview.options = this.options();
       panel.webview.html = this.html(panel);
@@ -190,9 +192,16 @@ class PlanReviewPanel {
     const { cardId, text = this.current.text, ...shown } = standing;
     const review = this.store.summary(sessionId, original);
     const { comments } = this.store.read(sessionId, key);
-    Promise.resolve(this.panel.webview.postMessage({ type: 'show', session: sessionId, key, plan: text, ...(text === original ? {} : { original }), comments, review, ...shown })).catch(NOOP);
-    // The whole text is drawn here: a large plan's card may now be approved, for this text only.
-    if (cardId) this.cards.markOpened(entry, cardId, shown.rev);
+    const delivered = await Promise.resolve(this.panel.webview.postMessage({ type: 'show', session: sessionId, key, plan: text, ...(text === original ? {} : { original }), comments, review, ...shown })).catch(NOOP);
+    if (delivered !== true || mine !== this.seq) return;
+    this.handed = cardId ? { cardId, rev: shown.rev } : undefined;
+    this.unlock();
+  }
+
+  /** A large plan counts as read only while this tab is in view and was given that very text: then its card may be approved, for it only. */
+  unlock() {
+    const entry = this.entry();
+    if (entry && this.handed && this.panel && this.panel.visible) this.cards.markOpened(entry, this.handed.cardId, this.handed.rev);
   }
 
   /** A change of the comments or the note: the tab and the plan card show the same. */
@@ -271,6 +280,7 @@ class PlanReviewPanel {
     this.panel = undefined;
     this.ready = false;
     this.current = undefined;
+    this.handed = undefined;
   }
 
   dispose() {

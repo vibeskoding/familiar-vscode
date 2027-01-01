@@ -163,16 +163,20 @@ Both are user settings only; a workspace cannot set them.
 
 Cards need Linux or macOS. A `PreToolUse` or `PermissionRequest` hook of your own can answer a request, also the approval of a plan, before anyone is asked; then no card shows. Check `/hooks`; see [troubleshooting](troubleshooting.md#no-approval-or-plan-card).
 
-### Plans in the Familiar panel
+### Reviewing a plan
 
-When Claude finishes a plan, in **Plan only** or after it went into planning by itself in another mode, the plan shows as a card in the chat, drawn like a reply. Nothing is carried out before you answer.
+A plan that waits for you is a card in the chat, drawn as Markdown; nothing is carried out before you answer. It comes in **Plan only**, and in every other mode when Claude goes into planning by itself. **Show more** opens a long one in place; **Open in a tab** opens the review tab, where you can select text and comment on it. Both offer the same answers.
 
-- **Approve.** **Approve, ask before edits** is always there. **Approve, use auto mode**, **Approve, edit freely** and **Approve, bypass permissions** show as the session allows. The button you press sets the mode the session goes on in, also when it was in another one before; the one with Bypass asks first.
-- **Edit.** **Edit plan** opens the plan's file in the editor. Save it, and the card shows the new text and **Edited by you**; what you approve is the text on the card. When the file changed after you read it, or has unsaved changes, Familiar does not approve and says what to do.
-- **Improve.** Write what should change under **What should change?** and press **Send feedback**: Claude goes on planning with your words. **Keep planning** sends the plan back without a note.
-- **Comment.** **Open in a tab** shows the plan in a tab of its own, where you can select text and comment on it, then send all comments at once.
+| You want to | Do |
+|---|---|
+| Approve | **Approve, ask before edits**, or the button beside it: **Approve, use auto mode**, **Approve, edit freely** or **Approve, bypass permissions**, by what the session offers. The button sets the mode the session goes on in. Only Bypass asks once more |
+| Have it changed | Write in **What should change?** and press **Enter** or **Send feedback** (**Shift+Enter** is a new line). Comments from the tab go along |
+| Keep planning without saying why | **Keep planning**, with the field empty |
+| Change it yourself | **Edit plan** opens the plan's file beside the chat. Save, and the card shows the new text with **Edited by you**; approving continues with that text |
 
-After the answer, the row of the plan in the chat says how it was answered: approved and in which mode, sent back, edited before approval, or answered by a hook on this computer. A plan file that is a link, too large or not an ordinary file cannot be approved in the panel; open the terminal instead.
+Familiar approves only the text on screen. It reads the plan file again before every approval; if the file changed meanwhile, the card shows the new text and asks again. **Edit plan** is offered for a plan file in Claude Code's own `plans` folder; a file elsewhere (the `plansDirectory` setting) is still read before an approval. A plan file that is a link or not an ordinary Markdown file cannot be approved from the card.
+
+Afterwards the plan stays in the chat, with what happened to it: approved and into which mode, sent back with your text, or **Approved by a hook on this computer, you were not asked**, when a hook of yours answered before Familiar could show the card. **Not presented, you were not asked** marks a call Claude Code refused itself, which happens when a plan is presented outside plan mode. Plan cards need the approval hook of a session started in the panel or, with the settings above, in a terminal; they are not available on Windows.
 
 ### The session menu of the Familiar panel
 
@@ -229,7 +233,7 @@ What stays in the terminal and why: [command-views.md](command-views.md). Secret
 - **Choose.** Model and effort from the message box; the task list and the changes count in the header.
 - **Code in your messages.** Text between backticks and blocks between ` ``` ` or `~~~` lines show as code, as in a reply. Nothing else you type is formatted, and Copy gives exactly what you typed.
 - **Act on text.** Select it for **Copy**, **Quote** or **Side question**. Bookmark replies to find them later.
-- **Follow along.** The transcript updates as the session writes, file paths are clickable, and the tab shows a badge when the session needs you.
+- **Follow along.** The transcript updates as the session writes, file paths are clickable, and the tab shows a badge when the session needs you. A plan from a session started in the panel arrives as a card: see [Reviewing a plan](#reviewing-a-plan).
 
 ### The changes count in the Familiar panel
 

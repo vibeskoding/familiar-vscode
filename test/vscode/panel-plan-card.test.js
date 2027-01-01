@@ -348,7 +348,8 @@ hookTest('edge plans are shown and approved exactly: 200 KB, Unicode, hidden cha
   assert.ok(big.card().plan.text.length < 10000);
   await big.approve(large);
   assert.equal(big.decision(large), undefined, 'and approves only after the whole text was opened');
-  await big.send('card.open', { id: large });
+  await tabOf(big);
+  await until(() => big.card().large.locked === false, 'the tab drew the whole text');
   await big.approve(large);
   assert.equal(big.decision(large).updatedInput.plan, long);
   for (const plan of ['Rencana \u{1F680} \u4E2D\u6587 \u0645\u06CC', 'run \u202Ebuild\u200B now', '```js\nparse(']) {
@@ -451,10 +452,14 @@ hookTest('an approval the hook read just in time is not asked again; a tab that 
 async function tabOf(sim, saved) {
   const shown = [];
   let receive;
+  let viewState = () => {};
+  const view = { delivers: true };
   const panel = {
-    title: '', reveal: () => {}, dispose: () => {}, onDidDispose: () => ({ dispose() {} }),
-    webview: { options: {}, html: '', cspSource: 'x', asWebviewUri: (u) => `x${u.path}`, onDidReceiveMessage: (fn) => { receive = fn; return { dispose() {} }; }, postMessage: async (m) => { shown.push(m); return true; } },
+    title: '', visible: true, reveal: () => {}, dispose: () => {}, onDidDispose: () => ({ dispose() {} }), onDidChangeViewState: (fn) => { viewState = fn; return { dispose() {} }; },
+    webview: { options: {}, html: '', cspSource: 'x', asWebviewUri: (u) => `x${u.path}`, onDidReceiveMessage: (fn) => { receive = fn; return { dispose() {} }; }, postMessage: async (m) => { shown.push(m); return view.delivers; } },
   };
+  /** The user brings the tab to the front, or puts another one over it (the page is kept and still gets messages). */
+  view.show = (visible) => { panel.visible = visible; viewState({ webviewPanel: panel }); };
   sim.cards.reviews = new ReviewStore();
   const tab = new PlanReviewPanel({ extensionPath: '/ext', store: sim.cards.reviews, cards: sim.cards, entries: sim.entries, latestPlan: async () => undefined, note: () => {} });
   sim.cards.onPlanChange = (e) => tab.planChanged(e);
@@ -465,7 +470,7 @@ async function tabOf(sim, saved) {
   await receive({ type: 'ready' });
   const drawn = () => shown[shown.length - 1];
   await until(() => drawn() && drawn().status === 'pending', 'the tab draws the waiting plan');
-  return { drawn, press: (choice = 'approve', more = {}) => receive({ type: 'answer', key: drawn().key, choice, rev: drawn().rev, ...more }) };
+  return { view, drawn, press: (choice = 'approve', more = {}) => receive({ type: 'answer', key: drawn().key, choice, rev: drawn().rev, ...more }) };
 }
 
 /** The plan file changes behind the card's back and the watcher says so. */
@@ -535,4 +540,36 @@ hookTest('a second window and the window after a reload approve only the text th
   assert.equal(reloaded.decision(id), undefined, 'the mark from before the reload is not the file\'s');
   await reloaded.approve(id);
   assert.equal(reloaded.decision(id).updatedInput.plan, 'changed before the click');
+});
+
+hookTest('a large plan that changes while its tab is hidden stays locked until the tab is in view with that text', async () => {
+  const long = (word) => `# Big\n${`- ${word}\n`.repeat(30000)}`;
+  const sim = await setup();
+  const id = await sim.request(long('a step of the plan'));
+  const tab = await tabOf(sim);
+  await until(() => sim.item(id).opened, 'drawn in a tab in view: unlocked');
+
+  tab.view.show(false);
+  await changeOnDisk(sim, id, long('written while hidden'));
+  await until(() => tab.drawn().plan === long('written while hidden'), 'the hidden page has it');
+  await turn();
+  assert.equal(sim.card().large.locked, true, 'never on screen');
+  await sim.approve(id);
+  assert.equal(sim.decision(id), undefined);
+
+  tab.view.show(true);
+  await until(() => sim.card().large.locked === false, 'in view now');
+  await sim.approve(id);
+  assert.equal(sim.decision(id).updatedInput.plan, long('written while hidden'));
+});
+
+hookTest('a large plan whose text did not reach the tab stays locked', async () => {
+  const sim = await setup();
+  const id = await sim.request(`# Big\n${'- a step of the plan\n'.repeat(30000)}`);
+  const tab = await tabOf(sim);
+  await until(() => sim.item(id).opened, 'unlocked once');
+  tab.view.delivers = false;
+  await changeOnDisk(sim, id, `# Big\n${'- another\n'.repeat(30000)}`);
+  await turn();
+  assert.equal(sim.card().large.locked, true);
 });

@@ -37,7 +37,9 @@ const LF = 0x0a;
 const FINGERPRINT_BYTES = 256;
 
 /** Record kinds (numbers: the index holds one per record). SKIP records are linked but never drawn. */
-const K = Object.freeze({ SKIP: 0, USER: 1, ASSISTANT: 2, THINK: 3, TOOLUSE: 4, TOOLRESULT: 5, COMPACT: 6, SUMMARY: 7, UNSUPPORTED: 8, ERROR: 9, SHELLIN: 10, SHELLOUT: 11, NOTICE: 12, MIDTURN: 13 });
+const K = Object.freeze({ SKIP: 0, USER: 1, ASSISTANT: 2, THINK: 3, TOOLUSE: 4, TOOLRESULT: 5, COMPACT: 6, SUMMARY: 7, UNSUPPORTED: 8, ERROR: 9, SHELLIN: 10, SHELLOUT: 11, NOTICE: 12, MIDTURN: 13, PLUGIN: 14 });
+/** Kinds that say nothing about the conversation: a plugin's line is drawn, but is no turn, reply or anchor, and never ends a run of records. */
+const isAside = (k) => k === K.SKIP || k === K.PLUGIN;
 /**
  * Records indexed at most. None by default: every record of a transcript stays reachable (the index costs about a hundred bytes a record,
  * so a 180 MB session is about 10 MB). A test passes a smaller number to see the stop; `truncated` then says the index is not whole.
@@ -79,7 +81,7 @@ const NOTE_TAG = Buffer.from('<task-notification>');
 /** A longer line is not parsed to see whether it is a closing line: a short text with its usage figures is one to two kilobytes. */
 const CLOSING_BYTES = 8192;
 /** Kinds without words of the conversation: a rewind may stand above a run of them (a `/model` typed before the next prompt). At most MAX_WALK are passed. */
-const PASSED_KINDS = new Set([K.SKIP, K.NOTICE, K.SHELLIN, K.SHELLOUT]);
+const PASSED_KINDS = new Set([K.SKIP, K.PLUGIN, K.NOTICE, K.SHELLIN, K.SHELLOUT]);
 const MAX_WALK = 1000;
 /** Tools that write the task list (todo-list.js), and the mark of the result of a task creation (it names the new task's id). */
 const TODO_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate']);
@@ -165,6 +167,7 @@ function classify(head, view, big) {
     const sub = SUBTYPE_RE.exec(text);
     out.kind = sub && sub[1] === 'compact_boundary' ? K.COMPACT : K.SKIP;
     out.local = Boolean(sub) && sub[1] === 'local_command';
+    if (sub && sub[1] === 'informational' && view) Object.assign(out, pluginKind(doc, view));
   }
   if (out.uuid === undefined && view && CONVERSATION_TYPES.has(name)) fillIdentity(out, doc, view);
   out.typed = out.kind === K.USER || out.kind === K.SHELLIN || out.command === 'command';
@@ -181,6 +184,16 @@ function injectedKind(text, doc, view) {
   if (!tag) return saysNothing(text) ? K.SKIP : K.USER;
   if (notice.isHidden(tag[1])) return view && hasReadableText(doc, view) ? K.USER : K.SKIP;
   return notice.variantOf(tag[1]) ? K.NOTICE : K.USER;
+}
+
+/** `{ kind, plugin }` when the system record `view` is a line a plugin logged (notice.js), else nothing. O(length). */
+function pluginKind(doc, view) {
+  try {
+    const line = notice.pluginLine(doc || JSON.parse(view.toString('utf8')));
+    return line ? { kind: K.PLUGIN, plugin: line.name } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** `command` or `output` for the notice record of a slash command, else undefined (a task notification). */
@@ -264,7 +277,7 @@ function assistantKind(text, doc, view) {
 }
 
 /** Entry kinds: what one row of the list is. */
-const E = Object.freeze({ SHELL: 'shell', USER: 'user', ASSISTANT: 'assistant', TOOLS: 'tools', COMPACT: 'compact', UNSUPPORTED: 'unsupported', NOTICE: 'notice', LARGE: 'large', ERROR: 'error' });
+const E = Object.freeze({ SHELL: 'shell', USER: 'user', ASSISTANT: 'assistant', TOOLS: 'tools', COMPACT: 'compact', UNSUPPORTED: 'unsupported', NOTICE: 'notice', PLUGIN: 'plugin', LARGE: 'large', ERROR: 'error' });
 
 class TranscriptIndex {
   /** `maxRecords`: the record budget (a test seam; MAX_RECORDS otherwise). */
@@ -287,6 +300,8 @@ class TranscriptIndex {
     this.big = [];
     this.uuid = [];
     this.typeName = new Map();
+    /** The records that are a plugin's line -> the plugin's name. */
+    this.pluginName = new Map();
     this.byUuid = new Map();
     this.anchored = new Map();
     this.chain = [];
@@ -427,7 +442,7 @@ class TranscriptIndex {
 
   /** The uuid of the newest record of the chain that is drawn, or undefined. O(skipped records at the end). */
   lastUuid() {
-    for (let p = this.chain.length - 1; p >= 0; p -= 1) if (this.kind[this.chain[p]] !== K.SKIP) return this.uuid[this.chain[p]];
+    for (let p = this.chain.length - 1; p >= 0; p -= 1) if (!isAside(this.kind[this.chain[p]])) return this.uuid[this.chain[p]];
     return undefined;
   }
 
@@ -449,7 +464,7 @@ class TranscriptIndex {
       const part = this.commands.get(rec);
       if (part === 'output') finished = true;
       else if (finished && part === 'command') finished = false;
-      else if (this.kind[rec] !== K.SKIP) return this.kind[rec];
+      else if (!isAside(this.kind[rec])) return this.kind[rec];
     }
     return K.SKIP;
   }
@@ -531,6 +546,7 @@ class TranscriptIndex {
     if (c.prompt !== undefined) this.shellPrompt.set(at, c.prompt);
     if (c.tool) this.toolMeta.set(at, c.tool);
     if (c.command) this.commands.set(at, c.command);
+    if (c.plugin) this.pluginName.set(at, c.plugin);
     if (c.type === 'assistant' && view) {
       const usage = outputOf(view);
       if (usage) this.outputs.set(at, usage);
@@ -543,7 +559,7 @@ class TranscriptIndex {
     if (view) this.noteTasks(at, c.kind, view);
     this.noteClosing(at, c, view);
     if (c.uuid === undefined) {
-      if (c.kind !== K.SKIP) this.anchor(at);
+      if (!isAside(c.kind)) this.anchor(at);
       return true;
     }
     this.byUuid.set(c.uuid, at);
@@ -606,7 +622,7 @@ class TranscriptIndex {
    * old turn may still end. O(1), or O(chain) to undo.
    */
   settleCut(kind, parentAt) {
-    if (!this.cut || kind === K.SKIP) return;
+    if (!this.cut || isAside(kind)) return;
     if (this.cut.set.has(parentAt)) {
       this.restoreCut();
       this.branched = true;
@@ -675,10 +691,10 @@ class TranscriptIndex {
   buildFrom(startPos, fresh = startPos === 0) {
     const { chain, kind } = this;
     if (fresh) this.addExtras(-1, -1);
-    // The position of the next chain record that is drawn or part of a run: records the index skips never end a run.
+    // The position of the next chain record that can be part of a run: skipped records and plugin lines never end one.
     const after = (from) => {
       let n = from + 1;
-      while (n < chain.length && kind[chain[n]] === K.SKIP) n += 1;
+      while (n < chain.length && isAside(kind[chain[n]])) n += 1;
       return n;
     };
     let i = startPos;
@@ -709,9 +725,23 @@ class TranscriptIndex {
         type = E.UNSUPPORTED;
       }
       if (type) this.entries.push({ kind: type, a: i, b, r0: chain[i], r1: chain[b], last: 0 });
-      for (let p = i; p <= b; p += 1) this.addExtras(chain[p], b);
+      for (let p = i; p <= b; p += 1) {
+        // A plugin's line written inside a run of records stands after it.
+        if (kind[chain[p]] === K.PLUGIN) this.addPluginLine(chain[p], b);
+        this.addExtras(chain[p], b);
+      }
       i = b + 1;
     }
+  }
+
+  /**
+   * The entry of the plugin line `rec`, at chain position `pos`. It takes the place of a line of the same plugin with no entry between
+   * them, so a plugin that reports again and again shows its latest only. It is no anchor: `entryOfUuid` never answers with it. O(1).
+   */
+  addPluginLine(rec, pos) {
+    const last = this.entries[this.entries.length - 1];
+    if (last && last.kind === E.PLUGIN && this.pluginName.get(last.record) === this.pluginName.get(rec)) this.entries.pop();
+    this.entries.push({ kind: E.PLUGIN, a: pos, b: pos, r0: rec, r1: rec, record: rec, last: 0 });
   }
 
   /** The position, among the records of entry `i`, of its `n`th thinking or tool call record (0-based), or -1. O(records of the entry). */
@@ -772,6 +802,7 @@ class TranscriptIndex {
 
   /** What `entry` is for the runs of closing lines (`markFolds`). O(records of the entry). */
   wakeRole(entry) {
+    if (entry.kind === E.PLUGIN) return { aside: true };
     if (entry.record !== undefined) return {};
     if (entry.kind === E.NOTICE) return { wake: !this.commands.has(entry.r0) };
     if (entry.kind === E.ASSISTANT) return { key: this.closing.get(entry.r0) };
@@ -788,7 +819,7 @@ class TranscriptIndex {
     const e = this.entries[i];
     if (e.record !== undefined) return [e.record];
     const out = [];
-    for (let p = e.a; p <= e.b; p += 1) if (this.kind[this.chain[p]] !== K.SKIP) out.push(this.chain[p]);
+    for (let p = e.a; p <= e.b; p += 1) if (!isAside(this.kind[this.chain[p]])) out.push(this.chain[p]);
     return out;
   }
 

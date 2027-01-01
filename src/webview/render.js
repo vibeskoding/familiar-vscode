@@ -332,7 +332,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
    * A call with no result while the session is alive, the transcript ends on it and nothing works: it waits for the reader (a permission prompt)
    * and is not done. A background call never waits.
    */
-  const waiting = (item, r) => r.state === 'pending' && !r.bg && ui.live && !ui.working && item.i === ui.lastIndex;
+  const waiting = (item, r) => r.state === 'pending' && !r.bg && ui.live && !ui.working && item.i === ui.lastTurnIndex();
   /** A hidden-tag block that came with a tool result (text a file or a page put in front of the model): a collapsed muted line, the text one click away. */
   function systemNote(item, index, k, note) {
     const key = `s${item.i}:${index}:${k}`;
@@ -559,6 +559,11 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     return h('button', { type: 'button', class: 'link-button compact-now-button', 'data-act': 'compact-now', title: t('trn.compactNow.hint'), text: t('trn.compactNow') });
   }
 
+  /** A line a plugin logged: one quiet line of words, named by the plugin on hover and for a screen reader. Never markup, never a link. */
+  function pluginLine(item) {
+    return h('div', { class: 'tx-item note plugin-line', role: 'note', 'aria-label': item.name, title: item.name }, h('span', { class: 'note-text', text: item.text }));
+  }
+
   function note(cls, name, text, action, ...more) {
     return h('div', { class: `tx-item note ${cls}` }, glyph(name), h('span', { class: 'note-text', text }), action, ...more);
   }
@@ -605,6 +610,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     else if (item.k === 'compact') el = compact(item);
     else if (item.k === 'shell') el = shell(item);
     else if (item.k === 'notice') el = notice(item);
+    else if (item.k === 'plugin') el = pluginLine(item);
     // Too long: the row offers the compaction itself, for when nothing was sent by itself (an old error, the setting off, another window).
     else if (item.k === 'error') el = note('error', 'error', item.text, errorAction(item),
       h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'transcript', 'aria-label': REPORT.reportLabel }));

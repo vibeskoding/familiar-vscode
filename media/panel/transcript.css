@@ -2135,6 +2135,12 @@ span.del {
   padding-top: var(--familiar-tx-group-gap);
 }
 
+/* A line a plugin logged: a quiet row of words alone, wrapped whole. */
+.tx-item.note.plugin-line .note-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* A system line (a background task that ended, a slash command, a local command's output): LC-195 and LC-042, an info glyph and 12 px muted text,
    a quiet row at the column left (its room above is the group's, see there); the status word is plain muted text (an error colour when it failed),
    the detail folds under it. */

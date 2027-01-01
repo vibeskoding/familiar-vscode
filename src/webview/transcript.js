@@ -144,8 +144,14 @@ const WINDOW_ITEMS = 60;
     askLarge(item, rec, from) {
       post('transcript.large', { epoch, item, rec, from });
     },
+    /** The last item of the turn: plugin lines after it are not part of it. O(lines at the end, one per plugin in a run). */
+    lastTurnIndex() {
+      let index = this.lastIndex;
+      while (list.itemAt(index)?.k === 'plugin') index -= 1;
+      return index;
+    },
     workingLast(index) {
-      return this.working !== null && index === this.lastIndex;
+      return this.working !== null && index === this.lastTurnIndex();
     },
     /**
      * The rows of a tools item as the page holds them: the full rows of the window plus the pages fetched since (`drawable`), the calls
@@ -991,7 +997,8 @@ const WINDOW_ITEMS = 60;
       }
       settleDeliveries(msg.settled);
       showStatus(msg.n > 0 ? 'ready' : 'empty', msg.n);
-      if (!stuck) el.dot.hidden = false;
+      // A plugin's line alone is nothing new to read.
+      if (!stuck && !(msg.items.length && msg.items.every((i) => i && i.k === 'plugin'))) el.dot.hidden = false;
       const reply = msg.items.find((i) => i && i.k === 'assistant' && i.last === 2);
       if (reply && stuck) announceReply(reply.md);
       if (workingNow()) renderWorking();

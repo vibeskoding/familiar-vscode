@@ -4,7 +4,7 @@
 // "unsupported item" (FC-TRN-24; the CLI's own bookkeeping records are not drawn at all, see the allow-list in transcript-index.js). Messages, summaries and plans are whole (the page draws a long one in parts);
 // the inputs and outputs of tools are capped, and the full text is a separate request (`fullResult`).
 //
-// Item shapes (`k`): user, assistant, tools (a group of rows), compact, shell, notice, error, unsupported, large. Every item has `i` (its index)
+// Item shapes (`k`): user, assistant, tools (a group of rows), compact, shell, notice, plugin (a line a plugin logged), error, unsupported, large. Every item has `i` (its index)
 // and `id` (the uuid a bookmark keeps) when it has one. Complexity: O(bytes of the records of the item).
 const path = require('path');
 const diffsnip = require('./diffsnip');
@@ -474,6 +474,7 @@ function buildItem(i, entry, docs, id, ctx = {}) {
   const first = docs[0] || {};
   if (entry.kind !== E.TOOLS && docs.some((d) => d.big)) return { ...base, k: 'large', size: docs.reduce((n, d) => n + d.size, 0), rec: docs.find((d) => d.big).rec, ...(entry.kind === E.USER ? { prompt: true, ts: first.time } : {}) };
   if (!first.doc && entry.kind !== E.TOOLS) return { ...base, k: 'unsupported', type: str(ctx.typeName) || '?' };
+  if (entry.kind === E.PLUGIN) return pluginItem(i, first);
   if (entry.kind === E.USER) return interruptItem(base, first) || promptItem(base, first);
   if (entry.kind === E.ASSISTANT || entry.kind === E.LARGE) return replyItem(base, entry, first);
   if (entry.kind === E.NOTICE) return noticeItem(base, first);
@@ -550,6 +551,12 @@ function noticeItem(base, first) {
     ...base, k: 'notice', ts: first.time, variant: parsed.variant, status: visibleLine(parsed.status), summary: visibleLine(parsed.summary),
     detail: visibleText(parsed.detail), name: visibleLine(parsed.name),
   };
+}
+
+/** A plugin's line: the plugin's name and its words on one line, hidden characters shown. No `id`: nothing is bookmarked or rewound by it. */
+function pluginItem(i, first) {
+  const { name, text } = notice.pluginLine(first.doc);
+  return { i, k: 'plugin', ts: first.time, name, text: visibleLine(text).trim() };
 }
 
 /** A prompt: the text without the `@path` lines that name its pictures, and the picture count (image blocks, then those lines). Never the bytes. */

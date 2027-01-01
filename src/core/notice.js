@@ -147,4 +147,17 @@ function parseNotice(text, variant) {
   return { variant: 'output', status: '', summary: oneLine(body, MAX_SUMMARY), detail: body.length > MAX_SUMMARY || body.includes('\n') ? body.slice(0, MAX_DETAIL) : '', name: '' };
 }
 
-module.exports = { outerTag, isHidden, variantOf, parseNotice, stripHidden, splitResult, resultText, hasVisibleContent, HIDDEN_TAGS, MAX_SUMMARY, MAX_DETAIL };
+/** A plugin's name as the CLI writes it before the line the plugin logged (lower-case kebab-case), then the line. The CLI's own notes do not start so. */
+const PLUGIN_LINE_RE = /^([a-z0-9][a-z0-9._-]{0,63}): (\S[\s\S]*)$/;
+
+/**
+ * The line a plugin logged, as `{ name, text }`, when `record` is one: an informational system record at level `notice` (the CLI writes its
+ * own notes that way too, and they stay hidden) that starts with a plugin's name. No plugin is known here by name. O(length).
+ */
+function pluginLine(record) {
+  if (!record || record.type !== 'system' || record.subtype !== 'informational' || record.level !== 'notice' || record.isMeta === true || typeof record.content !== 'string') return undefined;
+  const found = PLUGIN_LINE_RE.exec(record.content);
+  return found ? { name: found[1], text: found[2] } : undefined;
+}
+
+module.exports = { pluginLine, outerTag, isHidden, variantOf, parseNotice, stripHidden, splitResult, resultText, hasVisibleContent, HIDDEN_TAGS, MAX_SUMMARY, MAX_DETAIL };

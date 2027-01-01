@@ -486,5 +486,5 @@ class CapabilityService {
 
 module.exports = {
   SNAPSHOT_VERSION, HARD_TIMEOUT_MS, REFRESH_MS, CACHE_KEY, EFFORT_NAMES,
-  INERT_ARGS, PROBE_BUDGET_MS, prepareDiscoveryDir, parseModelId, compareVersions, priceOf, blurbOf, normalize, candidateIds, probeVerdict, pickerOf, effortsFor, acceptedModelValues, togglesOf, autoUnavailable, discover, CapabilityService,
+  INERT_ARGS, PROBE_BUDGET_MS, prepareDiscoveryDir, emptyDir, parseModelId, compareVersions, priceOf, blurbOf, normalize, candidateIds, probeVerdict, pickerOf, effortsFor, acceptedModelValues, togglesOf, autoUnavailable, discover, CapabilityService,
 };

@@ -9,6 +9,7 @@
 // dialog open on placeholder rows until the host draws the next step in it (a detail, a confirmation, the list again). A view with `input`
 // shows one field in the filter's place: its text goes back with every action, and Enter runs the primary button.
 const { h, markup } = require('./dom');
+const { whenText } = require('../core/when-text');
 const { createModal } = require('./modal');
 const { closeButton } = require('./glyph');
 const { svg, ICONS } = require('../core/panel-icons');
@@ -125,12 +126,15 @@ function mountCommandView({ root, post, t }) {
   function rowOf(row) {
     if (!row || !isText(row.label)) return null;
     const label = h('span', { class: 'cv-label', text: String(row.label) });
+    // A time is written here, in the zone of the user's own machine.
+    const timed = (text) => (Number.isFinite(row.when) ? text.replace('{when}', whenText(row.when, { day: row.whenDay === true })) : text);
     if (Number.isInteger(row.n)) label.setAttribute('aria-label', `${t('cv.message', { n: row.n })}: ${row.label}`);
-    const hint = isText(row.hint) && String(row.hint) ? h('span', { class: 'cv-hint', text: String(row.hint), title: String(row.hint) }) : null;
+    const said = isText(row.hint) ? timed(String(row.hint)) : '';
+    const hint = said ? h('span', { class: 'cv-hint', text: said, title: said }) : null;
     const chips = Array.isArray(row.chips) ? row.chips.map(chipOf).filter(Boolean) : [];
     const trail = [
       ...(chips.length ? [h('span', { class: 'cv-chips' }, chips)] : []),
-      ...(isText(row.value) ? [h('span', { class: 'cv-value', text: String(row.value), title: String(row.value) })] : []),
+      ...(isText(row.value) ? [h('span', { class: 'cv-value', text: timed(String(row.value)), title: timed(String(row.value)) })] : []),
       ...(isText(row.time) && row.time ? [h('span', { class: 'cv-time', text: String(row.time), title: isText(row.tip) ? String(row.tip) : undefined })] : []),
     ];
     const parts = [leadOf(row), h('span', { class: 'cv-main' }, label, hint), trail.length ? h('span', { class: 'cv-trail' }, trail) : null, meterOf(row.meter)];

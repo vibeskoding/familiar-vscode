@@ -46,6 +46,7 @@ module.exports = {
   'own-code': require('./own-code'),
   'usage-view': require('./usage-view'),
   'watch-all': require('./watch-all'),
+  'when-text': require('./when-text'),
   'program-safety': require('./program-safety'),
   'cli-capabilities': require('./cli-capabilities'),
   'closing-lines': require('./closing-lines'),

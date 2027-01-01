@@ -33,8 +33,8 @@ async function answerOf(service) {
   try {
     account = await service.account();
     found = await service.refresh(account);
-  } catch {
-    found = { why: 'failed' };
+  } catch (err) {
+    found = { why: err && err.code === 'EOLD' ? 'old' : 'failed' };
   }
   // A login without limits shows none, whatever was read for the login before; a question that failed keeps the last rows and says why.
   const answer = found.none ? undefined : service.cached();

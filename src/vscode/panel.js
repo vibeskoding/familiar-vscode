@@ -281,6 +281,7 @@ class ChatPanels {
       file: path.join(context.globalStorageUri.fsPath, 'plan-usage.json'),
       configDir,
       cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
+      log: (line) => console.warn(`Familiar: ${line}`),
     }) : undefined);
     this.composer = new PanelComposer({
       caps: this.caps,
@@ -303,8 +304,8 @@ class ChatPanels {
     const rewind = new PanelRewind({ transcripts: this.transcripts, rewound: this.rewound, input, composer: this.composer, post: (entry, message) => this.post(entry, message) }).register(this.router);
     // The Usage row of the command menu shows the last known figure; no question is asked for it.
     if (this.planUsage) {
-      this.composer.planFigure = () => figureText(this.planUsage.active());
-      this.planUsage.onChange(() => { for (const entry of this.entries.values()) this.composer.refresh(entry); });
+      this.composer.planFigure = () => figureText(this.planUsage.figure());
+      this.planUsage.onChange(() => { for (const entry of this.entries.values()) this.composer.refresh(entry).catch(NOOP); });
       setImmediate(() => this.planUsage.load().catch(NOOP));
     }
     // A bare slash command never ends on a screen only the terminal shows: the panel's own control or view instead.

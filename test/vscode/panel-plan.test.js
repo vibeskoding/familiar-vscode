@@ -53,7 +53,7 @@ async function setup({ latest, planAuto } = {}) {
   cards.onPlanChange = (e) => review.planChanged(e);
   let receive;
   const panel = {
-    title: '', reveal: () => {}, dispose: () => {}, onDidDispose: () => ({ dispose() {} }),
+    title: '', visible: true, reveal: () => {}, dispose: () => {}, onDidDispose: () => ({ dispose() {} }), onDidChangeViewState: () => ({ dispose() {} }),
     webview: { options: {}, html: '', cspSource: 'https://x.vscode-cdn.net', asWebviewUri: (u) => `https://x.vscode-cdn.net${u.path}`, onDidReceiveMessage: (fn) => { receive = fn; return { dispose() {} }; }, postMessage: async (m) => { shown.push(m); return true; } },
   };
   require('vscode').window.createWebviewPanel = () => panel;

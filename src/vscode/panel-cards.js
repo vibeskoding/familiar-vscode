@@ -1118,7 +1118,8 @@ class PanelCards {
     else if (item.kind === 'permission' && hook.EDIT_TOOLS.includes(toolName)) shown = this.openText(card.editDocument(toolName, toolInput));
     else if (item.kind === 'permission' && item.view.canOpen) shown = this.openText(card.requestDocument(toolName, toolInput));
     else return undefined;
-    if (item.large && !item.opened) {
+    // A plan is unlocked by its tab, once the text is in view there (markOpened); the other requests open a document at once.
+    if (item.large && !item.opened && item.kind !== 'plan') {
       item.opened = true;
       if (item.state === 'pending') this.push(rec, item);
     }

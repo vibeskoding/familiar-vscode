@@ -1006,6 +1006,10 @@ hookTest('large and raw cards (AR-6): Deny works at once, Allow is refused until
 
   const readPlan = await sim.request('ExitPlanMode', { plan: `1. b\n${'p'.repeat(300 * 1024)}` });
   await sim.send('card.open', { id: readPlan });
+  assert.equal(sim.last(readPlan).large.locked, true, 'asking for the tab is not reading: the tab unlocks once it was given the text');
+  sim.cards.markOpened(sim.entry, readPlan, 'of-another-text');
+  assert.equal(sim.last(readPlan).large.locked, true);
+  sim.cards.markOpened(sim.entry, readPlan, sim.last(readPlan).plan.rev); // what the review tab does (panel-plan.js)
   await sim.send('card.answer', { id: readPlan, choice: 'approve', rev: sim.last(readPlan).plan.rev });
   assert.equal(sim.last(readPlan).state, 'sending', 'a long plan that was read is approved');
   assert.equal(sim.dec(readPlan).updatedInput.plan.length, 300 * 1024 + 5);

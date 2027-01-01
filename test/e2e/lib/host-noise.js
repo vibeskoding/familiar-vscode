@@ -1,21 +1,28 @@
 'use strict';
-// A race inside VS Code that no test caused and none can wait out: when a list is redrawn while VS Code still opens or selects a row that the
-// redraw takes away, VS Code's own tree rejects a promise nobody holds, `TreeError [<view>] Data tree node not found: <row of an earlier test>`
-// (stable on Linux and the pinned version on macOS, CI of PR #35, both at the same place). Both runners charge every unhandled rejection to the
-// test that runs at that moment. This one is printed instead; every other one still fails the test.
+// A race inside VS Code that no test caused: a command that opens or focuses the side bar is refused with `TreeError [<view>] Data tree node not
+// found: <row>` when VS Code's tree still has the focus on a row that the same redraw takes away (the session of the test before; Linux, macOS
+// and Windows, CI of PR #35). The command works as soon as the redraw is over.
+const { waitFor } = require('./wait');
+
 const TREE_RACE = /^TreeError \[familiar\.\w+\] Data tree node not found: /;
 
 const isTreeRace = (reason) => TREE_RACE.test(String((reason && reason.message) || reason));
 
-/** Keep the race above from the listeners of `unhandledRejection` on `target` (a `process`); `say(text)` gets each. Returns the undo. */
-function withoutTreeRace(target, say) {
-  const { emit } = target;
-  target.emit = function emitUnlessRace(event, reason, ...rest) {
-    if (event !== 'unhandledRejection' || !isTreeRace(reason)) return emit.call(this, event, reason, ...rest);
-    say(`# left out, a race of VS Code's own tree: ${reason.message || reason}`);
-    return true;
-  };
-  return () => { target.emit = emit; };
+/** Runs `command()`, again while VS Code's own tree refuses it for that race; any other failure is the caller's at once. */
+async function pastTreeRace(what, command) {
+  let other;
+  const done = await waitFor(`${what}, past a redraw of the tree`, async () => {
+    try {
+      await command();
+      return true;
+    } catch (err) {
+      if (isTreeRace(err)) throw err;
+      other = { err };
+      return true;
+    }
+  });
+  if (other) throw other.err;
+  return done;
 }
 
-module.exports = { isTreeRace, withoutTreeRace };
+module.exports = { isTreeRace, pastTreeRace };

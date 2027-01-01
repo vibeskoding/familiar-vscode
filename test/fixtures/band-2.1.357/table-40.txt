@@ -1,0 +1,25 @@
+
+  ⎿  SessionStart:startup says:
+     claude-crew agent-decision: auto
+     (global). Standing approvals: none.
+     claude-crew settings: profile
+     balanced (global); delete permanent
+     (global); todo_view table
+     (global); delete mode changed
+     2026-12-22 02:48: unset ->
+     permanent (global).
+
+
+
+
+
+
+1/6 · 16% · ~3m → 15:03             [-]
+🔄 Write the parse… (2)  ~0s
+⏳ Run the tests,… (3)   ~3m  15:03
+
+────────────────────────────────────────
+❯ 
+────────────────────────────────────────
+  Haiku 5.5 medium │ user@example.com
+  ⏵⏵ bypass permissions on · ← 2 agen…

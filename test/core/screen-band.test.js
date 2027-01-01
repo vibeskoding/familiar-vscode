@@ -11,6 +11,8 @@ const { boxText } = require('../../src/core/prompt-box');
 const { readRewound } = require('../../src/core/rewound');
 const { effortOnScreen } = require('../../src/core/input-probe');
 const { closableScreen } = require('../../src/core/cli-screens');
+const { readPanel } = require('../../src/core/plugin-panel');
+const { wordsOf } = require('../support/plugin-bands');
 const f = require('./screen-fixture');
 
 /** `{ lines, width }` of a captured screen. */
@@ -29,6 +31,32 @@ async function rowsOf(lines, width) {
 
 const isRule = (line) => /^─{20,}/.test(line);
 
+/** What the plugin panel of a sample shows, block by block, and the words of it. */
+async function panelOf(name) {
+  const { lines, width } = sample(name);
+  const term = await f.terminal(lines, { width, height: Math.max(lines.length, 20) });
+  const panel = readPanel(readScreen(term).rows, term);
+  term.dispose();
+  const said = (block) => {
+    if (block.kind === 'drawn') return block.text.replace(/\u001b\[[0-9;]*m/g, '').split('\n');
+    if (block.kind !== 'table') return [block.text];
+    return [...(block.head || []), ...block.rows.flat(), ...(block.summary ? block.summary.cells : [])].map((cell) => (typeof cell === 'string' ? cell : cell.glyph));
+  };
+  return { kinds: panel.blocks.map((block) => block.kind), words: wordsOf(panel.blocks.flatMap(said)) };
+}
+
+/** The words of a sample's band as the screen has them, the CLI's mark and its own line under the band left out. */
+function bandWords(name) {
+  const own = /⚠ claude\.ai|tmux focus-events|\/effort/;
+  return wordsOf(parts(name).band.filter((line) => !own.test(line)).map((line) => line.replace(/\[-\]$/, '')));
+}
+
+// The same progress band in its two views at three sizes of the terminal (columns x rows): 83x81, 60x40 and 40x30.
+const SIZES = [
+  ['band-83', ['drawn']], ['band-60', ['drawn']], ['band-40', ['drawn', 'table']],
+  ['table-83', ['table']], ['table-60', ['drawn', 'more']], ['table-40', ['drawn', 'table']],
+];
+
 /** The band of a sample and what stands under it: the rows from its first one to the upper rule, then the box and the lines below it. */
 function parts(name) {
   const { lines, width } = sample(name);
@@ -37,11 +65,20 @@ function parts(name) {
   return { width, band: lines.slice(top, rule), foot: lines.slice(rule) };
 }
 
+const LEVEL = '  ⎿  Set effort level to high (this session only)';
 const REPLY = [f.said('The sea is wide and deep.'), f.more('It keeps the light until evening.')];
 const TEXT = 'The sea is wide and deep.\nIt keeps the light until evening.';
 const SPINNER = [f.status('Billowing… (4s · ↓ 285 tokens · thinking)'), f.tool('Tip: esc twice to rewind the code')];
 const PLACES = [['directly under it, with no spinner', []], ['under it after a blank row', ['']], ['under its spinner and tip', ['', ...SPINNER]]];
-const BANDS = [['band-120', 'bypassPermissions', null], ['table-110', 'bypassPermissions', null], ['table-working-110', 'plan', '285']];
+const BANDS = [['band-120', 'bypassPermissions', null], ['table-110', 'bypassPermissions', null], ['table-working-110', 'plan', '285'],
+  ...SIZES.map(([name]) => [name, 'bypassPermissions', null])];
+
+for (const [name, kinds] of SIZES) {
+  test(`${name}: the panel finds the band, keeps its words and takes nothing else of the screen`, async () => {
+    const panel = await panelOf(name);
+    assert.deepEqual([panel.kinds, panel.words], [kinds, bandWords(name)]);
+  });
+}
 
 for (const [name, mode, tokens] of BANDS) {
   test(`${name}: the mode, the empty box and the spinner are read, and the band is no reply`, async () => {
@@ -66,9 +103,10 @@ for (const [name, mode, tokens] of BANDS) {
     assert.deepEqual(reply.lines, [...before, 'The fifth line.']);
   });
 
-  test(`${name}: with the agent tree under the status line the mode is read, and so is the line of a level set above the band`, async () => {
+  // The line of a level set is one row only where it fits.
+  test(`${name}: with the agent tree under the status line the mode is read, and so is the line of a level set above the band`, { skip: sample(name).width < LEVEL.length }, async () => {
     const { width, band, foot } = parts(name);
-    const rows = await rowsOf(['  ⎿  Set effort level to high (this session only)', ...band, ...foot, '', '● main', '◯ general-purpose  Task 1'], width);
+    const rows = await rowsOf([LEVEL, ...band, ...foot, '', '● main', '◯ general-purpose  Task 1'], width);
     assert.deepEqual([modeOfRows(rows), effortOnScreen(rows)], [mode, 'high']);
   });
 

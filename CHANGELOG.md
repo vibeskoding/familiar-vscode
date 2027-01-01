@@ -23,6 +23,7 @@ Switching the permission mode no longer asks first, except where it can end in B
 ### Fixed
 
 - Chat panel: in a session that is not running, the mode menu said "One step at a time" and offered a switch that could only fail. Every other mode is now off and says why, also in a session that is open elsewhere.
+- A session's state could stay behind when Claude Code wrote it twice within a few milliseconds, where file times move in coarse steps, as on Windows: a session that had just started to work still read as idle until its next change.
 
 ## [2.5.2] - 2026-12-31
 

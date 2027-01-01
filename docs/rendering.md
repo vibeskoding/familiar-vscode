@@ -6,11 +6,12 @@ when the language is known). One list of formats: `src/webview/renderers/registr
 ## Scope of 2.0.0 (owner, 2026-12-22)
 | Treatment | Formats |
 |---|---|
-| Source only (highlighted) | HTML, JavaScript, Go, shell and other scripts, Python, Bash, plain text, Graphviz (security review, 2026-12-23). HTML never renders. |
+| Source only (highlighted) | JavaScript, Go, shell and other scripts, Python, Bash, plain text, Graphviz (security review, 2026-12-23). |
+| Source, and a page on request | HTML (owner, 2027-01-01): no script, no network, links go nowhere; chat-panel-decisions.md "D-HTML". |
 | Table | CSV, TSV |
 | Full render | Mermaid (all diagram types), draw.io, Excalidraw |
 | Also in | math, ANSI, images, SVG, JSON, notebooks, GitHub alerts |
-| Dropped | PDF, DOCX, XLSX, PPTX, HTML preview |
+| Dropped | PDF, DOCX, XLSX, PPTX |
 
 ## Work packages and folders
 All folders are under `src/webview/renderers/`; tests under `test/webview/renderers/<folder>/` and `test/page/<folder>-*.test.js`.
@@ -29,6 +30,7 @@ All folders are under `src/webview/renderers/`; tests under `test/webview/render
 | WP10 Graphviz | `graphviz` | `graphviz` | never (source only) | none |
 | WP14 draw.io | `drawio` | `drawio` (fence `drawio`, `mxfile` XML, `.drawio`) | inline | none |
 | WP15 Excalidraw | `excalidraw` | `excalidraw` (fence `excalidraw` or `json` scene, `.excalidraw`) | inline | none |
+| HTML view | `html` | `html` (fence `html`, `htm`, `xhtml`; `.html` files through **Open Preview**) | click | none |
 
 `code` (the fallback box) and `diff` are done. A folder without `preview`, `markdown` or `page` changes nothing.
 
@@ -73,7 +75,7 @@ module.exports = {
 ## Rules
 | Rule | How |
 |---|---|
-| Content is untrusted | build elements with `h()` (`webview/dom.js`) and text nodes, or return an image `data:` URL; no `innerHTML`, no library HTML in the page |
+| Content is untrusted | build elements with `h()` (`webview/dom.js`) and text nodes, or return an image `data:` URL; no `innerHTML`, no library HTML in the page. The one exception is the HTML view, whose markup lives only in a sandboxed frame |
 | No network, no script | the policy is `default-src 'none'`; widen only in `src/core/render-csp.js`, with a security review |
 | No size cap | the context window is the only limit: page rows ("Show all"), use `inSlices` (`queue.js`), never refuse or truncate |
 | No freeze | a drawing that is one long synchronous task starts at the source unless it is surely small: `preview.onDemand(source)` and `strings.draw` (Mermaid: `mermaid/auto-draw.js`) |
@@ -96,6 +98,7 @@ module.exports = {
 |---|---|---|---|
 | Code fence | code box, every line, Wrap on by default | the code as written | none |
 | Drawn format (table, diagram and the others) | preview; its source view has Wrap | the source | none |
+| `html` fence | source first, with **Show preview**, full view and Open in Editor | the source | none |
 | `email`, `letter`, `markdown`, `md` fence; `text`, `txt` or unlabeled prose (`renderers/document`) | card: rendered preview, source on request | formatted HTML; plain text is the Markdown source for Markdown, readable text for a message | Markdown, plain text |
 | Markdown table | table | a real table and TSV | Markdown, CSV |
 | Reply | Markdown | formatted HTML, the Markdown as plain text | Markdown, plain text |

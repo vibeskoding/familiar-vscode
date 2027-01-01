@@ -16,10 +16,10 @@ const MIME = { '.js': 'text/javascript', '.css': 'text/css' };
 const fence = (lang, text) => `\`\`\`${lang}\n${text}\n\`\`\``;
 
 /** Open a page whose one reply is `fences` (`[lang, text]`). Resolves `{ page, posted, done }`. */
-async function openReply(chrome, server, fences, { width = 600, height = 900, theme = 'vscode-dark' } = {}) {
+async function openReply(chrome, server, fences, { width = 600, height = 900, theme = 'vscode-dark', tail = '' } = {}) {
   const t = new Transcript();
   t.user('draw');
-  t.text(fences.map(([lang, text]) => fence(lang, text)).join('\n\n'));
+  t.text(fences.map(([lang, text]) => fence(lang, text)).join('\n\n') + tail);
   const file = path.join(tempDir('test-canvas-'), 's.jsonl');
   fs.writeFileSync(file, t.text_());
   const stand = new StandIn({ file });

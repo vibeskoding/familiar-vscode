@@ -6,9 +6,9 @@ const { hasUnsafe, isNetworkPath } = require('./path-scan');
 const { cleanTitle } = require('./panel-protocol');
 const { diagramTitle } = require('./diagram-viewer');
 
-/** Source only, whatever the content looks like: markup, programs, scripts and plain text never render (2.0.0 scope, docs/rendering.md). */
+/** Source only, whatever the content looks like: programs, scripts and plain text never render (docs/rendering.md). */
 const SOURCE_ONLY = new Set([
-  'html', 'htm', 'xhtml', 'xht', 'js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx', 'go', 'py', 'pyw', 'rb', 'pl', 'php', 'lua',
+  'js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx', 'go', 'py', 'pyw', 'rb', 'pl', 'php', 'lua',
   'sh', 'bash', 'zsh', 'fish', 'ksh', 'ps1', 'psm1', 'bat', 'cmd', 'txt', 'log',
 ]);
 

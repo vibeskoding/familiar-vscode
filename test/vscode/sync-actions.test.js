@@ -112,15 +112,12 @@ test('a tab restored but not yet revived is closed by its title, only when exact
   }
 });
 
-test('the picture viewer and the preview panel of the session close with it, those of another stay', async () => {
+test('the viewer tab of the session closes with it, that of another stays', async () => {
   const t = setup({ rows: { sessions: [listed(1)] } });
   try {
-    t.panels.images.open({ n: 1, count: 1, load: async () => undefined, owner: panelSid(1) });
-    const image = t.fake.state.panels.at(-1);
     assert.equal(t.panels.preview.showBlock('b', { lang: 'mermaid', source: 'graph TD; A' }, panelSid(2)), true);
     const preview = t.fake.state.panels.at(-1);
     t.panels.sessionEvents.gone(panelSid(1), REASONS.deleted, { purge: true });
-    assert.equal(image.disposed, true);
     assert.equal(preview.disposed, false);
     t.panels.sessionEvents.gone(panelSid(2), REASONS.dismissed, { purge: false });
     assert.equal(preview.disposed, true);

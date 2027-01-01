@@ -14,7 +14,7 @@ const DURING = Object.freeze({ working: 'while the session was working', waiting
 const CLI_CODE = /^(E[A-Z]{2,20}|EXIT_\d{1,5}|UNKNOWN)$/;
 const MAX_FRAMES = 5;
 // The only files a frame may name. No function name is kept: a forged "at ..." line in an error message could plant text in it.
-const OWN_PATHS = '(?:dist\\/extension|dist\\/webview\\/(?:transcript|report|diagram-viewer|image-viewer)|media\\/panel\\/(?:panel|composer|composer-logic|cards|card-logic|history))\\.js';
+const OWN_PATHS = '(?:dist\\/extension|dist\\/webview\\/(?:transcript|report|diagram-viewer|preview)|media\\/panel\\/(?:panel|composer|composer-logic|cards|card-logic|history))\\.js';
 /** `dist/file.js:12`: what `framesOf` writes. */
 const FRAME = new RegExp(`^${OWN_PATHS}:\\d{1,7}$`);
 const OWN_FILE = new RegExp(`^\\/?(${OWN_PATHS})$`);

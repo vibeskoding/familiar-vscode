@@ -65,7 +65,6 @@ const { PreviewPanel } = require('./panel-preview');
 const { PlanReviewPanel } = require('./panel-plan');
 const { ReviewStore } = require('../core/plan-review');
 const { renderCsp } = require('../core/render-csp');
-const { ImageViewer } = require('./panel-image');
 const { PanelMenu } = require('./panel-menu');
 const { SessionFork } = require('./session-fork');
 const { findTab } = require('./panel-changes');
@@ -165,8 +164,6 @@ class ChatPanels {
     this.activeChanged = new vscode.EventEmitter();
     this.onDidChangeActive = this.activeChanged.event;
     this.bookmarks = new Bookmarks(context.globalState);
-    // The picture viewer: one separate tab beside the chat, reused for every picture (a sent one or an attached one).
-    this.images = new ImageViewer({ extensionPath: context.extensionPath });
     // The reply being written, read from the screen of a working session whose panel is visible (panel-stream.js).
     this.stream = new PanelStream({
       post: (entry, message) => this.post(entry, message),
@@ -183,12 +180,15 @@ class ChatPanels {
         return row && row.pid;
       },
     });
-    // The preview tab: a block of a reply, or a file a transcript names when a format draws it.
-    this.preview = new PreviewPanel({ extensionPath: context.extensionPath, openEditor: openFile, goneReason: async (sessionId) => this.goneReason && this.goneReason({ sessionId }) });
+    // The viewer tab: a picture, a block of a reply, or a file when a format draws it; one tab, reused for all of them.
+    this.preview = new PreviewPanel({
+      extensionPath: context.extensionPath, openEditor: openFile, walkOf: (entry) => this.transcripts.walkOf(entry),
+      goneReason: async (sessionId) => this.goneReason && this.goneReason({ sessionId }),
+    });
     const attachmentsDir = context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined;
     this.transcripts = new Transcripts({
       stream: this.stream,
-      images: this.images,
+      viewer: this.preview,
       attachmentsDir,
       open: { plan: (text, entry) => this.planReview.show(entry, text) },
       post: (entry, message) => this.post(entry, message),
@@ -214,6 +214,7 @@ class ChatPanels {
         this.menu.refreshDirs(entry).catch(NOOP);
         this.digest.onGrow(entry);
         this.composer.onGrow(entry);
+        this.preview.grown(entry.state.sessionId).catch(NOOP);
       },
     });
     // A rewind the transcript does not tell yet: made in the session's terminal, or in the panel.
@@ -305,7 +306,7 @@ class ChatPanels {
     this.composer = new PanelComposer({
       caps: this.caps,
       configDir,
-      images: this.images,
+      viewer: this.preview,
       status: new PanelStatus({
         panels: { post: (entry, message) => this.post(entry, message) },
         git: new GitInfo(gitOptions),
@@ -773,7 +774,6 @@ class ChatPanels {
     } else {
       this.closeUnrevived(sessionId);
     }
-    this.images.closeOf(sessionId);
     this.preview.closeOf(sessionId);
     this.planReview.closeOf(sessionId, purge);
     if (!purge) return;
@@ -1311,7 +1311,6 @@ class ChatPanels {
     this.preview.dispose();
     this.planReview.dispose();
     this.digest.dispose();
-    this.images.dispose();
     this.composer.dispose();
     if (this.caps) this.caps.dispose();
     if (this.planUsage) this.planUsage.dispose();

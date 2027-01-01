@@ -827,3 +827,64 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 **Source.** The screen the live reply reader already holds, one read when a turn ends, and one when a tab of a session at rest is opened or shown (the one-time read the mode menu uses, at most once a minute per session). Nothing is typed into the session and nothing is stored, also not in the saved copy of the chat. It is taken away when two reads of the reader, or one single read, show none, and with the session, its process, the login or the switch of the live reply.
 
 **Limits.** Linux and macOS, tested CLI versions. A band that takes more than 20 ms to understand is shown as drawn, whole. A change in the terminal while no reader runs shows at the next read. Buttons of a plugin only open the terminal; inputs are text. Done, running and failed marks differ by colour alone outside forced colours (the glyph is their name). The band is found up to 60 rows above the box and not above a prompt the CLI highlights; a plugin whose first row starts like a prompt or a reply is not found. Of the CLI's own notices under the band only the two seen are left out (the claude.ai connectors warning and the tmux focus notice); others show in the panel.
+
+## D-HTML. An HTML page is shown on request, with no script and no network (2027-01-01, owner)
+
+**Owner order.** "Kalo bisa html jg bisa di render." It replaces the "HTML never renders" of the security review of 2026-12-23. The source stays the default, as for `svg`.
+
+**Decision.** The page is the `srcdoc` of an `<iframe sandbox="">` inside the page that shows it (a reply's box, or the preview tab, so that the tool bar and the tab stay the same for every kind). Neither page's policy is widened.
+
+| Wall | Stops | Reads the source as markup |
+|---|---|---|
+| `sandbox=""`, no token (`renderers/html/frame.js`) | every script and handler, forms, popups, `meta refresh`, navigation of the page around it, its origin (so its storage and the VS Code API) | no |
+| The policy of the page around it, which a `srcdoc` document takes over (`default-src 'none'`) | every load and every navigation of the frame (`frame-src` falls back to `'none'`), so a link goes nowhere | no |
+| The frame's own policy, written in front of the source (`default-src 'none'; style-src 'nonce-…'; img-src data:; base-uri 'none'; form-action 'none'`) | the style sheets of the extension's own origin, which the outer policy allows | no |
+| Text renaming (`document.js` `framed`): the start tags `link`, `iframe`, `frame`, `fencedframe`, `portal`, `object`, `embed`, `set`, `animate`, `animateMotion`, `animateTransform` (an animation can set a link's address, so a drawing in a shown page does not move) and the attributes `ping`, `attributionsrc` and `href` (kept when it is `#…` or `data:`) | a TCP connection that Chrome opens although the policy then refuses the request (measured: preconnect, a nested frame's `src`, a pressed link's `href` and `ping`) | no |
+
+The first two walls and the renaming are tested with the parser step taken out (`test/page/html-preview.test.js`). The sandbox and policies alone do **not** keep the network quiet: without the renaming, `<link rel=preconnect>`, `<iframe src>` `ping` and a pressed link's `href` each opened a connection.
+
+**The parser step (`tidy`) is not a wall.** A `srcdoc` document may use a style only with the nonce of the outer page, so the page's `<style>` elements get the nonce and its `style` attributes become class rules of such an element; without that every page is unstyled. The browser's inert `DOMParser` does it, and removes scripts, handlers, addresses and loaders so that nothing is even tried. This is the one file exempt from the "no markup from content" gate tests; its result goes only into the frame.
+
+| Threat | Answer |
+|---|---|
+| Script, event handler, `javascript:` link | sandbox; handlers and `href` removed |
+| Remote picture, style sheet, `@import`, font, media, CSS `url()` | both policies; `src`, `poster`, `background`, `srcset` removed unless `data:image/` |
+| `meta refresh`, `base`, forms, nested frames, objects | sandbox and policies; removed or renamed |
+| Preconnect and DNS hints, `ping` | renamed; `x-dns-prefetch-control: off` |
+| Reaching the page around it, the VS Code API, other files | opaque origin, no script; nothing relative can load |
+| A huge document | no cap; O(nodes), equal `style` attributes share one rule |
+
+**What a page loses.** Scripts, remote and relative resources, web fonts (also `data:` ones: the outer policy has no `font-src`), links (the address stays in the tooltip), in-page anchors.
+
+**Layout.** In the preview tab the frame is laid out at 412 px (mobile) or 1280 px (desktop), so the page's media queries answer to it, and scaled into the tab: fitted to the width, never enlarged by Fit, zoomable. A tab of 640 px or more starts at desktop; the reader's choice holds while the tab is open. In a reply the frame is as wide as its box and 320 px high. A changed source replaces the frame, so the page starts at its top again (a frame without scripts cannot be asked where it was). A changed file, and a restored tab, are drawn again without a click: the click was for the block or file, and the walls are the same for its next content. The frame's isolation and its quiet network were measured in headless Chrome, not inside Visual Studio Code's own Chromium. In a reply the header of a shown page carries the HTML page mark, outside the frame, so a page cannot pass for a card of Familiar. No limit on size: the source is written into an inert document (`document.implementation.createHTMLDocument`, `document.write`) in pieces that shrink from 16 KB while a piece takes over 100 ms, and tidied in steps, so the panel keeps answering; after 5 s of working time the source is shown with the reason. A hand-written reader of HTML that refused shapes up front was dropped: it never agrees with the browser's parser. One count remains, read from the element: over 1,000 attributes on one element is refused, because removing them is quadratic in one step. `test/page/html-parse.test.js` holds this: pieces give the tree of one parse, the written document runs and loads nothing, and no step is longer than 1.5 s. Measured 2027-01-01 at load 34 on 16 cores: a real 1 MB page 0.6 s with no task over 50 ms; longest step for 100,000 nested `<b>` 257 ms, the same after `<!-->` 158 ms and after `--!>` 242 ms, 100,000 `<div/>` in a `foreignObject` 139 ms, 100,000 `<constructor>` 112 ms, 50,000 `<div><marquee></div>` 119 ms, 40,000 `<body>` attributes 104 ms (all stop at 5 s), 40,000 attributes on one element refused after 66 ms. A single `style` attribute is read by the browser in one step (1 MB: 7 s), so one over 256 KB is left out of the shown page. Wheel, drag and keys pressed over or inside the frame stay in the frame's document: zoom works there by the tool bar, and beside the page by wheel and keys; keeping the focus out would need a script or an overlay that stops the page from scrolling.
+
+| Rejected | Why |
+|---|---|
+| An own webview tab with `enableScripts: false` and its own policy | a second surface with no tool bar: no stepping, zoom or mobile button on it |
+| Widening the preview tab's policy with `style-src 'unsafe-inline'` or `frame-src` | loosens a webview policy |
+| A `data:` or `blob:` frame | takes the same policy as `srcdoc`, and needs `frame-src` |
+| The source as written, with only the policy in front of it | no style applies (no nonce), so the page is not what it looks like |
+| Sanitised nodes put into the page itself | untrusted markup inside our own document; one miss is a script in the webview |
+
+**Open.** Measured in headless Chrome; the connections Visual Studio Code's own Chromium opens were not measured inside the editor. For the security review: the renaming list is what was found by measuring, not a list a standard promises.
+
+## D-viewer. One viewer tab that steps through the whole chat (2027-01-01, owner)
+
+**Decision.** The separate image viewer tab is gone: pictures, drawn blocks and files open in the one viewer tab (`familiar.preview`), with one tool bar of icons (`src/webview/viewer-bar.js`). What the tab was opened from gives it a list (`src/vscode/preview-walk.js`): the whole chat, the folder of a file, or the pictures of the message being written.
+
+| Rule | How |
+|---|---|
+| Order and identity of a chat's list | The order of the chat (`src/core/preview-entries.js`); one file once, at its newest place; the same picture twice in a row once |
+| What is listed | Pictures sent; pictures in tool results (a picture a tool read from a path is that file, and the chat's copy once it is gone or outside the project); drawable fenced blocks of replies; files written by a tool or linked by a reply that are pictures or that a format draws. Paths only mentioned in prose, and Markdown tables, are not listed |
+| When it is built | When the viewer first asks, not when a chat opens; then only what was appended, and the last entry again. A rewind or a new file reads it anew |
+| Read-ahead | One entry each way is held, nothing else; never a file that waits for **Show** |
+| Outside the project | As for a reply's picture: the session's folders and Familiar's attachments show at once, anything else waits for **Show**, also when stepping |
+| Gone | Passed over with a quiet line and left out of the count |
+| Keys | Left and Right step unless the content takes them (a picture wider than the tab is panned, a tree or a field keeps them); Page Up and Page Down step from a picture |
+| One row | Buttons that do not fit go behind **⋯** from the right end; the two layouts of a page move together |
+
+**Why one tab.** Stepping from a picture to a diagram or a page keeps the tab, the bar and the place of its buttons; two tabs would need two bars and could not step into each other. The image viewer held nothing the preview tab could not draw.
+
+**Cost.** Building the list reads the transcript once, in batches of at most 8 MB with a turn for other work between them: O(bytes of the chat). A step is O(entries) to find the place plus the read of one entry. Space is O(entries plus the text of the drawable blocks).
+
+**Same as the mobile app.** Order older to newer, no wrap at the ends, one file once at its newest mention, the words **Show in chat** and "not found", one picture each way read ahead.

@@ -124,6 +124,18 @@ async function resolveTranscript(sessionId, { configDir, hint } = {}) {
 /** The tools whose calls change files the CLI can restore. */
 const FILE_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
 
+/** A path as the index holds it (the inside of a JSON string) read back, or undefined for a cut one. */
+function unescaped(path) {
+  if (!path) return undefined;
+  try {
+    return JSON.parse(`"${path}"`);
+  } catch {
+    return undefined;
+  }
+}
+
+const blocksOfDoc = (doc) => (doc && doc.message && Array.isArray(doc.message.content) ? doc.message.content.filter(Boolean) : []);
+
 class TranscriptSession {
   /** `file` is the transcript path; `cwd` the session folder (shown paths are relative to it); `alloc(n)` makes the read buffers of large records (a test seam that counts them). */
   constructor({ file, cwd, alloc = Buffer.alloc } = {}) {
@@ -541,6 +553,71 @@ class TranscriptSession {
   }
 
   /**
+   * What the viewer lists of the entries from `from` on (preview-entries.js), as `{ facts, next }`: the pictures of a prompt, the text of a
+   * reply, and the rows of a tool group with their files and pictures. A call reads at most TEXT_ENTRIES entries and about WINDOW_BYTES, so
+   * the host yields between calls; at least one entry is always read. O(bytes of the records read).
+   */
+  previewBatch(from) {
+    return this.locked(() => this.previewBatchNow(from));
+  }
+
+  async previewBatchNow(from) {
+    const ix = this.index;
+    const start = Math.max(0, Math.min(from, ix.size));
+    const facts = [];
+    let next = start;
+    let bytes = 0;
+    while (next < ix.size && next - start < TEXT_ENTRIES && (bytes < WINDOW_BYTES || next === start)) {
+      const { kind } = ix.entries[next];
+      const recs = ix.recordsOf(next);
+      bytes += recs.reduce((sum, r) => sum + ix.len[r], 0);
+      if (kind === E.USER) facts.push({ i: next, kind: 'user', pics: await this.promptPicturesOf(recs[0]) });
+      else if (kind === E.ASSISTANT || kind === E.LARGE) facts.push({ i: next, kind: 'assistant', text: items.fullText(E.ASSISTANT, await this.messageDocs(next)) || '' });
+      else if (kind === E.TOOLS) facts.push({ i: next, kind: 'tools', rows: await this.previewRows(recs) });
+      next += 1;
+    }
+    return { facts, next };
+  }
+
+  async promptPicturesOf(r) {
+    if (this.index.len[r] > MAX_IMAGE_RECORD_BYTES) return [];
+    const doc = (await this.readDocs([r])).get(r);
+    return doc ? images.promptPictures(doc) : [];
+  }
+
+  /** The tool calls of a group as `{ row, name, file, pics }`, `row` counted as the chat counts it. Results are parsed only when they hold a picture. */
+  async previewRows(recs) {
+    const ix = this.index;
+    const rows = [];
+    const uses = [];
+    let row = 0;
+    for (const r of recs) {
+      if (ix.kind[r] !== K.THINK && ix.kind[r] !== K.TOOLUSE) continue;
+      if (ix.kind[r] === K.TOOLUSE) {
+        const meta = ix.toolMeta.get(r) || {};
+        rows.push({ row, name: meta.name, file: unescaped(meta.path), pics: [] });
+        uses.push(r);
+      }
+      row += 1;
+    }
+    const results = recs.filter((r) => ix.kind[r] === K.TOOLRESULT && ix.len[r] <= MAX_IMAGE_RECORD_BYTES);
+    const pictured = await this.readDocs(results, (raw) => RESULT_PICTURE_HINT.test(raw));
+    if (!pictured.size) return rows;
+    const calls = await this.readDocs(uses.filter((r) => !ix.big[r]));
+    const byId = new Map();
+    uses.forEach((r, k) => {
+      for (const block of blocksOfDoc(calls.get(r))) if (/tool_use$/.test(block.type)) byId.set(block.id, rows[k]);
+    });
+    for (const doc of pictured.values()) {
+      for (const block of blocksOfDoc(doc)) {
+        const owner = block.type === 'tool_result' ? byId.get(block.tool_use_id) : undefined;
+        if (owner) owner.pics.push(...images.resultImageSources(block).map((source) => images.printOf(source.data)));
+      }
+    }
+    return rows;
+  }
+
+  /**
    * The messages of entries [from, to) for the chat history, as `{ items, next }`: `items` are `chat-text.itemOf` results (prompts, replies and typed
    * slash commands, in entry order) and `next` the entry to ask from next (a call reads at most TEXT_ENTRIES entries and TEXT_BYTES of records, so the
    * host yields between calls; at least one entry is always read). A record is read through `chat-read`, so a picture's bytes are never held. O(bytes read).
@@ -747,12 +824,8 @@ class TranscriptSession {
     const names = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
     const out = [];
     for (const meta of this.index.toolMeta.values()) {
-      if (!names.has(meta.name) || !meta.path) continue;
-      try {
-        out.push(JSON.parse(`"${meta.path}"`));
-      } catch {
-        // an escape the record did not complete (a cut path): skipped
-      }
+      const written = names.has(meta.name) ? unescaped(meta.path) : undefined;
+      if (written) out.push(written);
     }
     return out;
   }

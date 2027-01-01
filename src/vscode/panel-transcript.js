@@ -15,6 +15,7 @@ const { splitImageMentions, viewText } = require('../core/message-images');
 const panelProtocol = require('../core/panel-protocol');
 const { answerInOrder } = require('../core/clip-answer');
 const sentImage = require('../core/sent-image');
+const { isPosition } = require('../core/image-viewer');
 const { safeUrl } = require('../core/panel-links');
 const { editorLanguage } = require('../core/code-language');
 const { TranscriptSession, resolveTranscript } = require('../core/transcript-session');
@@ -27,6 +28,9 @@ const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 const { PanelMedia } = require('./panel-media');
+const { SessionWalk } = require('./preview-walk');
+const { sentPlace } = require('../core/preview-entries');
+const { formatFor } = require('../webview/renderers/registry');
 const { revealFolder } = require('./reveal-folder');
 
 const SAVED_MS = 3000;
@@ -55,11 +59,11 @@ class Transcripts {
    * (a Memento for the bookmarks), `beforeInit(entry, tx)` (awaited before a list is read for the page), `onInit(entry)` (called each time a page has been given its list), `chatKey(entry)` (the name of the chat's copy on the client), `onGrow(entry)` (called after new records were sent), `settle(entry, inputs, options)` (gives the waiting messages those inputs hold: panel-composer.js), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
    * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
-  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), beforeInit = NOOP, onInit = NOOP, chatKey = () => undefined, onGrow = NOOP, onText = NOOP, settle = () => ({ ids: [], done: NOOP }), open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS, attachmentsDir }) {
+  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), beforeInit = NOOP, onInit = NOOP, chatKey = () => undefined, onGrow = NOOP, onText = NOOP, settle = () => ({ ids: [], done: NOOP }), open = {}, undoMs = UNDO_MS, viewer, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS, attachmentsDir }) {
     this.loadTimeoutMs = loadTimeoutMs;
     this.home = home;
     this.stats = stats;
-    this.images = images;
+    this.viewer = viewer;
     this.attachmentsDir = attachmentsDir;
     this.undoMs = undoMs;
     this.post = post;
@@ -573,14 +577,47 @@ class Transcripts {
   }
 
   /**
-   * A click on a picture of a sent message: open it in the separate image viewer, with Previous and Next over the message's pictures. The viewer
-   * asks this host for each picture (`imageOf`, any size); the page sent two numbers only. Nothing opens for a position the message does not have.
+   * The list the viewer steps through for the chat tab `entry` (preview-walk.js), one per list the page holds, or undefined before there is
+   * one. It is read when the viewer first asks for it, never when the chat opens.
+   */
+  walkOf(entry) {
+    const tx = entry.tx;
+    if (!tx || !tx.inited) return undefined;
+    tx.walk ||= new SessionWalk({
+      session: tx.session,
+      owner: entry.state.sessionId,
+      own: this.attachmentsDir,
+      place: () => {
+        const place = this.placeOf(entry);
+        return { cwd: place.cwd, job: entry.state.cwd, home: place.home, trusted: this.trustedOf(entry, place) };
+      },
+      targets: (written) => this.targetsOf(written, this.placeOf(entry), entry),
+      sentPicture: (asked) => this.sentPicture(entry, asked),
+      drawable: (input) => {
+        const found = formatFor(input);
+        return Boolean(found && found.format.preview && found.format.trust !== 'never');
+      },
+      read: (file, trusted) => this.viewer.read(file, trusted),
+      message: (found) => {
+        if (!entry.panel || entry.disposed) return;
+        entry.panel.reveal(undefined, false);
+        this.post(entry, panelProtocol.message('transcript.reveal', { epoch: tx.session.epoch, item: found.item }));
+      },
+      back: () => entry.panel && entry.panel.reveal(undefined, false),
+    });
+    return tx.walk;
+  }
+
+  /**
+   * A click on a picture of a sent message: show it in the viewer tab, which steps through the whole chat from there. The viewer reads the
+   * bytes itself; the page sent two numbers only. Nothing opens for a position the message does not have.
    */
   async onView(entry, msg) {
     const tx = this.current(entry, msg);
-    if (!tx || !this.images) return;
+    if (!tx || !this.viewer) return;
     const count = await tx.session.imageCountOf(msg.item);
-    this.images.open({ n: msg.n, count, owner: entry.state.sessionId, load: (n) => tx.session.imageOf(msg.item, n, this.sentPicture(entry, true)), back: () => entry.panel && entry.panel.reveal(undefined, false) });
+    if (!isPosition(msg.n, count)) return;
+    await this.viewer.open(this.walkOf(entry), { kind: 'sent', item: msg.item, n: msg.n, key: sentPlace(msg.item, msg.n) });
   }
 
   async onCopy(entry, msg) {

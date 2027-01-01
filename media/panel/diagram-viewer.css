@@ -205,6 +205,107 @@ body.dgv {
   text-align: center;
 }
 
+/* The tool bar of the viewer tab: one row of icon buttons (viewer-bar.js), the size and hover of the composer's icon buttons. */
+.dgv-tools {
+  position: relative;
+  flex-wrap: nowrap;
+  gap: var(--familiar-ui-space-s);
+}
+
+.dgv-tools .dgv-group {
+  flex-wrap: nowrap;
+  gap: var(--familiar-ui-space-xs);
+}
+
+.dgv-tools .dgv-actions {
+  margin-inline-start: auto;
+}
+
+.dgv-tools .dgv-icon {
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  box-sizing: border-box;
+  min-width: var(--familiar-ui-icon-button);
+  height: var(--familiar-ui-icon-button);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-ui-control-radius);
+  color: var(--familiar-icon);
+}
+
+.dgv-tools .dgv-icon[hidden],
+.dgv-menu[hidden],
+.dgv-counter[hidden] {
+  display: none;
+}
+
+.dgv-tools .dgv-icon svg {
+  display: block;
+  width: var(--familiar-ui-icon);
+  height: var(--familiar-ui-icon);
+}
+
+.dgv-tools .dgv-icon[aria-pressed='true'] {
+  background: var(--familiar-pressed);
+  color: var(--familiar-accent);
+}
+
+.dgv-tools .dgv-icon[aria-disabled='true'] {
+  background: transparent;
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.dgv-tools .dgv-level {
+  min-width: calc(var(--familiar-ui-icon-button) * 1.5);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-ui-small-size);
+}
+
+/* "Previous" is the one chevron, turned. */
+.dgv-mirror svg {
+  transform: scaleX(-1);
+}
+
+.dgv-counter {
+  color: var(--familiar-muted);
+  font-size: var(--familiar-ui-small-size);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dgv-menu {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-end: var(--familiar-ui-space-s);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-ui-space-xs);
+  padding: var(--familiar-ui-space-xs);
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-ui-control-radius);
+  background: var(--familiar-widget-bg);
+}
+
+/* A quiet line: what was passed over while stepping. */
+.dgv-hint {
+  padding: var(--familiar-dgv-bar-pad);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-ui-small-size);
+}
+
+.dgv-hint:empty {
+  display: none;
+}
+
+/* What stands in for content: a file that is gone, or outside the project. */
+.prv-state {
+  color: var(--familiar-muted);
+}
+
 .dgv-note {
   padding: var(--familiar-dgv-bar-pad);
   color: var(--familiar-error);
@@ -279,8 +380,25 @@ body.dgv {
 }
 
 .dgv-stage.dgv-centered,
-.dgv-stage.dgv-picture {
+.dgv-stage.dgv-picture,
+.dgv-stage.dgv-framed {
   display: flex;
+}
+
+/* A framed page: the box has the size on screen (set by the script), the frame inside it has the layout size and is scaled into it. */
+.dgv-framed .rnd-html {
+  position: relative;
+  flex: none;
+  height: 100%;
+  margin-inline: auto;
+  overflow: hidden;
+}
+
+.dgv-framed .rnd-frame {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  transform-origin: 0 0;
 }
 
 /* A picture smaller than the stage sits in the middle (auto margins in a flex box stay safe when it is larger and scrolls). */

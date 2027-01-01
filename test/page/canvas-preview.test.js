@@ -39,7 +39,7 @@ for (const [title, message] of CASES) {
     try {
       const width = () => page.evaluate('document.querySelector(".dgv-stage img").getBoundingClientRect().width');
       const before = await width();
-      await page.evaluate('[...document.querySelectorAll(".dgv-button")].find((b) => b.textContent === "+" || /zoom in/i.test(b.textContent)).click(), true');
+      await page.evaluate('[...document.querySelectorAll(".dgv-button")].find((b) => /zoom in/i.test(b.getAttribute("aria-label"))).click(), true');
       await page.frames();
       assert.ok(await width() > before, 'zoomed in');
       assert.deepEqual(await page.evaluate('window.__csp.concat(window.__errors)'), []);

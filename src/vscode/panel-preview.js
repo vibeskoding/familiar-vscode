@@ -1,9 +1,11 @@
 'use strict';
-// The preview panel (an editor tab beside the chat): a fenced block of a reply (`preview.open` from the chat page's Full view, then
-// `preview.update` when its source changes) or a file a transcript names, drawn by the chat page's own formats with zoom, pan, fit, Show
-// source and Copy. One tab is reused. A file is read here (the page never names a path) and watched while it is on show, so the preview
-// follows it. A format that is source only, a binary file and anything no format claims is not previewed. Content is untrusted: the page
-// runs the policy of the chat page (core/render-csp.js) and this host takes only `ready`, `copy` and `edit` from it.
+// The viewer tab (an editor tab beside the chat): a picture, a fenced block of a reply (`preview.open` from the chat page's Full view, then
+// `preview.update` when its source changes) or a file, drawn by the chat page's own formats with zoom, pan, fit, Show source and Copy. One
+// tab is reused. What it was opened from gives it a list to step through (preview-walk.js): the whole chat, a folder, or the pictures of the
+// message being written; the neighbours are read ahead, one each way, and only those are held. A file is read here (the page never names a
+// path) and watched while it is on show, so the preview follows it. A format that is source only, a binary file that is no picture and
+// anything no format claims is not previewed. Content is untrusted: the page runs the policy of the chat page (core/render-csp.js) and this
+// host takes from it only `ready`, `step`, `allow`, `message`, `close`, `copy`, `clip`, `code.open` and `edit`.
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -20,6 +22,11 @@ const { isSourceOnly, restoredState, blockTitle } = require('../core/preview-vie
 const { cleanTitle, MAX_CLIP_CHARS } = require('../core/panel-protocol');
 const { isSessionId } = require('../core/ids');
 const { realpathNoShare } = require('../core/safe-path');
+const { pictureUrl } = require('../core/image-viewer');
+const { imageExtension } = require('../core/composer-attachments');
+const { blockPrint } = require('../core/preview-entries');
+const { FolderWalk } = require('./preview-walk');
+const { readPicture } = require('./reply-images');
 const { pagesOf } = require('../webview/renderers/drawio/source');
 const { formatFor } = require('../webview/renderers/registry');
 const { HEAD_CHARS } = require('../webview/renderers/detect');
@@ -66,6 +73,14 @@ async function assertFile(file) {
   if (!(await fs.promises.stat(file)).isFile()) throw new Error('not a file');
 }
 
+/** The `data:` address of a picture file. O(size). */
+async function urlOf(file, trusted) {
+  const found = await readPicture(await reach(file, trusted));
+  const url = found && pictureUrl(found.mime, found.data);
+  if (!url) throw new Error('not a picture');
+  return url;
+}
+
 /** The text of a file without a byte order mark. O(size). */
 async function textOf(file, trusted) {
   const real = await reach(file, trusted);
@@ -103,9 +118,14 @@ class PreviewPanel {
   /**
    * `extensionPath` is the folder of the extension; `openEditor(file)` opens a file in the editor and `openCode(text, language)` a code block;
    * `goneReason(sessionId)` says why a session is
-   * no longer there (undefined while it is); `copy` and `watch` are test seams.
+   * no longer there (undefined while it is); `walkOf(entry)` gives the list of a chat tab; `copy` and `watch` are test seams.
    */
-  constructor({ extensionPath, openEditor, goneReason = async () => undefined, copy = (text) => vscode.env.clipboard.writeText(text), watch = fs.watch, reloadMs = RELOAD_MS, openCode = openCodeDocument }) {
+  constructor({ extensionPath, openEditor, goneReason = async () => undefined, walkOf = () => undefined, copy = (text) => vscode.env.clipboard.writeText(text), watch = fs.watch, reloadMs = RELOAD_MS, openCode = openCodeDocument }) {
+    this.walkOf = walkOf;
+    this.walk = undefined;
+    this.at = undefined;
+    this.ahead = new Map();
+    this.seq = 0;
     this.extensionPath = extensionPath;
     this.openEditor = openEditor;
     this.openCode = openCode;
@@ -123,7 +143,7 @@ class PreviewPanel {
 
   /** Handle the chat page's `preview.*`. A block is named by its chat tab and its place there. */
   register(router) {
-    router.on('preview.open', (entry, msg) => this.showBlock(`${entry.key}|${msg.key}`, msg, entry.state.sessionId));
+    router.on('preview.open', (entry, msg) => this.showBlock(`${entry.key}|${msg.key}`, msg, entry.state.sessionId, this.walkOf(entry)));
     router.on('preview.update', (entry, msg) => this.updateBlock(`${entry.key}|${msg.key}`, msg.source));
     return this;
   }
@@ -133,11 +153,13 @@ class PreviewPanel {
     return vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) });
   }
 
-  /** Show a block. False, and nothing opens or changes, when no format draws it. */
-  showBlock(id, { lang, source, title }, session) {
+  /** Show a block, with `walk` the list of its chat. False, and nothing opens or changes, when no format draws it. */
+  showBlock(id, { lang, source, title }, session, walk = undefined) {
     // The page offers no preview for a fence without a language, so the host takes none.
     if (!lang || !drawable({ lang, head: source })) return false;
-    return this.show({ id, lang, source, session, name: '', title: title || blockTitle(lang, source, panelCopy.copy) });
+    const shown = this.use(walk, { id, lang, source, session, name: '', title: title || blockTitle(lang, source, panelCopy.copy) });
+    if (shown && walk) this.settle({ key: blockPrint(lang, source) }).catch(NOOP);
+    return shown;
   }
 
   updateBlock(id, source) {
@@ -148,14 +170,133 @@ class PreviewPanel {
   }
 
   /**
-   * Show `file` (an absolute path that was checked to be a file). `trusted` are the folders of the chat that names it, beside the user's
-   * own. Resolves false when it is not one to draw: the caller opens it in the editor.
+   * Show `file` (an absolute path that was checked to be a file), with the other files of its folder to step through. `trusted` are the
+   * folders that count beside the user's own. Resolves false when it is not one to draw: the caller opens it in the editor.
    */
-  async openFile(file, trusted = [], session = undefined) {
+  async openFile(file, trusted = []) {
     const content = await this.read(file, [...trusted, ...ownFolders()]);
-    return content !== undefined && this.show({ ...content, session });
+    if (content === undefined) return false;
+    const walk = new FolderWalk({ folder: path.dirname(file), drawable, read: (f, own) => this.read(f, [...own, ...ownFolders()]) });
+    const shown = this.use(walk, content);
+    if (shown) await this.settle({ key: `f:${file}` });
+    return shown;
   }
 
+  /** Show the entry `target` of `walk`, as the reader's click on it; one that is gone says so. */
+  async open(walk, target) {
+    this.seq += 1;
+    const mine = this.seq;
+    const found = await walk.load(target, { asked: true }).catch(() => undefined);
+    if (mine !== this.seq) return false;
+    const shown = this.use(walk, this.contentOf(target, found, walk.owner));
+    if (shown) await this.settle(target);
+    return shown;
+  }
+
+  /** What the tab shows for `entry`: its content, or the state that stands in for it. */
+  contentOf(entry, found, session) {
+    if (found && !found.ask && !found.unreadable) return { ...found, session };
+    const name = (found && (found.ask || found.unreadable)) || entry.label || '';
+    const state = found ? found.ask ? 'ask' : 'unreadable' : 'gone';
+    return { id: entry.key || entry.id || state, state, name, title: name || panelCopy.copy('prv.image'), lang: '', source: '', session };
+  }
+
+  /** Make `walk` the list of the tab and show `content`. */
+  use(walk, content) {
+    this.walk = walk;
+    this.at = undefined;
+    this.ahead.clear();
+    return this.show(content);
+  }
+
+  /** Find where the entry on show stands in its list, which is built now, and read its neighbours ahead. */
+  async settle(target) {
+    const { walk } = this;
+    if (!walk) return;
+    await walk.refresh();
+    if (this.walk !== walk) return;
+    const index = walk.indexOf(target.key);
+    this.at = index < 0 ? undefined : walk.entries[index].key;
+    this.navigate();
+    await this.readAhead();
+  }
+
+  /** Where the entry on show stands, or undefined for one that is in no list. */
+  position() {
+    const index = this.walk && this.at !== undefined ? this.walk.indexOf(this.at) : -1;
+    return index < 0 ? undefined : { at: index + 1, count: this.walk.entries.length, message: Boolean(this.walk.message && this.walk.entries[index].item !== undefined) };
+  }
+
+  navigate() {
+    this.post({ type: 'nav', nav: this.position() || null });
+  }
+
+  /** The chat of session `session` gained records: the count rises and the entry on show stays. */
+  async grown(session) {
+    const { walk } = this;
+    if (!walk || !this.panel || walk.owner !== session || this.at === undefined) return;
+    await walk.refresh();
+    if (this.walk !== walk) return;
+    this.navigate();
+    await this.readAhead();
+  }
+
+  /** Hold the content of the neighbours of the entry on show, one each way, and nothing else; never a file that waits for the reader. */
+  async readAhead() {
+    const { walk } = this;
+    const index = walk && this.at !== undefined ? walk.indexOf(this.at) : -1;
+    if (index < 0) return;
+    const near = [walk.entries[index - 1], walk.entries[index + 1]].filter(Boolean);
+    for (const key of this.ahead.keys()) if (!near.some((entry) => entry.key === key)) this.ahead.delete(key);
+    await Promise.all(near.filter((entry) => !this.ahead.has(entry.key)).map(async (entry) => {
+      const found = await walk.load(entry, { asked: false }).catch(() => undefined);
+      if (this.walk === walk && found && !found.ask && !found.unreadable) this.ahead.set(entry.key, found);
+    }));
+  }
+
+  /** One entry back (`by` -1) or on (1). Entries that are gone are passed with a quiet note; the ends stop. */
+  async step(by) {
+    const { walk } = this;
+    if (!walk || this.at === undefined) return;
+    this.seq += 1;
+    const mine = this.seq;
+    let note = '';
+    for (;;) {
+      const from = walk.indexOf(this.at);
+      const entry = from < 0 ? undefined : walk.entries[from + by];
+      if (!entry) break;
+      let held = this.ahead.get(entry.key);
+      // Content read ahead from a file that has gone since is not shown: the entry is loaded, and so found gone.
+      if (held && held.file && await fs.promises.access(held.file).then(() => false, () => true)) held = undefined;
+      const found = held || await walk.load(entry, { asked: false }).catch(() => undefined);
+      if (mine !== this.seq || this.walk !== walk) return;
+      if (found && !found.unreadable) {
+        this.at = entry.key;
+        this.show({ ...this.contentOf(entry, found, walk.owner), note });
+        if (held && found.file) await this.catchUp(found.file);
+        await this.readAhead();
+        return;
+      }
+      note = panelCopy.copy(found ? 'prv.unreadable' : 'prv.missing', { name: entry.label || panelCopy.copy('prv.image') });
+      walk.forget(entry.key);
+    }
+    if (note) this.post({ type: 'note', text: note });
+    this.navigate();
+  }
+
+  /** The reader's yes to a file outside the session's folders. */
+  async allow() {
+    const { walk } = this;
+    const index = walk && this.current && this.current.state === 'ask' ? walk.indexOf(this.at) : -1;
+    if (index < 0) return;
+    const entry = walk.entries[index];
+    this.seq += 1;
+    const mine = this.seq;
+    const found = await walk.load(entry, { asked: true }).catch(() => undefined);
+    if (mine === this.seq && this.walk === walk) this.show(this.contentOf(entry, found, walk.owner));
+  }
+
+  /** What `file` holds to draw, or undefined. */
   async read(file, trusted) {
     const name = path.basename(file);
     if (isSourceOnly(name)) return undefined;
@@ -166,6 +307,7 @@ class PreviewPanel {
       const real = await reach(file, trusted);
       await assertFile(real);
       const head = await headOf(real);
+      if (imageExtension(Buffer.from(head, 'latin1'))) return { ...shared, lang: '', source: '', url: await urlOf(file, trusted), load: urlOf };
       if (head.includes('\0') || !drawable({ name, head })) return undefined;
       return { ...shared, lang: '', source: await textOf(file, trusted), load: textOf };
     } catch {
@@ -240,12 +382,25 @@ class PreviewPanel {
     if (this.current && this.current.session === sessionId) this.dispose();
   }
 
-  /** `ready` from the page, `copy`, `edit`, and `clip` and `code.open` (the buttons inside a drawn notebook); anything else is dropped. */
+  /**
+   * `ready` from the page, `step` to a neighbour, `allow` a file outside the session's folders, `message` to go to where the entry comes
+   * from, `close` for Esc, `copy`, `edit`, and `clip` and `code.open` (the buttons inside a drawn notebook); anything else is dropped.
+   */
   onMessage(msg) {
     if (!msg || typeof msg !== 'object' || !this.current) return;
     if (msg.type === 'ready') {
       this.ready = true;
       this.send();
+    } else if (msg.type === 'step' && (msg.by === 1 || msg.by === -1)) {
+      this.step(msg.by).catch(NOOP);
+    } else if (msg.type === 'allow') {
+      this.allow().catch(NOOP);
+    } else if (msg.type === 'message' && this.position() && this.position().message) {
+      Promise.resolve(this.walk.message(this.walk.entries[this.walk.indexOf(this.at)])).catch(NOOP);
+    } else if (msg.type === 'close' && this.walk && this.walk.back) {
+      const { back } = this.walk;
+      this.dispose();
+      Promise.resolve(back()).catch(NOOP);
     } else if (msg.type === 'copy') {
       this.clip(this.current.source);
     } else if (msg.type === 'clip' && typeof msg.text === 'string' && msg.text.length <= MAX_CLIP_CHARS) {
@@ -266,8 +421,13 @@ class PreviewPanel {
 
   send() {
     if (!this.current) return;
-    const { id, lang, name, source, file, title, session } = this.current;
-    this.post({ type: 'show', id, lang, name, source, title, ...(file ? { file } : {}), ...(session ? { session } : {}) });
+    const { id, lang, name, source, file, title, session, url, state, note } = this.current;
+    this.post({
+      type: 'show', id, lang, name, source, title, nav: this.position() || null,
+      ...(file ? { file } : {}), ...(session ? { session } : {}), ...(url ? { url } : {}), ...(state ? { state } : {}), ...(note ? { note } : {}),
+    });
+    // A note is said once: a later redraw does not bring it back.
+    delete this.current.note;
   }
 
   /** A page that is not ready yet gets the content on its `ready`. */
@@ -282,7 +442,10 @@ class PreviewPanel {
     const name = path.basename(file);
     try {
       this.watcher = this.watch(path.dirname(file), { persistent: false }, (_event, changed) => {
-        if (changed && changed.toString() !== name) return;
+        if (changed && changed.toString() !== name) {
+          this.folderChanged();
+          return;
+        }
         clearTimeout(this.timer);
         this.timer = setTimeout(() => this.reload(file).catch(NOOP), this.reloadMs);
       });
@@ -292,25 +455,44 @@ class PreviewPanel {
     }
   }
 
+  /** A file came or went beside the one on show: the count of a folder's list follows. */
+  folderChanged() {
+    if (!this.walk || !this.walk.folderChanges || this.at === undefined) return;
+    clearTimeout(this.listTimer);
+    this.listTimer = setTimeout(() => this.settle({ key: this.at }).catch(NOOP), this.reloadMs);
+  }
+
   unfollow() {
+    clearTimeout(this.listTimer);
     clearTimeout(this.timer);
     if (this.watcher) this.watcher.close();
     this.watcher = undefined;
   }
 
-  /** Read the file on show again and send it (the page redraws only a changed text); a file that cannot be read is said to be gone. */
+  /** Send the file on show again when it changed after it was read ahead. */
+  async catchUp(file) {
+    const shown = this.current;
+    if (!shown || shown.file !== file) return;
+    const value = await shown.load(file, shown.trusted).catch(() => undefined);
+    const held = shown.url ? 'url' : 'source';
+    if (value === undefined || this.current !== shown || value === shown[held]) return;
+    shown[held] = value;
+    this.send();
+  }
+
+  /** Read the file on show again and send it (the page redraws only a changed one); a file that cannot be read is said to be gone. */
   async reload(file) {
     const shown = this.current;
     if (!shown || shown.file !== file) return;
-    let source;
+    let value;
     try {
-      source = await shown.load(file, shown.trusted);
+      value = await shown.load(file, shown.trusted);
     } catch {
       if (this.current && this.current.file === file) this.post({ type: 'gone' });
       return;
     }
     if (!this.current || this.current.file !== file) return;
-    this.current.source = source;
+    this.current[shown.url ? 'url' : 'source'] = value;
     this.send();
   }
 
@@ -321,6 +503,10 @@ class PreviewPanel {
     this.panel = undefined;
     this.ready = false;
     this.current = undefined;
+    this.walk = undefined;
+    this.at = undefined;
+    this.seq += 1;
+    this.ahead.clear();
   }
 
   dispose() {

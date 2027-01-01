@@ -1,0 +1,8 @@
+/* An HTML page in its frame. In a reply it follows the width of its box; the preview tab sizes and scales it (diagram-viewer.css). */
+
+.rnd-frame {
+  display: block;
+  width: 100%;
+  height: var(--familiar-dg-frame-height);
+  border: 0;
+}

@@ -164,7 +164,7 @@ test('every icon exists with a path, draws in currentColor, and is not a spark, 
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 50, 'eleven own glyphs of the command views (plug, hook, sliders, gauge, pulse, server, compress, forward, lock, list, rewind), the wrap glyph of a code block, our own help glyph of the Explain button, our own picture marker of the History list, three own glyphs of the queue item (bin, pencil, arrow up), our own decisions fork of the header button, five header icons and nineteen of the transcript, with the solid bookmark, rewind, our own message-log, our own checklist glyph of the task list button, the diagram expand and copy-sheets glyphs, our own quote glyph and our own two shields of the approvals button');
+  assert.equal(Object.keys(icons.ICONS).length, 56, 'our own phone of the HTML view, five own glyphs of the tool bar of the viewer (minus, fit, source, preview, monitor), eleven own glyphs of the command views (plug, hook, sliders, gauge, pulse, server, compress, forward, lock, list, rewind), the wrap glyph of a code block, our own help glyph of the Explain button, our own picture marker of the History list, three own glyphs of the queue item (bin, pencil, arrow up), our own decisions fork of the header button, five header icons and nineteen of the transcript, with the solid bookmark, rewind, our own message-log, our own checklist glyph of the task list button, the diagram expand and copy-sheets glyphs, our own quote glyph and our own two shields of the approvals button');
   for (const name of ['bookmark', 'history', 'add', 'ellipsis', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning', 'discard', 'bookmark-solid', 'message-log', 'expand', 'copy-sheets', 'quote']) assert.ok(icons.ICONS[name], name);
   assert.match(icons.svg('add'), /viewBox="0 0 16 16"/);
 });
@@ -176,7 +176,10 @@ test('the webview scripts read the version from the page, build no markup from m
   const files = fs.readdirSync(webviewDir, { recursive: true }).filter((f) => f.endsWith('.js'));
   const mediaDir = path.resolve(__dirname, '..', '..', 'media', 'panel');
   const mediaScripts = fs.readdirSync(mediaDir).filter((f) => f.endsWith('.js') && f !== 'panel.js').map((f) => read('media', 'panel', f));
-  const page = [...files.map((f) => read('src', 'webview', f)), ...mediaScripts, read('src', 'core', 'panel-boot.js')].join('\n');
+  // One file is exempt, by its path and for one use: the HTML view's parser, whose result becomes only the document of its sandboxed
+  // frame and never part of this page. The frame's sandbox and policy are the safety, not the parser (D-HTML; registry.test.js).
+  const framed = path.join('renderers', 'html', 'document.js');
+  const page = [...files.filter((f) => f !== framed).map((f) => read('src', 'webview', f)), ...mediaScripts, read('src', 'core', 'panel-boot.js')].join('\n');
   assert.match(header, /document\.body\.dataset\.protocol/);
   assert.doesNotMatch(header, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
   assert.doesNotMatch(page, /outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);

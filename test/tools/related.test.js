@@ -7,7 +7,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { tempDir, cleanup } = require('../core/helpers');
-const { select, resolveBase, releaseBase } = require('../../tools/test/related');
+const { select, partOf, resolveBase, releaseBase } = require('../../tools/test/related');
 const { windowsOf } = require('../e2e/run');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -152,6 +152,20 @@ test('the release base is the newest published v* tag strictly behind HEAD', () 
   assert.equal(releaseBase({ root: dir, published: (tag) => tag !== 'v1.10.0' }), shas[1], 'a refused release leaves its tag behind');
   assert.equal(releaseBase({ root: dir, published: () => false }), null);
   assert.equal(releaseBase({ root: dir, published: () => { throw new Error('no token'); } }), null);
+});
+
+test('the parts of a CI run hold every test exactly once, and a part that is not understood stops the run', () => {
+  const all = select({ changed: null });
+  for (const name of ['ci.yml', 'ci-macos.yml']) {
+    const yaml = read(`.github/workflows/${name}`);
+    const parts = /^ +part: \[(.+)\]$/m.exec(yaml)[1].split(', ').map((part) => partOf(all, part));
+    assert.deepEqual(parts.flatMap((part) => part.unit).sort(), [...all.unit].sort(), name);
+    assert.deepEqual(parts.flatMap((part) => part.page).sort(), [...all.page].sort(), name);
+    assert.match(yaml, /FAMILIAR_TEST_PART: \$\{\{ matrix\.part \}\}\n\s+run: npm run test:related\n/, name);
+  }
+  for (const unset of [undefined, '']) assert.deepEqual(partOf(all, unset), { unit: all.unit, page: all.page });
+  assert.deepEqual(partOf({ unit: ['u'], page: ['p'] }, 'page 2/3'), { unit: [], page: [] });
+  for (const wrong of ['page', 'units', 'page 0/3', 'page 4/3', 'page 1/0', 'page 1/3 ', 'page 1/3\n', 'unit, page 1/3']) assert.throws(() => partOf(all, wrong), /FAMILIAR_TEST_PART/, wrong);
 });
 
 test('every workflow that tests runs the related tests against a full history', () => {

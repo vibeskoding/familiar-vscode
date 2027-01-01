@@ -236,7 +236,9 @@ lock file: MIT (60), ISC (3), `MIT OR GPL-3.0-or-later` (jszip), `MIT AND Zlib` 
 
 ## CI
 
-`.github/workflows/ci.yml` has a second job, `e2e`, next to the unchanged `test-and-package` job.
+`.github/workflows/ci.yml` has a second job, `e2e`, next to the `test-and-package` job. That job runs in four parts at the same time on
+each system: the unit tests with the package, and the page tests in thirds (`FAMILIAR_TEST_PART` in `tools/test/related.js`), since those
+drive Chrome one file at a time.
 
 | Leg | VS Code | Blocks the run? | Why this leg |
 |---|---|---|---|
@@ -254,7 +256,7 @@ Choices and their reasons:
 - **`stable` leg on Linux only**, because the cost is one more download (about 350 MB, not cached since it moves) and about two minutes.
   The pinned version lives in `test/e2e/version.js`; CI reads it from there, so a bump is one edit.
 - **The three pinned legs block** (Familiar is verified on all three operating systems); only the moving `stable` leg does not.
-- **Hangs fail fast.** Every step has a bound: the E2E CI step 15 minutes, the whole run 12, the suite 5 (`FAMILIAR_E2E_SUITE_WATCHDOG_MS`
+- **Hangs fail fast.** Every step has a bound: the E2E CI step 15 minutes (18 on macOS and Windows), the whole run 20, the suite 13 (`FAMILIAR_E2E_SUITE_WATCHDOG_MS`
   shortens it to see the report), the reload check 3, the VS Code download 8, each DevTools call and each activation step in the suite.
   A hung suite prints `progress.log` (one line per stage), saves `hung-window.png`, asks the window to quit and exits 1; the run
   folder is uploaded. The first hosted macOS run printed nothing after the extension host started and ended in the 25 minute

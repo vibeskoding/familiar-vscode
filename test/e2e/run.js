@@ -42,10 +42,10 @@ const HEADLESS_ARG = '--ozone-platform=headless';
 // macOS: the fake home folder has no login keychain, and a runner has no one to answer a keychain prompt ("Code Safe Storage"),
 // so the mock keychain and the basic password store are used; no GPU, and no throttling of a window nobody looks at.
 const MACOS_ARGS = ['--use-mock-keychain', '--password-store=basic', '--disable-gpu', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
-// Bounds, so that a hang fails in minutes with its logs instead of ending in the CI job timeout. A normal run takes about
-// 7 min in all with the chat panel suites (the suite about 6 min, 2026-12-23).
+// Bounds, so that a hang fails in minutes with its logs instead of ending in the CI job timeout. The suite takes 6 to 8 min on Linux and
+// Windows, and passed 10 min on a hosted macOS runner with every test green (2027-01-01).
 // FAMILIAR_E2E_SUITE_WATCHDOG_MS shortens the suite bound, to see the hung-window report without a real hang.
-const SUITE_WATCHDOG_MS = Number(process.env.FAMILIAR_E2E_SUITE_WATCHDOG_MS) || 10 * 60 * 1000;
+const SUITE_WATCHDOG_MS = Number(process.env.FAMILIAR_E2E_SUITE_WATCHDOG_MS) || 13 * 60 * 1000;
 const RELOAD_WATCHDOG_MS = 3 * 60 * 1000;
 const RUN_WATCHDOG_MS = 20 * 60 * 1000;
 const DOWNLOAD_WATCHDOG_MS = 8 * 60 * 1000;

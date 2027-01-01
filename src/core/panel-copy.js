@@ -354,12 +354,10 @@ const COPY = Object.freeze({
   'dgv.zoomIn': 'Zoom in',
   'dgv.zoomOut': 'Zoom out',
   'dgv.fit': 'Fit',
-  'dgv.actual': '100%',
   'dgv.level': '{n}%',
   // The preview panel (an editor tab): a block of a reply or a file, drawn large. It shares the zoom strings above and the `render.` ones.
   'prv.title': 'Preview: {name}',
   'prv.edit': 'Open in editor',
-  'prv.actual': 'Actual size',
   'prv.showTree': 'Show tree',
   'prv.mobile': 'Mobile view',
   'prv.reveal': 'Show',
@@ -368,7 +366,7 @@ const COPY = Object.freeze({
   'prv.stage': 'Preview. Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%, drag a picture to pan.',
   'prv.sourceOnly': 'This type is shown as source only.',
   'prv.gone': 'The file is no longer there. This is its last content.',
-  // The separate image viewer (an editor tab beside the chat; it reuses the diagram panel's controls and their strings).
+  // The viewer tab's list: its buttons, its count and the states that stand in for a picture.
   'prv.image': 'Image',
   'prv.prev': 'Previous',
   'prv.next': 'Next',
@@ -379,6 +377,8 @@ const COPY = Object.freeze({
   'prv.more': 'More actions',
   'prv.zoomLevel': '{n}%, actual size',
   'prv.outside': '{name} is outside the project.',
+  'prv.linked': '{name} is a link that leads out of this folder.',
+  'prv.secret': '{name} may hold credentials.',
   'prv.missing': '{name}: not found',
   'prv.unreadable': '{name} cannot be shown.',
   'prv.imageGone': 'This image cannot be shown. Its file could not be read; it may have been deleted or cleaned up.',

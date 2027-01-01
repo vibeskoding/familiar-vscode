@@ -1080,12 +1080,9 @@ figure.code.rnd[data-view="source"] .rnd-mark {
   white-space: nowrap;
 }
 
-figure.code.rnd[data-view="preview"] {
-  padding-block-end: var(--familiar-ui-space-l);
-}
-
-figure.code.rnd[data-view="preview"] .code-head {
-  margin-block-end: var(--familiar-ui-space-l);
+/* The page fills the box to its edges on all sides, under the header; the box's lower corners round it. */
+figure.code.rnd[data-view="preview"] .rnd-frame {
+  border-radius: 0 0 calc(var(--familiar-tx-code-radius) - var(--familiar-divider-width)) calc(var(--familiar-tx-code-radius) - var(--familiar-divider-width));
 }
 
 .code-wrap[aria-pressed='true'] {

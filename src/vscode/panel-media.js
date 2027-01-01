@@ -10,7 +10,7 @@ const { toolPlace } = require('../core/preview-entries');
 const NOOP = () => {};
 
 class PanelMedia {
-  /** `host`: `current(entry, msg)` (the runtime of a message of the list the page holds), `post(entry, message)`, `placeOf(entry)`, `viewer` (the viewer tab, or undefined) and `walkOf(entry)` (the list it steps through). */
+  /** `host`: `current(entry, msg)` (the runtime of a message of the list the page holds), `post(entry, message)`, `placeOf(entry)`, `viewer` (the viewer tab, or undefined), `wholeItem(entry, tx, item)` and `walkOf(entry)` (the list it steps through). */
   constructor(host) {
     this.host = host;
   }
@@ -40,8 +40,9 @@ class PanelMedia {
   async onToolImageView(entry, msg) {
     const tx = this.host.current(entry, msg);
     if (!tx || !this.host.viewer) return;
-    const { item, row, n } = msg;
-    if (!isPosition(n, await tx.session.resultImageCount(item, row))) return;
+    const { row, n } = msg;
+    const item = await this.host.wholeItem(entry, tx, msg.item);
+    if (item === undefined || !isPosition(n, await tx.session.resultImageCount(item, row))) return;
     await this.host.viewer.open(this.host.walkOf(entry), { kind: 'tool', item, row, n, key: toolPlace(item, row, n) });
   }
 

@@ -136,6 +136,12 @@ function unescaped(path) {
 
 const blocksOfDoc = (doc) => (doc && doc.message && Array.isArray(doc.message.content) ? doc.message.content.filter(Boolean) : []);
 
+/** What the viewer needs of a record of a tool group: the id of each call, and the prints of the pictures of each result. */
+const viewedBlocks = (doc) => blocksOfDoc(doc).flatMap((block) => {
+  if (block.type === 'tool_result') return [{ of: block.tool_use_id, prints: images.resultImageSources(block).map((source) => images.printOf(source.data)) }];
+  return /tool_use$/.test(block.type) ? [{ id: block.id }] : [];
+});
+
 class TranscriptSession {
   /** `file` is the transcript path; `cwd` the session folder (shown paths are relative to it); `alloc(n)` makes the read buffers of large records (a test seam that counts them). */
   constructor({ file, cwd, alloc = Buffer.alloc } = {}) {
@@ -571,7 +577,7 @@ class TranscriptSession {
       const { kind } = ix.entries[next];
       const recs = ix.recordsOf(next);
       bytes += recs.reduce((sum, r) => sum + ix.len[r], 0);
-      if (kind === E.USER) facts.push({ i: next, kind: 'user', pics: await this.promptPicturesOf(recs[0]) });
+      if (kind === E.USER) facts.push({ i: next, kind: 'user', pics: await this.promptPicturesOf(recs[0]), bytes: ix.len[recs[0]] });
       else if (kind === E.ASSISTANT || kind === E.LARGE) facts.push({ i: next, kind: 'assistant', text: items.fullText(E.ASSISTANT, await this.messageDocs(next)) || '' });
       else if (kind === E.TOOLS) facts.push({ i: next, kind: 'tools', rows: await this.previewRows(recs) });
       next += 1;
@@ -585,7 +591,7 @@ class TranscriptSession {
     return doc ? images.promptPictures(doc) : [];
   }
 
-  /** The tool calls of a group as `{ row, name, file, pics }`, `row` counted as the chat counts it. Results are parsed only when they hold a picture. */
+  /** The tool calls of a group as `{ row, name, file, pics, bytes }` (`bytes`: the record of its pictures), `row` counted as the chat counts it. Results are parsed only when they hold a picture. */
   async previewRows(recs) {
     const ix = this.index;
     const rows = [];
@@ -601,20 +607,34 @@ class TranscriptSession {
       row += 1;
     }
     const results = recs.filter((r) => ix.kind[r] === K.TOOLRESULT && ix.len[r] <= MAX_IMAGE_RECORD_BYTES);
-    const pictured = await this.readDocs(results, (raw) => RESULT_PICTURE_HINT.test(raw));
-    if (!pictured.size) return rows;
-    const calls = await this.readDocs(uses.filter((r) => !ix.big[r]));
+    const pictured = (await this.viewedRecords(results, (raw) => RESULT_PICTURE_HINT.test(raw))).filter(([, blocks]) => blocks.some((block) => block.prints.length));
+    if (!pictured.length) return rows;
     const byId = new Map();
-    uses.forEach((r, k) => {
-      for (const block of blocksOfDoc(calls.get(r))) if (/tool_use$/.test(block.type)) byId.set(block.id, rows[k]);
-    });
-    for (const doc of pictured.values()) {
-      for (const block of blocksOfDoc(doc)) {
-        const owner = block.type === 'tool_result' ? byId.get(block.tool_use_id) : undefined;
-        if (owner) owner.pics.push(...images.resultImageSources(block).map((source) => images.printOf(source.data)));
+    const calls = await this.viewedRecords(uses.filter((r) => !ix.big[r]));
+    const rowOf = new Map(uses.map((r, k) => [r, rows[k]]));
+    for (const [r, blocks] of calls) for (const block of blocks) byId.set(block.id, rowOf.get(r));
+    for (const [r, blocks] of pictured) {
+      for (const block of blocks) {
+        const owner = byId.get(block.of);
+        if (!owner) continue;
+        owner.pics.push(...block.prints);
+        owner.bytes = ix.len[r];
       }
     }
     return rows;
+  }
+
+  /**
+   * `[record, viewedBlocks]` of `recs`, each record parsed once for an index: a group that grows is asked again and again. `test` tells
+   * from the raw line which records are worth parsing. O(bytes of the records not seen before).
+   */
+  async viewedRecords(recs, test) {
+    if (!this.viewed || this.viewed.index !== this.index) this.viewed = { index: this.index, blocks: new Map() };
+    const { blocks } = this.viewed;
+    const unseen = recs.filter((r) => !blocks.has(r));
+    const docs = await this.readDocs(unseen, test);
+    for (const r of unseen) blocks.set(r, viewedBlocks(docs.get(r)));
+    return recs.map((r) => [r, blocks.get(r)]);
   }
 
   /**

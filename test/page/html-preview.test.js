@@ -302,6 +302,30 @@ test('a huge page is shown whole', { skip }, async () => {
   }
 });
 
+/** The colour on screen at `x`, `y` of the page, as `[red, green, blue]`. */
+async function pixelAt(page, x, y) {
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip: { x, y, width: 1, height: 1, scale: 1 } });
+  return page.evaluate(`new Promise((done) => { const image = new Image(); image.onload = () => {
+    const pen = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
+    pen.drawImage(image, 0, 0); done([...pen.getImageData(0, 0, 1, 1).data].slice(0, 3)); }; image.src = 'data:image/png;base64,${data}'; })`);
+}
+
+for (const [what, source, colour] of [
+  ['a body background covers the window below a short page', '<body style="background: rgb(1, 2, 3)"><p>short</p></body>', [1, 2, 3]],
+  ['a page without a background is white in a dark theme', '<p>short</p>', [255, 255, 255]],
+]) {
+  test(`below the content, ${what}`, { skip }, async () => {
+    const { page } = await showHtml(source);
+    try {
+      const at = await page.evaluate("(() => { const r = document.querySelector('.dgv-stage iframe').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom - 20 }; })()");
+      await page.frames();
+      assert.deepEqual(await pixelAt(page, at.x, at.y), colour);
+    } finally {
+      await page.close();
+    }
+  });
+}
+
 test('a reply\'s html block starts at its source, shows the page on request under the chat\'s policy, and keeps Open in Editor', { skip }, async () => {
   const source = `<p style="color: rgb(0, 128, 0)">hello</p><script>parent.postMessage('ran', '*')</script><link rel="preconnect" href="${attacker.origin}"><img src="${attacker.origin}/chat.png">`;
   attacker.hits.length = 0;
@@ -318,6 +342,10 @@ test('a reply\'s html block starts at its source, shows the page on request unde
     assert.equal(await frame("getComputedStyle(document.querySelector('p')).color"), 'rgb(0, 128, 0)');
     assert.deepEqual(attacker.hits, []);
     const mark = `${figure}.querySelector('.code-head > .rnd-mark')`;
+    const insets = await page.evaluate(`(() => { const box = ${figure}.getBoundingClientRect(); const head = ${figure}.querySelector('.code-head').getBoundingClientRect();
+      const page = ${figure}.querySelector('iframe').getBoundingClientRect(); const edge = parseFloat(getComputedStyle(${figure}).borderLeftWidth);
+      return [page.left - box.left - edge, box.right - page.right - edge, page.top - head.bottom, box.bottom - page.bottom - edge].map((gap) => Math.round(gap)); })()`);
+    assert.deepEqual(insets, [0, 0, 0, 0], 'the page fills the box on all four sides');
     assert.deepEqual(await page.evaluate(`[${mark}.textContent, Boolean(${mark}.querySelector('svg')), ${mark}.getBoundingClientRect().width > 0]`), ['HTML page', true, true], 'the box says it is a page');
     assert.ok(await page.evaluate("document.getElementById('tx-scroller').scrollWidth - document.getElementById('tx-scroller').clientWidth") <= 0);
     assert.deepEqual(await page.evaluate('window.__errors'), []);

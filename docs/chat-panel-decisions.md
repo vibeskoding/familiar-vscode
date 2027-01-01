@@ -876,11 +876,12 @@ The first two walls and the renaming are tested with the parser step taken out (
 |---|---|
 | Order and identity of a chat's list | The order of the chat (`src/core/preview-entries.js`); one file once, at its newest place; the same picture twice in a row once |
 | What is listed | Pictures sent; pictures in tool results (a picture a tool read from a path is that file, and the chat's copy once it is gone or outside the project); drawable fenced blocks of replies; files written by a tool or linked by a reply that are pictures or that a format draws. Paths only mentioned in prose, and Markdown tables, are not listed |
-| When it is built | When the viewer first asks, not when a chat opens; then only what was appended, and the last entry again. A rewind or a new file reads it anew |
-| Read-ahead | One entry each way is held, nothing else; never a file that waits for **Show** |
+| When it is built | When the viewer first asks, not when a chat opens; then only what was appended, and the last entry again. A large chat that shows its end first is indexed to its start before it is listed. A rewind or a new file reads it anew |
+| Read-ahead | One entry each way is held, nothing else; never a file that waits for **Show**, and no file or transcript record above 16 MB (the step itself has no limit) |
 | Outside the project | As for a reply's picture: the session's folders and Familiar's attachments show at once, anything else waits for **Show**, also when stepping |
-| Gone | Passed over with a quiet line and left out of the count |
-| Keys | Left and Right step unless the content takes them (a picture wider than the tab is panned, a tree or a field keeps them); Page Up and Page Down step from a picture |
+| A folder's list | A link that leads out of the folder, and a file whose name says it holds credentials (the list of `copy-privacy.js`), wait for **Show** |
+| Gone | Passed over with a quiet line and left out of the count; a file comes back when its record is read again (the call that writes it is listed before it ends) |
+| Keys | Left and Right step unless the content takes them (a picture wider than the tab is panned, a tree or a field keeps them); Page Up and Page Down step from a picture. Presses made while a step is read are added up |
 | One row | Buttons that do not fit go behind **⋯** from the right end; the two layouts of a page move together |
 
 **Why one tab.** Stepping from a picture to a diagram or a page keeps the tab, the bar and the place of its buttons; two tabs would need two bars and could not step into each other. The image viewer held nothing the preview tab could not draw.

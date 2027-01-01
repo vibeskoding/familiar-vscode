@@ -25,7 +25,7 @@ const { realpathNoShare } = require('../core/safe-path');
 const { pictureUrl } = require('../core/image-viewer');
 const { imageExtension } = require('../core/composer-attachments');
 const { blockPrint } = require('../core/preview-entries');
-const { FolderWalk } = require('./preview-walk');
+const { AHEAD_BYTES, FolderWalk } = require('./preview-walk');
 const { readPicture } = require('./reply-images');
 const { pagesOf } = require('../webview/renderers/drawio/source');
 const { formatFor } = require('../webview/renderers/registry');
@@ -114,6 +114,9 @@ async function drawnExport(file, trusted) {
   }
 }
 
+/** The states that wait for the reader's button: outside the project, a link out of its folder, a sign-in file. */
+const HELD_STATES = new Set(['ask', 'linked', 'secret']);
+
 class PreviewPanel {
   /**
    * `extensionPath` is the folder of the extension; `openEditor(file)` opens a file in the editor and `openCode(text, language)` a code block;
@@ -126,6 +129,9 @@ class PreviewPanel {
     this.at = undefined;
     this.ahead = new Map();
     this.seq = 0;
+    this.uses = 0;
+    this.pressed = 0;
+    this.stepping = false;
     this.extensionPath = extensionPath;
     this.openEditor = openEditor;
     this.openCode = openCode;
@@ -174,8 +180,12 @@ class PreviewPanel {
    * folders that count beside the user's own. Resolves false when it is not one to draw: the caller opens it in the editor.
    */
   async openFile(file, trusted = []) {
+    this.seq += 1;
+    const mine = this.seq;
     const content = await this.read(file, [...trusted, ...ownFolders()]);
     if (content === undefined) return false;
+    // Something newer was asked for while the file was read: it stays on show.
+    if (mine !== this.seq) return true;
     const walk = new FolderWalk({ folder: path.dirname(file), drawable, read: (f, own) => this.read(f, [...own, ...ownFolders()]) });
     const shown = this.use(walk, content);
     if (shown) await this.settle({ key: `f:${file}` });
@@ -197,12 +207,17 @@ class PreviewPanel {
   contentOf(entry, found, session) {
     if (found && !found.ask && !found.unreadable) return { ...found, session };
     const name = (found && (found.ask || found.unreadable)) || entry.label || '';
-    const state = found ? found.ask ? 'ask' : 'unreadable' : 'gone';
+    let state = 'gone';
+    if (found) state = found.ask ? found.why || 'ask' : 'unreadable';
     return { id: entry.key || entry.id || state, state, name, title: name || panelCopy.copy('prv.image'), lang: '', source: '', session };
   }
 
   /** Make `walk` the list of the tab and show `content`. */
   use(walk, content) {
+    // A step or an open still being read was for what is replaced: it is dropped.
+    this.seq += 1;
+    this.uses += 1;
+    this.pressed = 0;
     this.walk = walk;
     this.at = undefined;
     this.ahead.clear();
@@ -213,8 +228,10 @@ class PreviewPanel {
   async settle(target) {
     const { walk } = this;
     if (!walk) return;
+    const mine = this.uses;
     await walk.refresh();
-    if (this.walk !== walk) return;
+    // Another content of the same list may have been put on show while it was built.
+    if (this.walk !== walk || this.uses !== mine) return;
     const index = walk.indexOf(target.key);
     this.at = index < 0 ? undefined : walk.entries[index].key;
     this.navigate();
@@ -249,45 +266,81 @@ class PreviewPanel {
     const near = [walk.entries[index - 1], walk.entries[index + 1]].filter(Boolean);
     for (const key of this.ahead.keys()) if (!near.some((entry) => entry.key === key)) this.ahead.delete(key);
     await Promise.all(near.filter((entry) => !this.ahead.has(entry.key)).map(async (entry) => {
-      const found = await walk.load(entry, { asked: false }).catch(() => undefined);
+      const found = await walk.load(entry, { asked: false, most: AHEAD_BYTES }).catch(() => undefined);
       if (this.walk === walk && found && !found.ask && !found.unreadable) this.ahead.set(entry.key, found);
     }));
   }
 
-  /** One entry back (`by` -1) or on (1). Entries that are gone are passed with a quiet note; the ends stop. */
-  async step(by) {
-    const { walk } = this;
-    if (!walk || this.at === undefined) return;
-    this.seq += 1;
-    const mine = this.seq;
+  /**
+   * The first entry still there from `places` entries before (negative) or after the one on show, as `{ entry, found, held, passed, note }`; `passed`
+   * are the keys found gone on the way. O(entries) plus a load for each entry passed.
+   */
+  async seek(walk, places, mine) {
+    const by = Math.sign(places);
+    // One reading of the list: what is passed leaves it after the search, so no place moves under it.
+    const { entries } = walk;
+    const from = walk.indexOf(this.at);
+    const passed = [];
     let note = '';
-    for (;;) {
-      const from = walk.indexOf(this.at);
-      const entry = from < 0 ? undefined : walk.entries[from + by];
-      if (!entry) break;
+    const first = Math.max(0, Math.min(entries.length - 1, from + places));
+    for (let i = first; from >= 0 && i !== from && entries[i] && mine === this.seq && this.walk === walk; i += by) {
+      const entry = entries[i];
       let held = this.ahead.get(entry.key);
       // Content read ahead from a file that has gone since is not shown: the entry is loaded, and so found gone.
       if (held && held.file && await fs.promises.access(held.file).then(() => false, () => true)) held = undefined;
       const found = held || await walk.load(entry, { asked: false }).catch(() => undefined);
-      if (mine !== this.seq || this.walk !== walk) return;
-      if (found && !found.unreadable) {
-        this.at = entry.key;
-        this.show({ ...this.contentOf(entry, found, walk.owner), note });
-        if (held && found.file) await this.catchUp(found.file);
-        await this.readAhead();
-        return;
-      }
+      if (found && !found.unreadable) return { entry, found, held: Boolean(held), passed, note };
       note = panelCopy.copy(found ? 'prv.unreadable' : 'prv.missing', { name: entry.label || panelCopy.copy('prv.image') });
-      walk.forget(entry.key);
+      passed.push(entry.key);
     }
-    if (note) this.post({ type: 'note', text: note });
-    this.navigate();
+    return { passed, note };
   }
 
-  /** The reader's yes to a file outside the session's folders. */
+  /** One entry back (`by` -1) or on (1). Presses made while one is being answered are added up and answered together. */
+  async step(by) {
+    if (!this.walk || this.at === undefined) return;
+    this.pressed += by;
+    if (this.stepping) return;
+    this.stepping = true;
+    try {
+      while (this.pressed) {
+        const places = this.pressed;
+        this.pressed = 0;
+        await this.move(places);
+      }
+    } finally {
+      this.stepping = false;
+    }
+  }
+
+  /** Go `places` entries back (negative) or on. Entries that are gone are passed with a quiet note; the ends stop. */
+  async move(places) {
+    const { walk } = this;
+    if (!walk || this.at === undefined) return;
+    this.seq += 1;
+    const mine = this.seq;
+    const { entry, found, held, passed, note } = await this.seek(walk, places, mine);
+    // What was found gone stays out, also when a newer step overtook this one.
+    if (passed.length) walk.forget(passed);
+    if (mine !== this.seq || this.walk !== walk) return;
+    if (!entry) {
+      // Everything from there on is gone: what lies between is one step away.
+      if (Math.abs(places) > 1) this.pressed += Math.sign(places);
+      if (note) this.post({ type: 'note', text: note });
+      this.navigate();
+      return;
+    }
+    this.at = entry.key;
+    this.show({ ...this.contentOf(entry, found, walk.owner), note });
+    if (held && found.file) await this.catchUp(found.file);
+    // Not awaited: the next press does not wait for the neighbours to be read.
+    this.readAhead().catch(NOOP);
+  }
+
+  /** The reader's yes to a file that waits for it. */
   async allow() {
     const { walk } = this;
-    const index = walk && this.current && this.current.state === 'ask' ? walk.indexOf(this.at) : -1;
+    const index = walk && this.current && HELD_STATES.has(this.current.state) ? walk.indexOf(this.at) : -1;
     if (index < 0) return;
     const entry = walk.entries[index];
     this.seq += 1;

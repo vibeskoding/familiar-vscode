@@ -5,4 +5,7 @@
   width: 100%;
   height: var(--familiar-dg-frame-height);
   border: 0;
+  /* A page that paints no background is white, whatever the theme: the scheme must be the framed document's for it to show through. */
+  color-scheme: light;
+  background: Canvas;
 }

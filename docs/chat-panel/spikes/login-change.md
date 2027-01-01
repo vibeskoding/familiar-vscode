@@ -62,6 +62,10 @@ gateways; CLI 2.1.357, the token case also on 2.1.348, with the same result.
 | The same, the name taken out of the file | The user's value, also at a respawn: the file is read at each start of the process |
 | A process that already runs | Keeps the removed token, whatever the file says |
 
+Familiar's own code, the extension activated over a fake editor (2.1.357, token removed): **New Session** (`--bg --settings <approval hook file>`) and the
+copy after **Fork** (`--resume <copy> --bg --name=… --settings <file of its folder>`) sent the stored login at their first message, while a plain `--bg`
+beside them still sent the removed token.
+
 Not measured: `CLAUDE_CODE_OAUTH_TOKEN`, provider flags, client certificates, macOS, Windows.
 
 ## What Familiar does with it

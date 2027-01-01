@@ -180,6 +180,7 @@ const COPY = Object.freeze({
   'cmp.note.mode.unread': 'The mode could not be read from the session. Try again',
   'cmp.note.mode.stray': 'The session may now be in {mode}. Pick a mode again',
   'cmp.note.mode.other': 'Another window is switching the mode',
+  'cmp.note.mode.unsent': 'Not sent: the session may be in a looser mode than you picked',
   'cmp.mode.hook': 'A hook on this computer answers requests for you',
   'cmp.note.mode.absent': 'This session does not offer that mode',
   'cmp.note.mode.lost': 'The mode could not be confirmed. Pick it again',

@@ -113,7 +113,7 @@ const MAX_BYPASS_SESSIONS = 200;
 const turnOver = (row) => Boolean(row) && !isWaiting(row) && !turnRunning(row) && row.row.status !== 'busy' && (row.state === 'done' || row.row.status === 'idle');
 /** The note for a switch that did not reach its mode, by the result of `walkTo`. */
 const WALK_NOTE = Object.freeze({ absent: 'cmp.note.mode.absent', stuck: 'cmp.note.mode', noLive: 'cmp.note.noLive', failed: 'cmp.note.mode' });
-const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });
+const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode', looser: 'cmp.note.mode.unsent' });
 
 /** How long a closed chat tab's process is waited for before the held tabs are read again (the listing still decides). */
 const TAB_EXIT_WAIT_MS = 6000;
@@ -1064,7 +1064,7 @@ class PanelComposer {
     if (result.status === 'refused') {
       if (!told) this.note(entry, REFUSED_NOTE[result.reason] || 'cmp.note.failed', result.reason === 'waiting' ? 'wait' : 'error');
     } else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
-    else if (result.status === 'failed') this.note(entry, 'cmp.note.failed');
+    else if (result.status === 'failed') this.note(entry, REFUSED_NOTE[result.reason] || 'cmp.note.failed');
     else return;
     if (refusal && result.reason === 'waiting') this.offerTerminal(entry);
     if (clientId && refusal) this.panels.post(entry, panelProtocol.message('input.refused', { clientId, reason: String(result.reason || result.status).slice(0, 20) }));
@@ -1420,8 +1420,7 @@ class PanelComposer {
     const sessionId = entry.state.sessionId;
     const composer = this.state(entry);
     const facts = composer.facts;
-    if (!sessionId || !this.active || !facts) return this.note(entry, 'cmp.note.noLive');
-    if (!facts.live) return this.note(entry, 'cmp.note.noLive');
+    if (!sessionId || !this.active || !facts || !facts.live) return this.note(entry, 'cmp.note.noLive');
     // As for Send: a page with a stale state must not press into a conversation that is open elsewhere.
     if (facts.readOnly) return this.note(entry, 'cmp.readonly', 'info', { client: facts.holder || copy('cmp.readonly.unknown') });
     if (this.stepping.has(sessionId)) return this.note(entry, 'mode.locked', 'info');

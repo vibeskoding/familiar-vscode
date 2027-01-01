@@ -66,6 +66,9 @@ function parseInit(output) {
   return undefined;
 }
 
+/** True when typing what `check` answered starts a turn: text, a skill or a prompt command, and /goal with its task. O(1). */
+const startsTurn = ({ name, cls }) => !name || cls === CLASS.MODEL || name === 'goal';
+
 /**
  * What typing `text` is: `{ ok: true }` for text, `{ ok: true, name, cls }` for a command (after trimming leading blanks). Always ok: nothing is
  * refused because of its name. `cls` `detach` (/exit, /quit) is closed by the panel and never written.
@@ -175,4 +178,4 @@ class CommandRegistry {
   }
 }
 
-module.exports = { CLASS, DETACH, DIALOG, TEXT, LIST_TTL_MS, LIST_RETRY_MS, classify, parseInit, check, CommandRegistry };
+module.exports = { CLASS, DETACH, DIALOG, TEXT, LIST_TTL_MS, LIST_RETRY_MS, classify, startsTurn, parseInit, check, CommandRegistry };

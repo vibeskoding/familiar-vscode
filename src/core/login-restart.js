@@ -3,16 +3,16 @@
 // `claude respawn` keeps it too (docs/chat-panel/spikes/login-change.md, CLI 2.1.357). Whether a session holds such a login, whether Familiar may start it
 // again before the next message, and with which arguments (no `vscode` import).
 const model = require('./model');
-const { CREDENTIAL_VARIABLES } = require('./login-env');
+const { LOGIN_VARIABLES } = require('./login-env');
 const { canStopSafely } = require('./tasks');
 
 /** What a job record's `providerEnv.CLAUDE_BG_SESSION_CREDENTIAL` says it was started with, and the variable that gave it. */
 const TOKEN_VARIABLE = Object.freeze({ 'env-token': 'ANTHROPIC_AUTH_TOKEN', 'env-key': 'ANTHROPIC_API_KEY', 'env-oauth': 'CLAUDE_CODE_OAUTH_TOKEN' });
 /**
- * Removed, these leave the session where it was, whatever its marker says: addresses, providers, the credentials no marker names, and custom headers, which
- * can carry the authorization (login-env.js).
+ * Removed, these leave the session where it was, whatever its marker says: addresses, providers, the credentials no marker names, and everything that
+ * belongs to a login, such as headers that carry the authorization, also when another login is set now (login-env.js).
  */
-const ALWAYS_HELD = Object.freeze([...CREDENTIAL_VARIABLES.filter((name) => !Object.values(TOKEN_VARIABLE).includes(name)), 'ANTHROPIC_CUSTOM_HEADERS']);
+const ALWAYS_HELD = Object.freeze(LOGIN_VARIABLES.filter((name) => !Object.values(TOKEN_VARIABLE).includes(name)));
 /** The launch flags a session keeps over a restart. `--settings` is left out: it can carry the old variables back in. */
 const KEPT_WITH_VALUE = Object.freeze(['--model', '--effort', '--permission-mode', '--add-dir', '--agent']);
 const KEPT_ALONE = Object.freeze(['--dangerously-skip-permissions', '--allow-dangerously-skip-permissions']);

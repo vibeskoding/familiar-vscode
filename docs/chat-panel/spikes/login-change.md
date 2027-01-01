@@ -53,7 +53,8 @@ No public command clears the stored gateway (`claude respawn --help` offers only
 ## Decided: what counts as left over in Visual Studio Code's environment
 
 What Familiar starts loses a login variable only when a session's shell passed it on (`CLAUDECODE` or `CLAUDE_CODE_SESSION_ID` is set) and the user
-settings do not set it now; a credential, provider or address takes the headers, certificates and identifiers with it (`core/login-env.js`). A variable the
+settings do not set it now; a credential, provider or address that was passed on takes the headers, certificates and identifiers with it, also when the
+settings now set that credential and address themselves (`core/login-env.js`). A variable the
 settings held once is not a reason by itself: without a marker it is as likely the user's own export. Claude Code sets `CLAUDECODE` in the shells, hooks,
 status line commands and stdio MCP servers it starts (https://code.claude.com/docs/en/env-vars, read 2027-01-01).
 

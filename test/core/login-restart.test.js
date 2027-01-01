@@ -19,7 +19,7 @@ test('a job holds an old login when its own credential, or an address, was remov
   assert.equal(holdsOldLogin(job('env-login'), removed(['ANTHROPIC_AUTH_TOKEN'])), false, 'it never used that token');
   assert.equal(holdsOldLogin(job('env-key'), removed(['ANTHROPIC_AUTH_TOKEN'])), false);
   for (const name of ['ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_VERTEX_BASE_URL', 'ANTHROPIC_FOUNDRY_API_KEY']) assert.equal(holdsOldLogin(job('env-login'), removed([name])), true, name);
-  assert.equal(holdsOldLogin(job('env-login'), removed(['ANTHROPIC_FOUNDRY_RESOURCE'])), false, 'a companion that carries nothing');
+  for (const name of ['ANTHROPIC_FOUNDRY_RESOURCE', 'CLAUDE_CODE_CLIENT_CERT']) assert.equal(holdsOldLogin(job('env-login'), removed([name])), true, `${name} stays with the session`);
   assert.equal(holdsOldLogin(job('env-token', '2027-01-01T12:00:00.000Z'), removed(['ANTHROPIC_AUTH_TOKEN'])), false, 'started after the removal');
   assert.equal(holdsOldLogin(job('env-token'), removed([])), false);
   for (const none of [undefined, {}, { createdAt: 'x' }]) assert.equal(holdsOldLogin(none, removed(['ANTHROPIC_BASE_URL'])), false);

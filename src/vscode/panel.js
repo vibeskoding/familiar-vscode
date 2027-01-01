@@ -87,7 +87,7 @@ const SYNC_LISTING_MS = 2500;
 const REVIVE_WAIT_MS = 1500;
 
 /** What the composer says when the plugin panel could not be worked, by the result of input-channel.js `showPanel` and `pressPanel`. */
-const PANEL_NOTE = Object.freeze({ waiting: ['plugin.waiting', 'wait'], gone: ['plugin.gone', 'info'], noLive: ['cmp.note.noLive'] });
+const PANEL_NOTE = Object.freeze({ waiting: ['plugin.waiting', 'wait'], gone: ['plugin.gone', 'info'], working: ['plugin.working', 'info'], noLive: ['cmp.note.noLive'] });
 /** Stub of the input channel (E4): sending `/add-dir <path>` to the live session. `available` is false until E4 replaces the stub. */
 const unavailableInput = Object.freeze({ available: false, addDir: async () => ({ status: 'unavailable' }) });
 /** Stub of the session starter: until the extension gives a real one (`panel-newchat.startSession`), New session stays disabled. */

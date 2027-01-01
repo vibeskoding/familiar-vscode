@@ -20,6 +20,7 @@ module.exports = {
   'attachment-refs': require('./attachment-refs'),
   'attach-ready': require('./attach-ready'),
   'attach-screen': require('./attach-screen'),
+  'cell-widths': require('./cell-widths'),
   'auto-compact': require('./auto-compact'),
   'auto-compact-claims': require('./auto-compact-claims'),
   'bookmark-reader': require('./bookmark-reader'),

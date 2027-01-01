@@ -495,7 +495,7 @@ test('security: a listing in flight from before a permission prompt is not trust
   const t = setup();
   try {
     const listed = [];
-    const source = new AgentsSource(() => 'claude', { runner: () => new Promise((resolve) => listed.push(resolve)) });
+    const source = new AgentsSource(() => 'claude', { runner: () => new Promise((resolve) => { listed.push(resolve); if (listed.length > 2) resolve(prompted); }) });
     t.input.agents = source;
     let reads = 0;
     const agentRow = t.input.agentRow.bind(t.input);
@@ -513,7 +513,6 @@ test('security: a listing in flight from before a permission prompt is not trust
     listed[1](working);
     await older;
     await new Promise((resolve) => setImmediate(resolve));
-    if (listed.length > 2) listed[2](prompted);
     assert.equal((await sending).status, 'refused');
     assert.deepEqual(t.created.flatMap((terminal) => terminal.sent), []);
   } finally {
@@ -537,4 +536,28 @@ test('a long input with emoji goes to the terminal in pieces that never split a 
   } finally {
     t.cleanup();
   }
+});
+
+test('a plugin\'s button is pressed only while its panel says what the user saw', async () => {
+  const f = require('../core/screen-fixture');
+  const { readScreen } = require('../../src/core/screen-reply');
+  const { readPanel } = require('../../src/core/plugin-panel');
+  const hook = installFake(createFake({ trusted: true }));
+  const { PanelInput } = require('../../src/vscode/input');
+  const showing = async (question) => {
+    const term = await f.terminal(['', `a mod${' '.repeat(52)}[-]`, question, '[ Yes ]  [ No ]', ...f.box(60)], { height: 20 });
+    await new Promise((resolve) => term.write('\u001b[?1003h\u001b[?1006h', resolve));
+    return term;
+  };
+  const seen = await showing('Deploy to staging?');
+  const { sign } = readPanel(readScreen(seen).rows, seen);
+  const press = (term) => PanelInput.prototype.pressPluginButton.call({
+    channel: { pressPanel: (_id, look) => look() },
+    boxScreen: async (_id, matchFor) => matchFor()(readScreen(term).rows, term.cols, term),
+  }, 'one', { label: 'Yes', n: 0, sign });
+  assert.deepEqual((await press(seen)).button, { col: 4, row: 4 });
+  const other = await press(await showing('Delete the production database?'));
+  assert.equal(other.button, undefined);
+  assert.notEqual(other.panel.sign, sign);
+  hook.uninstall();
 });

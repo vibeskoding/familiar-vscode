@@ -414,11 +414,11 @@ class PanelInput {
     return this.channel.showPanel(sessionId, () => this.screenPluginPanel(sessionId));
   }
 
-  /** Press the `n`-th button named `label` that a plugin drew (input-channel.js `pressPanel`). */
-  pressPluginButton(sessionId, { label, n }) {
+  /** Press the `n`-th button named `label` that a plugin drew, while its panel still says what the user saw (`sign`; input-channel.js `pressPanel`). */
+  pressPluginButton(sessionId, { label, n, sign }) {
     const match = (rows, _cols, term) => {
       const panel = readPanel(rows, term);
-      return panel === undefined ? undefined : { panel, button: buttonAt(rows, term, label, n) };
+      return panel === undefined ? undefined : { panel, button: panel && panel.sign === sign ? buttonAt(rows, term, label, n) : undefined };
     };
     return this.channel.pressPanel(sessionId, () => this.boxScreen(sessionId, () => match).catch(() => undefined));
   }

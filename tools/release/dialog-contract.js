@@ -5,7 +5,8 @@
 // the signature matches the session's unresolved call (and that no other request matches), writes the key the card would write, checks what
 // it did, and removes the session. A full passing run writes the record the release preflight requires (dialog-contract-record.js).
 // It needs an account token in the environment (ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN), Linux or macOS with
-// `script`, and it calls the model (haiku) once or twice per kind. It never reads or writes the user's own HOME.
+// `script`, and it calls the model (haiku) once or twice per kind. It never reads or writes the user's own HOME. The `panel` kind is no dialog
+// (dialog-contract-panel.js): it needs no token and calls no model.
 const cp = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -15,7 +16,8 @@ const { dialogReader } = require('../../src/core/dialog-reader');
 const { OpenCalls } = require('../../src/core/open-calls');
 const { sessionScreen } = require('../../src/core/session-screen');
 const { ANSWER_KEYS, rememberOption } = require('../../src/core/answer-keys');
-const { writeRecord, KINDS } = require('./dialog-contract-record');
+const { writeRecord, passes, KINDS } = require('./dialog-contract-record');
+const { panelCase } = require('./dialog-contract-panel');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const BASE = path.join(ROOT, '.cache', 'dialog-contract');
@@ -27,6 +29,8 @@ const WAIT_TRIES = 60;
 const POLL_MS = 2000;
 /** The wide attach has repainted the screen by then. */
 const ATTACH_MS = 1500;
+/** Wide enough that no row of a dialog wraps. */
+const WIDE = Object.freeze({ cols: 500, rows: 60 });
 const EFFECT_MS = 30000;
 /** The CLI sometimes writes the call to the transcript only after its dialog is answered; a card cannot exist then, so the case is run again. */
 const ATTEMPTS = 3;
@@ -65,6 +69,8 @@ const CASES = Object.freeze({
     proof: ({ cwd, error }) => !error && exists(cwd, 'notes.txt'),
   },
   multiline: { prompt: 'Use the Bash tool to run exactly this command, which has two lines:\necho one > a.txt\necho two > b.txt', key: ANSWER_KEYS.deny, proof: ({ cwd, error }) => error && !exists(cwd, 'a.txt') },
+  // No dialog: the plugin panel above the input box, its keys and its clicks. It drives its own session.
+  panel: { run: ({ bin, version }) => panelCase({ bin, version, base: BASE, attach: (...args) => typingAttach(bin, ...args), until, ranOn: (home) => ranOn(home, version) }) },
 });
 
 /** Why the transcript `text` is no run of `version`, or undefined: every record the CLI writes names the version that wrote it. O(text). */
@@ -92,9 +98,10 @@ function other(call) {
   return { ...call, input };
 }
 
-function environment() {
+/** The environment of the CLI; with `model`, an account token must be in it. */
+function environment({ model }) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|XDG_)/.test(k) || k === 'CLAUDE_CODE_OAUTH_TOKEN'));
-  if (!['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'].some((k) => env[k])) throw new Error('no account token in the environment');
+  if (model && !['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'].some((k) => env[k])) throw new Error('no account token in the environment');
   // The version under test stays the version under test.
   return Object.assign(env, { HOME, XDG_RUNTIME_DIR: path.join(HOME, 'run'), DISABLE_AUTOUPDATER: '1' });
 }
@@ -116,6 +123,13 @@ function ownProject(cwd) {
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   config.projects[cwd] = { hasTrustDialogAccepted: true };
   fs.writeFileSync(file, JSON.stringify(config), { mode: 0o600 });
+}
+
+/** Why the transcripts under the HOME `home` are no run of `version`, or undefined. O(text). */
+function ranOn(home, version) {
+  const projects = path.join(home, '.claude', 'projects');
+  const files = fs.readdirSync(projects).flatMap((dir) => fs.readdirSync(path.join(projects, dir)).map((file) => path.join(projects, dir, file)));
+  return wrongCli(files.filter((file) => file.endsWith('.jsonl')).map((file) => fs.readFileSync(file, 'utf8')).join('\n'), version);
 }
 
 /** The session's own transcript in the temporary HOME, or undefined; the product reads it and its sub-agents' files (open-calls.js). */
@@ -150,14 +164,15 @@ async function until(read, tries, ms) {
   return undefined;
 }
 
-/** The attach the panel types through (wide, attach-plan.js), on a pty whose input this test writes. */
-function typingAttach(bin, jobId, cwd, env) {
-  const launch = attachLaunch({ file: bin, args: ['attach', jobId] }, { cols: 500, rows: 60 });
+/** The attach the panel types through (attach-plan.js), on a pty whose input this test writes; `onData` gets what it draws. */
+function typingAttach(bin, jobId, cwd, env, { size = WIDE, onData } = {}) {
+  const launch = attachLaunch({ file: bin, args: ['attach', jobId] }, size);
   const { file, args } = launch;
   const command = [file, ...args].map(quote).join(' ');
   const argv = process.platform === 'darwin' ? ['-q', '/dev/null', '/bin/sh', '-c', command] : ['-qfec', command, '/dev/null'];
   const child = cp.spawn('/usr/bin/script', argv, { cwd, env: { ...env, ...launch.env, TERM: 'xterm-256color' }, detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
-  child.stdout.resume();
+  if (onData) child.stdout.on('data', onData);
+  else child.stdout.resume();
   child.stdin.on('error', () => {});
   return {
     write: (bytes) => child.stdin.write(bytes),
@@ -184,6 +199,7 @@ async function keepScreen({ kind, version, call, screen, sessionId }) {
 async function runCase(kind, context) {
   const { bin, env, version, cli, rows } = context;
   const shape = CASES[kind];
+  if (shape.run) return shape.run(context);
   const cwd = path.join(BASE, 'work', `${kind}-${process.pid}`);
   fs.mkdirSync(cwd, { recursive: true });
   if (shape.ownProject) ownProject(cwd);
@@ -236,13 +252,13 @@ function argument(name) {
 
 async function main() {
   const bin = path.resolve(argument('--cli') || cp.execFileSync('which', ['claude'], { encoding: 'utf8', timeout: CLI_TIMEOUT_MS }).trim());
-  const env = environment();
+  const only = argument('--only');
+  const kinds = only ? only.split(',').filter((k) => Object.prototype.hasOwnProperty.call(CASES, k)) : KINDS;
+  const env = environment({ model: kinds.some((kind) => !CASES[kind].run) });
   prepareHome();
   const cli = (args, cwd) => cp.execFileSync(bin, args, { env, cwd: cwd || BASE, encoding: 'utf8', timeout: CLI_TIMEOUT_MS });
   const version = cli(['--version']).trim().split(' ')[0];
   const context = { bin, env, version, cli, rows: () => JSON.parse(cli(['agents', '--json', '--all'])) };
-  const only = argument('--only');
-  const kinds = only ? only.split(',').filter((k) => Object.prototype.hasOwnProperty.call(CASES, k)) : KINDS;
   const results = {};
   for (const kind of kinds) {
     for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
@@ -251,7 +267,7 @@ async function main() {
     }
     console.log(`${version} ${kind}: ${results[kind]}`);
   }
-  const passed = kinds.every((kind) => results[kind] === 'pass');
+  const passed = kinds.every((kind) => passes(kind, results[kind]));
   if (passed && !only) writeRecord(version, results);
   process.exitCode = passed ? 0 : 1;
 }

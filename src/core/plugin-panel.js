@@ -10,7 +10,8 @@
 // in the extension host on every repaint, so no pattern here may backtrack and one band has a time budget. O(characters of the band).
 const { inputBoxTop, aboveBand } = require('./screen-reply');
 const { visibleLine } = require('./visible-text');
-const { wcwidth } = require('./cell-widths');
+const { columnsOf: widthOf } = require('./cell-widths');
+const { refKey } = require('./image-ref');
 
 const MARK = '[-]';
 /** What the CLI says in the band's place, in its secondary colour, when the panel is hidden there (2.1.357), with the keys that show it. */
@@ -26,9 +27,10 @@ const EDGE_NOTICE = /\d% until auto-compact|Checking for updates…|✘ Auto-upd
 /** Such a row ends this near the edge at least: the emulator counts an emoji one column narrower than the CLI. */
 const NOTICE_EDGE = 4;
 const MAX_SUMMARY_CHARS = 400;
-/** The time a band may take to understand, twice: the first read of a host that just started or is busy is slow. Past both it is shown as drawn. */
+/** The time a band may take to understand: the first read of a host that just started or is busy is slow. */
 const BUDGET_MS = 120;
-const TRIES = 2;
+/** So many reads in a row may run out of it; then the band is shown as drawn. */
+const MAX_LATE = 3;
 
 // ---------- 1 read ----------
 
@@ -338,9 +340,6 @@ function runOf(lines, from, match, least) {
 
 const levelOf = (text) => Math.floor((text.length - text.trimStart().length) / 2);
 
-/** The columns `text` takes: what stands after an emoji starts where the CLI put it. O(length). */
-const widthOf = (text) => [...text].reduce((n, c) => n + wcwidth(c.codePointAt(0)), 0);
-
 /** `[{ at, text }]`: the cells of a row, cut at runs of two blanks or more, each with the column it starts in. O(length). */
 function cellsAt(text) {
   let at = 0;
@@ -612,23 +611,18 @@ function visible(value) {
 
 /**
  * `[{ kind, ... }]` of the rows `lines` (`{ text, ansi, bold }`) of a band `width` columns wide, in order; rows of no shape that follow each other
- * are one `drawn` block, and so is the whole band when it takes longer than `budgetMs` each time it is tried.
+ * are one `drawn` block. Undefined when it takes longer than `budgetMs`.
  */
-function understand(lines, { now = () => performance.now(), budgetMs = BUDGET_MS, width = Infinity } = {}) {
-  for (let i = 0; i < TRIES; i += 1) {
-    const blocks = blocksOf(lines, now, now() + budgetMs, width);
-    if (blocks) return blocks;
-  }
-  return [asDrawn(lines)].filter(Boolean);
-}
+const understand = (lines, options) => placedBlocks(lines, options)?.map(({ block }) => block);
 
-/** The blocks of `understand`, undefined when `deadline` passes first. */
-function blocksOf(lines, now, deadline, width) {
-  const blocks = [];
+/** The blocks of `understand`, each as `{ block, from }` with the row it starts in. */
+function placedBlocks(lines, { now = () => performance.now(), budgetMs = BUDGET_MS, width = Infinity } = {}) {
+  const deadline = now() + budgetMs;
+  const placed = [];
   let drawn = [];
   const flush = () => {
     const block = asDrawn(drawn);
-    if (block) blocks.push(block);
+    if (block) placed.push({ block, from: 0 });
     drawn = [];
   };
   const seen = { tableEnd: 0 };
@@ -638,15 +632,15 @@ function blocksOf(lines, now, deadline, width) {
     const end = found ? found.end : i + 1;
     if (found && !found.failed && addsUp(found) && !styleSays(found.styled || lines.slice(i, end))) {
       flush();
-      blocks.push(visible(found.block));
+      placed.push({ block: visible(found.block), from: i });
     } else for (let k = i; k < end; k += 1) drawn.push(lines[k]);
     i = end;
   }
   flush();
   // A first line of words with something else under it names what follows, bold or not.
-  const [first, second] = blocks;
-  if (first?.kind === 'text' && !first.label && second && second.kind !== 'text') blocks[0] = { kind: 'heading', text: first.text };
-  return blocks;
+  const [first, second] = placed.map(({ block }) => block);
+  if (first?.kind === 'text' && !first.label && second && second.kind !== 'text') placed[0].block = { kind: 'heading', text: first.text };
+  return placed;
 }
 
 /** The one line a folded panel shows: the last row with words, the cells of a table row one after the other. */
@@ -670,8 +664,15 @@ function briefOf(blocks, text) {
 const isAtEdge = ({ text }, width) => text.startsWith('  ') && widthOf(text) >= width - NOTICE_EDGE;
 /** True for a row of the CLI's own. */
 const isNotice = (row, width) => CLI_NOTICE.test(row.text) || (isAtEdge(row, width) && EDGE_NOTICE.test(row.text));
-/** The cell (from 1) of column `col` in row `y` (from 0), where the CLI takes clicks. */
-const cellAt = (term, col, y) => (term.modes.mouseTrackingMode === 'none' ? undefined : { col, row: y + 1 });
+/** What the CLI writes under the input box (rule `box`) or above it while a turn runs. */
+const INTERRUPT = /\besc to interrupt\b/;
+const WORKING_ROW = /^[·✢✳✶✻✽*] \S.*…/;
+const isWorking = (rows, box) => rows.some(({ text }, y) => (y > box ? INTERRUPT : WORKING_ROW).test(text));
+/**
+ * The cell (from 1) of column `col` in row `y` (from 0) for one click, undefined where the CLI takes none or while a turn runs: a click chooses
+ * the option of a permission dialog it lands on (2.1.357, 2027-01-01), and a turn can open one between the look and the click.
+ */
+const cellAt = (rows, term, box, col, y) => (term.modes.mouseTrackingMode === 'none' || isWorking(rows, box) ? undefined : { col, row: y + 1 });
 
 /**
  * The panel the CLI hides, or null when the row above the input box (rule `box`) does not say so, whatever the CLI writes at the right edge
@@ -681,8 +682,11 @@ function hiddenIn(rows, term, box) {
   const width = rows[box].text.length;
   const y = rows.slice(0, box).findLastIndex((above) => above.text && !isNotice(above, width) && !isAtEdge(above, width));
   const [said, keys] = (y >= 0 && rows[y].tone === 'grey' && HIDDEN.exec(rows[y].text)) || [];
-  return said ? { blocks: [], shut: keys === SHOW_KEYS ? 'keys' : 'other', at: cellAt(term, HIDDEN_COLUMN, y) } : null;
+  return said ? { blocks: [], shut: keys === SHOW_KEYS ? 'keys' : 'other', at: cellAt(rows, term, box, HIDDEN_COLUMN, y) } : null;
 }
+
+/** A short key of the words of a band, figures, marks and spinners aside: equal while it says the same. O(length). */
+const signOf = (lines) => refKey(lines.map((line) => line.text.replace(/\P{L}+/gu, '')).join(''));
 
 /** The rows of the band whose first row is `top`, above the input box (rule `box`), styled. */
 function bandOf(rows, term, top, box) {
@@ -697,11 +701,13 @@ function bandOf(rows, term, top, box) {
 
 /**
  * A reader of the plugin panel of one screen after another: `(rows, term)`, `rows` as screen-reply.js gives them for the terminal `term`, gives
- * `{ blocks, brief }`; `{ blocks: [], shut, at }` when the CLI hides the panel; null when the input box is there and nothing is drawn above it;
- * undefined when the screen shows no box, so nothing can be told. A band whose rows are the ones of last time is not understood again.
+ * `{ blocks, brief, sign }` (`signOf`); `{ blocks: [], shut, at }` when the CLI hides the panel; null when the input box is there and nothing is drawn above it;
+ * undefined when the screen shows no box, so nothing can be told. A band whose rows are the ones of last time is not understood again. One that
+ * could not be understood in time changes nothing and is tried again at the next look, `patience` times in a row at most; then it is shown as drawn.
  */
-function panelReader({ read = understand } = {}) {
+function panelReader({ read = understand, patience = MAX_LATE } = {}) {
   let last;
+  let late = 0;
   let panel = null;
   return (rows, term) => {
     const box = inputBoxTop(rows, term.cols);
@@ -711,16 +717,20 @@ function panelReader({ read = understand } = {}) {
     const lines = bandOf(rows, term, top, box);
     const key = lines.map((line) => line.ansi).join('\n');
     if (key !== last) {
+      const told = read(lines, { width: term.cols });
+      late = told ? 0 : late + 1;
+      if (!told && late < patience) return panel ?? undefined;
       last = key;
-      const blocks = read(lines, { width: term.cols });
-      panel = blocks.length ? { blocks, brief: briefOf(blocks, summaryOf(lines)) } : null;
+      late = 0;
+      const blocks = told || [asDrawn(lines)].filter(Boolean);
+      panel = blocks.length ? { blocks, brief: briefOf(blocks, summaryOf(lines)), sign: signOf(lines) } : null;
     }
     return panel;
   };
 }
 
-/** The plugin panel of one screen, as a `panelReader` gives it. */
-const readPanel = (rows, term) => panelReader()(rows, term);
+/** The plugin panel of one screen, as a `panelReader` gives it. There is no next look, so one that runs out of time is tried once more at once. */
+const readPanel = (rows, term) => panelReader({ read: (lines, options) => understand(lines, options) || understand(lines, options), patience: 1 })(rows, term);
 
 /** `[{ label, col, y }]` of the drawn buttons in row `y` of the screen, `text` being the row. O(length). */
 function buttonsIn(text, y) {
@@ -733,22 +743,21 @@ function buttonsIn(text, y) {
 }
 
 /**
- * The cell `{ col, row }` (from 1) of the `n`-th button named `label` among those the panel shows, undefined when this screen has none such or
- * takes no clicks. The buttons are the ones `understand` tells, found again row by row: a row that only looks like one is passed over.
+ * The cell `{ col, row }` (from 1) of the `n`-th button named `label` among those the panel shows, undefined when this screen has none such, null
+ * when it is not to be clicked now (`cellAt`). Only the buttons `understand` tells count, in the rows it read them from: one that is shown as drawn is none.
  */
 function buttonAt(rows, term, label, n) {
   const box = inputBoxTop(rows, term.cols);
   const top = box < 0 ? box : aboveBand(rows, box);
   if (top === box) return undefined;
   const lines = bandOf(rows, term, top, box);
-  const told = understand(lines, { width: term.cols }).flatMap((block) => (block.kind === 'buttons' ? block.labels : []));
-  const places = [];
-  lines.forEach((line, i) => {
-    const found = buttonsIn(line.text, top + i);
-    if (found.length && found.every((button, k) => button.label === told[places.length + k])) places.push(...found);
+  const places = (placedBlocks(lines, { width: term.cols }) || []).filter(({ block }) => block.kind === 'buttons').flatMap(({ block, from }) => {
+    const found = [];
+    for (let i = from; found.length < block.labels.length; i += 1) found.push(...buttonsIn(lines[i].text, top + i));
+    return found;
   });
-  const place = places.length === told.length ? places.filter((button) => button.label === label)[n] : undefined;
-  return place && cellAt(term, place.col, place.y);
+  const place = places.filter((button) => button.label === label)[n];
+  return place && (cellAt(rows, term, box, place.col, place.y) ?? null);
 }
 
 module.exports = { panelReader, readPanel, buttonAt, understand };

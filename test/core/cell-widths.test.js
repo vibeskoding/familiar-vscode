@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Terminal } = require('@xterm/headless');
-const { countAsCli, wcwidth } = require('../../src/core/cell-widths');
+const { countAsCli, columnsOf, wcwidth } = require('../../src/core/cell-widths');
 const { readScreen } = require('../../src/core/screen-reply');
 
 async function shown(...writes) {
@@ -31,6 +31,17 @@ test('a table drawn narrower leaves nothing of the wider one behind', async () =
 
 test('a sign made an emoji by its selector, a joined emoji and an accent keep what follows in its column', async () => {
   assert.equal(await shown('⚠️ 1', '\x1b[4G2'), '⚠️ 2');
-  assert.equal(await shown('👩\u200d 1', '\x1b[4G2'), '👩\u200d 2');
+  assert.equal(await shown('👩\u200d💻 1', '\x1b[4G2'), '👩\u200d💻 2');
+  assert.equal(await shown('👨\u200d👩\u200d👧 1', '\x1b[4G2'), '👨\u200d👩\u200d👧 2');
+  assert.equal(await shown('🇮🇩 1', '\x1b[4G2'), '🇮🇩 2');
   assert.equal(await shown('e\u0301 1', '\x1b[3G2'), 'e\u0301 2');
+});
+
+test('the columns of a text are those the emulator counts', async () => {
+  for (const text of ['plain', '✅ 13 · 🔄 6', '⚠️ x', '👩\u200d💻 and 👨\u200d👩\u200d👧', '🇮🇩🇯🇵', 'e\u0301', '漢字', 'a\u200db', '👍🏽', '']) {
+    const term = countAsCli(new Terminal({ cols: 60, rows: 2, scrollback: 0, allowProposedApi: true }));
+    await new Promise((resolve) => term.write(text, resolve));
+    assert.equal(columnsOf(text), term.buffer.active.cursorX, JSON.stringify(text));
+    term.dispose();
+  }
 });

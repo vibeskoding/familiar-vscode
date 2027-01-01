@@ -14,6 +14,7 @@
 // A mod of the CLI may draw a band of rows between the spinner and the box (seen 2.1.357): see aboveBand.
 
 const { restoreTables } = require('./screen-tables');
+const { columnsOf } = require('./cell-widths');
 
 const RULE = /^─{20,}/;
 const MARKER = '●';
@@ -227,7 +228,7 @@ function aboveBand(rows, box) {
   for (let i = box - 1; i >= Math.max(0, box - MAX_BAND_ROWS); i -= 1) {
     const { indent, text, bg, marked } = rows[i];
     if (bg && text.startsWith(PROMPT)) break;
-    const atTheEdge = BAND_MARK.test(text) && text.length >= rows[box].text.length - BAND_EDGE && !ofTheCli(text);
+    const atTheEdge = BAND_MARK.test(text) && columnsOf(text) >= rows[box].text.length - BAND_EDGE && !ofTheCli(text);
     if (atTheEdge && (indent < REPLY_INDENT || (marked && !underReply))) return i;
     underReply = underReply || STATUS_ROW.test(text);
   }

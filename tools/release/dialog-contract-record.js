@@ -11,10 +11,12 @@ const { localClosure } = require('./local-closure');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const RECORD_FILE = 'tools/release/dialog-contract.json';
-const KINDS = Object.freeze(['bash', 'read', 'fetch', 'write', 'plan', 'question', 'subagent', 'multiline', 'always', 'pane']);
+const KINDS = Object.freeze(['bash', 'read', 'fetch', 'write', 'plan', 'question', 'subagent', 'multiline', 'always', 'pane', 'panel']);
+/** What the panel case loads besides code. */
+const PANEL_MOD = Object.freeze(['.claude-plugin/plugin.json', 'hooks/hooks.json', 'hooks/register.jsx'].map((file) => `test/fixtures/plugin-panel-mod/${file}`));
 /** A change to any of these files makes an earlier run worthless: the screen reader, the matcher, the test and all they load. */
 // With the installed emulator's own manifest, so another version of it needs a new run.
-const COVERED = Object.freeze([...localClosure(['src/core/dialog-reader.js', 'src/core/attach-plan.js', 'tools/release/dialog-contract.js']), 'node_modules/@xterm/headless/package.json']);
+const COVERED = Object.freeze([...localClosure(['src/core/dialog-reader.js', 'src/core/attach-plan.js', 'tools/release/dialog-contract.js']), ...PANEL_MOD, 'node_modules/@xterm/headless/package.json']);
 
 const readFile = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined);
 
@@ -24,6 +26,9 @@ function codeDigest(root = ROOT, read = readFile) {
   for (const file of COVERED) hash.update(`${file}\n${String(read(path.join(root, file))).replace(/\r\n/g, '\n')}\n`);
   return hash.digest('hex');
 }
+
+/** True when `result` lets `kind` pass: only the panel may be skipped, for a CLI version that has none, and says why. */
+const passes = (kind, result) => result === 'pass' || (kind === 'panel' && String(result).startsWith('skipped: '));
 
 function recordsOf(root, read) {
   try {
@@ -51,9 +56,9 @@ function recordProblems({ root = ROOT, read = readFile, versions = SIGNED_VERSIO
     if (!shapesObserved(version)) return [`CLI ${version} has dialog signatures but lies outside the range of the key table`];
     if (!record) return [`no real-CLI contract test is recorded for CLI ${version} in ${RECORD_FILE}; ${rerun}`];
     if (record.code !== digest) return [`the real-CLI contract test of CLI ${version} was run on other signature code; ${rerun}`];
-    const failed = KINDS.filter((kind) => !record.kinds || record.kinds[kind] !== 'pass');
+    const failed = KINDS.filter((kind) => !passes(kind, record.kinds && record.kinds[kind]));
     return failed.length ? [`the real-CLI contract test of CLI ${version} did not pass for: ${failed.join(', ')}; ${rerun}`] : [];
   });
 }
 
-module.exports = { recordProblems, writeRecord, codeDigest, RECORD_FILE, KINDS, COVERED };
+module.exports = { recordProblems, writeRecord, codeDigest, passes, RECORD_FILE, KINDS, COVERED };

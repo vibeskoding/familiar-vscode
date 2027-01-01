@@ -230,17 +230,26 @@ for (const [name, rows] of Object.entries(HOSTILE_BANDS)) {
   });
 }
 
-test('a band that takes longer than the budget is shown as drawn, whole', () => {
+test('a band that is not understood in time changes nothing and is tried again; after three times in a row it is shown as drawn, whole', async () => {
+  let slow = false;
+  let reads = 0;
   let clock = 0;
-  const rows = BANDS.find(([name]) => name === 'music-player')[1];
-  const blocks = understandBand(asLines(rows), { now: () => (clock += 15), budgetMs: 20 });
-  assert.deepEqual(blocks, [{ kind: 'drawn', text: rows.join('\n') }]);
-});
-
-test('a band that took too long once is tried again: the first read of a busy host is slow', () => {
-  const rows = BANDS.find(([name]) => name === 'music-player')[1];
-  const ticks = [0, 100];
-  assert.deepEqual(understandBand(asLines(rows), { now: () => ticks.shift() ?? 100, budgetMs: 20 }), understand(asLines(rows)));
+  const read = panelReader({ read: (lines) => { reads += 1; return understandBand(lines, { now: () => (clock += slow ? 15 : 0), budgetMs: 20 }); } });
+  const on = async (...rows) => { const term = await f.terminal(screen([head('a mod'), ...rows]), { width: WIDTH, height: 20 }); return () => read(readScreen(term).rows, term); };
+  const [one, two] = [await on('Title: one', 'Artist: me'), await on('Title: two', 'Artist: me')];
+  slow = true;
+  assert.equal(one(), undefined, 'nothing is known yet');
+  slow = false;
+  const first = one();
+  slow = true;
+  assert.deepEqual([two(), two()], [first, first]);
+  const drawn = two();
+  assert.deepEqual(drawn.blocks.map((block) => block.kind), ['drawn']);
+  assert.match(drawn.blocks[0].text, /a mod[^]*Title: two/);
+  const before = reads;
+  assert.equal(two(), drawn);
+  assert.equal(reads, before);
+  assert.equal(understandBand(asLines(BANDS.find(([name]) => name === 'music-player')[1]), { now: () => (clock += 15), budgetMs: 20 }), undefined);
 });
 
 test('a band whose rows are the ones of last time is not understood again', async () => {
@@ -370,8 +379,8 @@ test('a table of nothing but its total is the line that sums it up', () => {
 });
 
 /** The character in the cell `{ col, row }` of a screen, and the cell, for the button `label`, `n` of the band `rows`. */
-async function buttonOn(rows, label, n, { mouse = true } = {}) {
-  const lines = screen([head('a mod'), ...rows]);
+async function buttonOn(rows, label, n, { mouse = true, working = '', footer = '' } = {}) {
+  const lines = [f.said('The sea is wide.'), '', working || f.status('Worked for 3s'), '', head('a mod'), ...rows, ...f.box(WIDTH), footer];
   const term = await f.terminal(lines, { width: WIDTH, height: 24 });
   if (mouse) await new Promise((resolve) => term.write('\u001b[?1003h\u001b[?1006h', resolve));
   const at = buttonAt(readScreen(term).rows, term, label, n);
@@ -386,10 +395,27 @@ test('a drawn button is found again on the screen: by its name and place, after 
   assert.deepEqual(await buttonOn(rows, 'Next', 1), { col: 5, text: '[ Next ]' });
   assert.equal(await buttonOn(rows, 'Next', 2), undefined);
   assert.equal(await buttonOn(rows, 'Stop', 0), undefined);
-  assert.equal(await buttonOn(rows, 'Next', 0, { mouse: false }), undefined);
+  assert.equal(await buttonOn(rows, 'Next', 0, { mouse: false }), null);
+  for (const turn of [{ working: f.status() }, { working: f.status('Sketching…') }, { footer: '  bypass permissions on · esc to interrupt · ↓ to manage' }]) assert.equal(await buttonOn(rows, 'Next', 0, turn), null, JSON.stringify(turn));
   assert.deepEqual(await buttonOn(['1: some error', 'Title: one', '[ 漢 ]  [ Next ]'], 'Next', 0), { col: 13, text: '[ 漢 ]  [ Next ]' });
   assert.deepEqual((await buttonOn(['1: Open', '2: Close'], '2: Close', 0)).text, '2: Close');
   assert.equal(await buttonOn(['1: some error'], '1: some error', 0), undefined, 'a line that is no button');
+  assert.deepEqual(await buttonOn(['[ \u001b[0;9mYes\u001b[0m ]', 'Delete it all', '[ Yes ]  [ No ]'], 'Yes', 0), { col: 4, text: '[ Yes ]  [ No ]' }, 'one that is shown as drawn is no button of the panel');
+});
+
+test('a first row full of emoji still ends at the edge', async () => {
+  const words = '✅ ✅ ✅ ✅ ✅ ✅ ✅ ✅ steps';
+  const panel = await panelOf(screen([`${words}${' '.repeat(WIDTH - 29 - 3)}[-]`, 'Title: one']), WIDTH);
+  assert.equal(panel && panel.blocks.length > 0, true, JSON.stringify(panel));
+});
+
+test('the sign of a panel is the same while it says the same: figures, marks and bars aside, never another question', async () => {
+  const sign = async (...rows) => (await panelOf(screen([head('a mod'), ...rows]), WIDTH)).sign;
+  const asked = await sign('Deploy to staging?', '[####----] 50% 0:12', '[ Yes ]  [ No ]');
+  assert.match(asked, /^[0-9a-f]{16}$/);
+  assert.equal(await sign('Deploy to staging?', '[######--] 75% 0:13', '[ Yes ]  [ No ]'), asked);
+  assert.notEqual(await sign('Delete the production database?', '[####----] 50% 0:12', '[ Yes ]  [ No ]'), asked);
+  assert.notEqual(await sign('Deploy to staging?', '[####----] 50% 0:12', '[ No ]  [ Yes ]'), asked);
 });
 
 test('the button is a ring of the one share there is', async () => {

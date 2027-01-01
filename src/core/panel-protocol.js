@@ -158,6 +158,8 @@ const ITEM = { epoch: EPOCH, item: { int: [0, MAX_INDEX] } };
 /** The states of the transcript area: a list, nothing yet, loading, a new session starting, the session gone, or unreadable. */
 const TRANSCRIPT_STATUS = Object.freeze(['ready', 'empty', 'loading', 'starting', 'startFailed', 'missing', 'error']);
 /** One task of the pinned task list (todo-list.js): the text is cut at 4,000 characters there. */
+/** The key of the words of a plugin panel (plugin-panel.js `signOf`). */
+const PANEL_SIGN_CHARS = 16;
 /** The name of a button a plugin drew: no longer than a row of a screen. */
 const MAX_BUTTON_CHARS = 1000;
 /** The blocks of a plugin panel: at most one for each row of a screen. */
@@ -184,7 +186,7 @@ const INBOUND = Object.freeze({
   'copies.check': { keys: { array: { string: 24 }, max: 100000 } },
   'diff.open': {},
   'plugin.fold': { folded: 'boolean' },
-  'plugin.press': { label: { string: MAX_BUTTON_CHARS }, n: { int: [0, MAX_PANEL_BLOCKS] } },
+  'plugin.press': { label: { string: MAX_BUTTON_CHARS }, n: { int: [0, MAX_PANEL_BLOCKS] }, sign: { string: PANEL_SIGN_CHARS } },
   'bookmarks.toggle': { open: 'boolean' },
   'history.open': {},
   'history.query': { query: { string: MAX_TEXT_CHARS }, rows: { optional: { int: [1, HISTORY_MAX_N] } } },
@@ -309,8 +311,8 @@ const OUTBOUND = Object.freeze({
   // `held` (`previewHeld` there): the text stops before a table that is still being written.
   'transcript.preview': { text: { string: MAX_TEXT_CHARS }, held: { optional: 'boolean' } },
   // What plugins of the CLI draw above its input box, as blocks (plugin-panel.js); none: no tray. `folded`: the user hid it, for every chat; `shut`: the CLI hides it;
-  // `opening`: it is being shown there.
-  'transcript.pluginPanel': { blocks: { array: 'object', max: MAX_PANEL_BLOCKS }, folded: 'boolean', brief: { optional: 'object' }, shut: { optional: 'boolean' }, opening: { optional: 'boolean' } },
+  // `opening`: it is being shown there; `sign`: goes back with a press of one of its buttons, which counts only while the panel says the same.
+  'transcript.pluginPanel': { blocks: { array: 'object', max: MAX_PANEL_BLOCKS }, folded: 'boolean', brief: { optional: 'object' }, shut: { optional: 'boolean' }, opening: { optional: 'boolean' }, sign: { optional: { string: PANEL_SIGN_CHARS } } },
   'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } }, text: { string: MAX_CLIP_CHARS } },
   'transcript.imageData': { ...ITEM, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
   // WP3 and WP4 (docs/rendering.md).

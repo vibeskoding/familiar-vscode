@@ -1866,6 +1866,12 @@ test('a process that never starts is bounded by the open timeout, and the termin
 
 const SHUT = { blocks: [], shut: 'keys' };
 const SHOWN = { blocks: [{ kind: 'text', text: 'a mod' }] };
+/** A session at rest, as the CLI lists it: the only one in which anything is clicked. */
+function resting(options) {
+  const t = setup(options);
+  t.world.row.row = { status: 'idle' };
+  return t;
+}
 
 test('show panel: the two keys once, in one write, where the CLI says it is hidden; also while a turn runs', async () => {
   for (const state of ['idle', 'working']) {
@@ -1879,7 +1885,7 @@ test('show panel: the two keys once, in one write, where the CLI says it is hidd
 
 test('show panel: nothing is written where it shows, where other keys are named, where the screen cannot be read or an answer is waited for', async () => {
   const cases = [
-    ['shown', SHOWN], ['shown', null], ['failed', { blocks: [], shut: 'other' }], ['failed', undefined],
+    ['shown', SHOWN], ['shown', null], ['working', { blocks: [], shut: 'other' }], ['failed', { blocks: [], shut: 'other' }, { row: { status: 'idle' } }], ['failed', undefined],
     ['waiting', SHUT, { waitingFor: 'permission prompt' }], ['waiting', SHUT, { waitingFor: 'dialog open' }], ['waiting', SHUT, { needs: 'approve Bash: ls' }], ['failed', SHUT, { needs: new Error('gone') }],
   ];
   for (const [want, panel, { needs, ...row } = {}] of cases) {
@@ -1897,15 +1903,20 @@ test('show panel: nothing is written where it shows, where other keys are named,
 });
 
 test('show panel: a row that names other keys is clicked, its keys are never written', async () => {
-  const { channel, log } = setup();
+  const { channel, log } = resting();
   const look = async () => (log.writes.length ? SHOWN : { blocks: [], shut: 'other', at: { col: 5, row: 20 } });
   assert.equal((await channel.showPanel(SID, look)).result, 'shown');
   assert.deepEqual(log.writes, ['\u001b[<0;5;20M\u001b[<0;5;20m']);
   channel.dispose();
+  const busy = resting();
+  busy.world.row.row.status = 'busy';
+  assert.equal((await busy.channel.showPanel(SID, async () => ({ blocks: [], shut: 'other', at: { col: 5, row: 20 } }))).result, 'working');
+  assert.deepEqual(busy.log.writes, []);
+  busy.channel.dispose();
 });
 
 test('press a plugin button: one click where it is found right before, then the panel as the plugin left it', async () => {
-  const { channel, log } = setup({ state: 'working' });
+  const { channel, log } = resting();
   const after = { blocks: [{ kind: 'text', text: 'pressed' }] };
   const look = async () => (log.writes.length ? { panel: after } : { panel: SHOWN, button: { col: 7, row: 9 } });
   assert.deepEqual(await channel.pressPanel(SID, look), { result: 'pressed', panel: after });
@@ -1913,10 +1924,20 @@ test('press a plugin button: one click where it is found right before, then the 
   channel.dispose();
 });
 
+test('press a plugin button: a second press while one is on its way writes nothing, a later one does', async () => {
+  const { channel, log } = resting();
+  const look = async () => ({ panel: SHOWN, button: { col: 7, row: 9 } });
+  const both = await Promise.all([channel.pressPanel(SID, look), channel.pressPanel(SID, look)]);
+  assert.deepEqual([both.map((one) => one.result), log.writes.length], [['pressed', 'busy'], 1]);
+  assert.equal((await channel.pressPanel(SID, look)).result, 'pressed');
+  assert.equal(log.writes.length, 2);
+  channel.dispose();
+});
+
 test('press a plugin button: nothing is written when it is gone, the screen cannot be read or an answer is waited for', async () => {
   const there = { panel: SHOWN, button: { col: 7, row: 9 } };
-  for (const [want, seen, row = {}] of [['gone', { panel: SHOWN }], ['failed', undefined], ['waiting', there, { waitingFor: 'permission prompt' }]]) {
-    const { channel, world, log } = setup();
+  for (const [want, seen, row = {}] of [['gone', { panel: SHOWN }], ['working', there, { row: { status: 'busy' } }], ['working', there, { state: 'working', row: undefined }], ['failed', { panel: SHOWN, button: null }], ['failed', undefined], ['waiting', there, { waitingFor: 'permission prompt' }]]) {
+    const { channel, world, log } = resting();
     Object.assign(world.row, row);
     assert.equal((await channel.pressPanel(SID, async () => seen)).result, want);
     assert.deepEqual(log.writes, []);

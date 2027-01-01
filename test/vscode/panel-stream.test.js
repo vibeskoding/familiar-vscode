@@ -471,11 +471,14 @@ test('a button a plugin drew is pressed in the session and the tray shows what c
   await s.stream.press(s.e, { label: 'Next', n: 1 });
   assert.deepEqual(presses, [], 'no panel, no button');
   await s.stream.lookOnce(s.e);
-  await s.stream.press(s.e, { label: 'Next', n: 1, more: 'x' });
-  assert.deepEqual([presses, lastOf(s), refused], [[['one', { label: 'Next', n: 1 }]], [0, true, undefined, false], []]);
+  await s.stream.press(s.e, { label: 'Next', n: 1, sign: 'abc', more: 'x' });
+  assert.deepEqual([presses, lastOf(s), refused], [[['one', { label: 'Next', n: 1, sign: 'abc' }]], [0, true, undefined, false], []]);
   result = 'gone';
   await s.stream.press(s.e, { label: 'Next', n: 1 });
   assert.deepEqual(refused, ['gone']);
+  result = 'busy';
+  await s.stream.press(s.e, { label: 'Next', n: 1 });
+  assert.deepEqual(refused, ['gone'], 'a second press of a double click is dropped without a word');
 });
 
 test('a tab opened on a session at rest reads its screen once, and again only a minute later', async () => {

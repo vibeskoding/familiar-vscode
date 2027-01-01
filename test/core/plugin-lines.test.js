@@ -111,7 +111,7 @@ test('a line never splits a tool group, a shell entry or a compaction from its s
   assert.deepEqual(kinds(await indexOf(shell)), [E.SHELL, E.PLUGIN]);
 });
 
-test('a run of one plugin shows its latest line; other plugins and lines with content between them stay', async () => {
+test('of each plugin a run shows the latest line, also when several write in turn; lines with content between them stay', async () => {
   const t = new Transcript();
   t.user('go');
   log(t, 'a: 1');
@@ -128,7 +128,7 @@ test('a run of one plugin shows its latest line; other plugins and lines with co
   const other = t.tool('Bash', { command: 'pwd' });
   t.result(other.id, 'y');
   log(t, 'a: 8');
-  assert.deepEqual(await linesOf(t), ['a|2', 'b|3', 'a|4', 'a|5', 'a|8']);
+  assert.deepEqual(await linesOf(t), ['b|3', 'a|4', 'a|5', 'a|8']);
 });
 
 test('a line is no reply, prompt, turn end, anchor or history message', async () => {
@@ -199,6 +199,9 @@ test('reading record by record gives the same list as reading the whole file, an
   t.user('again');
   log(t, 'b: 6');
   log(t, 'b: 7');
+  log(t, 'a: 8');
+  log(t, 'b: 9');
+  log(t, 'a: 10');
   t.text('done');
   const file = path.join(tempDir('plugin-lines-'), 's.jsonl');
   const shape = (ix) => ix.entries.map((e) => [e.kind, e.a, e.b, e.r0, e.r1, e.last]);
@@ -213,5 +216,5 @@ test('reading record by record gives the same list as reading the whole file, an
     assert.deepEqual(shape(live).slice(0, from), before.slice(0, from), `nothing before ${from} changed after ${n} records`);
     before = shape(live);
   }
-  assert.deepEqual(kinds(live), [E.USER, E.TOOLS, E.PLUGIN, E.PLUGIN, E.COMPACT, E.PLUGIN, E.USER, E.PLUGIN, E.ASSISTANT]);
+  assert.deepEqual(kinds(live), [E.USER, E.TOOLS, E.PLUGIN, E.PLUGIN, E.COMPACT, E.PLUGIN, E.USER, E.PLUGIN, E.PLUGIN, E.ASSISTANT]);
 });

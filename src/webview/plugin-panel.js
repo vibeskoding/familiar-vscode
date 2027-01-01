@@ -50,12 +50,13 @@ function mountPluginPanel({ root, toggle, box, cards, post, focusNext, ensureIco
   const dial = toggle.querySelector('.plg-dial');
   const arc = dial.querySelector('.plg-dial-arc');
   const page = {
-    press: (label, n) => post('plugin.press', { label, n }),
+    press: (label, n) => post('plugin.press', { label, n, sign }),
     drawnBy: root.dataset.drawn,
     names: Object.fromEntries(STATES.map((state) => [state, root.dataset[state]])),
     ensureIcon,
   };
   let drawn = '[]';
+  let sign = '';
   let present = false;
   let percent;
   let hidden = false;
@@ -128,7 +129,8 @@ function mountPluginPanel({ root, toggle, box, cards, post, focusNext, ensureIco
   }).observe(cards, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
 
   return {
-    set({ blocks, brief, folded, shut: isShut, opening: isOpening }) {
+    set({ blocks, brief, folded, shut: isShut, opening: isOpening, sign: words = '' }) {
+      sign = words;
       const next = JSON.stringify(blocks);
       if (next !== drawn) {
         drawn = next;

@@ -735,12 +735,17 @@ class TranscriptIndex {
   }
 
   /**
-   * The entry of the plugin line `rec`, at chain position `pos`. It takes the place of a line of the same plugin with no entry between
-   * them, so a plugin that reports again and again shows its latest only. It is no anchor: `entryOfUuid` never answers with it. O(1).
+   * The entry of the plugin line `rec`, at chain position `pos`. A line of the same plugin goes when only plugin lines stand between them, so
+   * plugins that report again and again show their latest only. It is no anchor: `entryOfUuid` never answers with it. O(plugins in the run).
    */
   addPluginLine(rec, pos) {
-    const last = this.entries[this.entries.length - 1];
-    if (last && last.kind === E.PLUGIN && this.pluginName.get(last.record) === this.pluginName.get(rec)) this.entries.pop();
+    const name = this.pluginName.get(rec);
+    for (let i = this.entries.length - 1; i >= 0 && this.entries[i].kind === E.PLUGIN; i -= 1) {
+      if (this.pluginName.get(this.entries[i].record) === name) {
+        this.entries.splice(i, 1);
+        break;
+      }
+    }
     this.entries.push({ kind: E.PLUGIN, a: pos, b: pos, r0: rec, r1: rec, record: rec, last: 0 });
   }
 

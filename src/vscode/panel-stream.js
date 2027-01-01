@@ -44,7 +44,7 @@ class PanelStream {
    * `post(entry, message)`, `entries` (the open panels), `claudePath()`, `cliVersion()`, `enabled()`, `pidOf(entry)` (the process of the
    * entry's job), `counted(entry)` (the screen's token counter changed), `memento` (keeps the fold of the band), `loginStamp()` (equal while the
    * login is the same), `look(sessionId)` (one read of a session's plugin panel), `show(sessionId)` (shows the one the CLI hides,
-   * input-channel.js `showPanel`), `press(sessionId, { label, n })` (presses a button in it, `pressPanel`), `refused(entry, result, other)` (says why
+   * input-channel.js `showPanel`), `press(sessionId, { label, n, sign })` (presses a button in it, `pressPanel`), `refused(entry, result, other)` (says why
    * that did not work, `other` being the copy key of any other reason), `waits(entry)` (its session waits for an answer).
    * Test seams: `launchOf`, `sizeOf`, `Screen`, the times.
    */
@@ -276,9 +276,9 @@ class PanelStream {
 
   /** The page is told the plugin panel as it stands now, none included. */
   sendPanel(entry) {
-    const { blocks = [], brief, shut } = entry.pluginPanel || {};
+    const { blocks = [], brief, shut, sign } = entry.pluginPanel || {};
     const folded = Boolean(this.memento && this.memento.get(FOLDED_KEY));
-    const more = { ...(brief ? { brief } : {}), ...(shut ? { shut: true } : {}), ...(entry.panelOpening ? { opening: true } : {}) };
+    const more = { ...(brief ? { brief } : {}), ...(sign ? { sign } : {}), ...(shut ? { shut: true } : {}), ...(entry.panelOpening ? { opening: true } : {}) };
     this.post(entry, panelProtocol.message('transcript.pluginPanel', { blocks, folded, ...more }));
   }
 
@@ -306,9 +306,9 @@ class PanelStream {
     await this.work(entry, (sessionId) => this.showInCli(sessionId), 'plugin.failed');
   }
 
-  /** Press the `n`-th button named `label` that a plugin drew, and show what the plugin made of it. */
-  async press(entry, { label, n }) {
-    if (entry.pluginPanel && this.pressInCli) await this.work(entry, (sessionId) => this.pressInCli(sessionId, { label, n }), 'plugin.press.failed');
+  /** Press the `n`-th button named `label` of the panel the page showed (`sign`), and show what the plugin made of it. */
+  async press(entry, { label, n, sign }) {
+    if (entry.pluginPanel && this.pressInCli) await this.work(entry, (sessionId) => this.pressInCli(sessionId, { label, n, sign }), 'plugin.press.failed');
   }
 
   /** `act` on the panel in the CLI: the page then shows the panel as it is there, and why when it did not work (`failed`: the words for that). */
@@ -318,7 +318,7 @@ class PanelStream {
     if (entry.disposed || entry.state.sessionId !== of.sessionId || entry.state.jobId !== of.jobId) return;
     if (panel) this.keepPanel(entry, panel, of);
     else if (panel === null) this.clearPanel(entry);
-    if (result !== 'shown' && result !== 'pressed') this.refused(entry, result, failed);
+    if (!['shown', 'pressed', 'busy'].includes(result)) this.refused(entry, result, failed);
   }
 
   show(entry, stream, text, held = false) {

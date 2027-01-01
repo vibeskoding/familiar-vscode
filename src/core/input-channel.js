@@ -69,6 +69,11 @@ const DIALOG_POLL_MS = 150;
 const PANEL_SHOWS_MS = 4000;
 /** The CLI takes a click on the same cell within 400 ms of the last one for a double click and drops it (2.1.357, 2027-01-01). */
 const CLICK_GAP_MS = 500;
+/**
+ * True when the CLI says that the session's process is idle: no turn and no agent of it runs. Only then is anything clicked. A click chooses the
+ * option of a permission dialog it lands on, also beside its words (CLI 2.1.357, 2027-01-01), and only work can open one under the click.
+ */
+const isAtRest = ({ row }) => Boolean(row) && row.status === 'idle';
 const STEP_POLL_MS = 500;
 /** How long after a message the listing may still not show the turn it started. */
 const TURN_SHOWS_MS = 8000;
@@ -143,6 +148,8 @@ class InputChannel {
     this.sessions = new Map();
     this.chains = new Map();
     this.opening = new Map();
+    /** The sessions in which a plugin's button is being pressed. */
+    this.pressing = new Set();
     this.holds = new Map();
     this.rewinding = new Set();
     /** What each session's transcript holds of the messages sent from here (delivery-match.js), and the ids of the inputs its page was given. */
@@ -1133,15 +1140,17 @@ class InputChannel {
   /**
    * Show the plugin panel the user hid in the CLI, on a click of the user. `look()` is one read of the screen: what plugin-panel.js reads there,
    * undefined where it cannot be read. The CLI's two keys (also while a turn runs) hide a panel that shows, so they are written once, and only
-   * while the look right before them finds the CLI's own "hidden" row with those keys on it (`shut: 'keys'`). Where the row names others it is
-   * clicked. The row stands above the input box, which no dialog shows. Resolves `{ result, panel? }`: `shown` (also when it was shown
-   * already), `waiting`, `noLive`, `unconfirmed` or `failed`. At most one write. CLI 2.1.348 and 2.1.357, 2027-01-01.
+   * while the look right before them finds the CLI's own "hidden" row with those keys on it (`shut: 'keys'`). On a dialog they do nothing. Where
+   * the row names others it is clicked, in a session at rest (`isAtRest`). The row stands above the input box, which no dialog shows. Resolves
+   * `{ result, panel? }`: `shown` (also when it was shown already), `waiting`, `working`, `noLive`, `unconfirmed` or `failed`. At most one
+   * write. CLI 2.1.348 and 2.1.357, 2027-01-01.
    */
   showPanel(sessionId, look) {
-    return this.onPanel(sessionId, async (entry) => {
+    return this.onPanel(sessionId, async (entry, row) => {
       let panel = await look();
       if (panel === undefined) return { result: 'failed' };
       if (!panel || !panel.shut) return { result: 'shown', panel };
+      if (panel.shut !== 'keys' && !isAtRest(row)) return { result: 'working', panel };
       if (panel.shut !== 'keys' && !panel.at) return { result: 'failed', panel };
       this.write(entry, panel.shut === 'keys' ? frames.KEYS.pluginPanel : frames.clickAt(panel.at));
       const shown = await this.until(async () => {
@@ -1154,22 +1163,31 @@ class InputChannel {
 
   /**
    * Press a button a plugin drew, on a click of the user: one click on the cell where the look right before it finds that button. `look()` is one
-   * read of the screen, `{ panel, button }` with the cell of the button, undefined where it cannot be read. Resolves `{ result, panel? }`:
-   * `pressed`, `gone` (the plugin draws no such button any more), `waiting`, `noLive` or `failed`. One write.
+   * read of the screen, `{ panel, button }` with the cell of the button (null where no clicks are taken), undefined where it cannot be read. Resolves `{ result, panel? }`:
+   * `pressed`, `gone` (the panel is not the one the user saw), `busy` (another press is on its way: a second one could answer what comes
+   * next), `working` (see `isAtRest`), `waiting`, `noLive` or `failed`. One write.
    */
-  pressPanel(sessionId, look) {
-    return this.onPanel(sessionId, async (entry) => {
-      const seen = await look();
-      if (!seen) return { result: 'failed' };
-      if (!seen.button) return { result: 'gone', panel: seen.panel };
-      this.write(entry, frames.clickAt(seen.button));
-      await this.sleep(CLICK_GAP_MS);
-      const after = await look();
-      return { result: 'pressed', panel: after && after.panel };
-    });
+  async pressPanel(sessionId, look) {
+    if (this.pressing.has(sessionId)) return { result: 'busy' };
+    this.pressing.add(sessionId);
+    try {
+      return await this.onPanel(sessionId, (entry, row) => (isAtRest(row) ? this.pressHeldButton(entry, look) : { result: 'working' }));
+    } finally {
+      this.pressing.delete(sessionId);
+    }
   }
 
-  /** `act(entry)` in the session's turn, with its terminal there and nothing waiting for an answer. */
+  async pressHeldButton(entry, look) {
+    const seen = await look();
+    if (!seen || seen.button === null) return { result: 'failed' };
+    if (!seen.button) return { result: 'gone', panel: seen.panel };
+    this.write(entry, frames.clickAt(seen.button));
+    await this.sleep(CLICK_GAP_MS);
+    const after = await look();
+    return { result: 'pressed', panel: after && after.panel };
+  }
+
+  /** `act(entry, row)` in the session's turn, with its terminal there and nothing waiting for an answer. */
   onPanel(sessionId, act) {
     const held = async () => {
       const got = await this.ensure(sessionId, { refuseWaiting: true });
@@ -1178,7 +1196,7 @@ class InputChannel {
       if (!row) return { result: 'noLive' };
       const needs = await this.within(this.deps.jobNeeds(row.jobId), ROW_MS);
       if (isWaiting(row) || String(needs || '').startsWith('approve ')) return { result: 'waiting' };
-      return act(got.entry);
+      return act(got.entry, row);
     };
     return this.using(sessionId, () => this.serial(sessionId, () => held().catch(() => ({ result: 'failed' }))));
   }

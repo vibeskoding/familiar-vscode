@@ -95,8 +95,8 @@ async function open(width, { theme = 'dark', height = 800 } = {}) {
   return page;
 }
 
-const band = async (page, blocks, { brief = BRIEF, folded = false } = {}) => {
-  await page.post(protocol.message('transcript.pluginPanel', { blocks, folded, brief }));
+const band = async (page, blocks, { brief = BRIEF, folded = false, sign = '0123456789abcdef' } = {}) => {
+  await page.post(protocol.message('transcript.pluginPanel', { blocks, folded, brief, sign }));
   await page.frames();
 };
 
@@ -478,7 +478,7 @@ test('the words are text, and a drawn button is pressed by the host: the one of 
   // A button that stays while another of its name goes is then the first of them.
   await band(page, [{ kind: 'buttons', labels: ['Stop'] }, { kind: 'text', text: 'and below it' }, { kind: 'buttons', labels: ['Next'] }]);
   await page.evaluate("[...document.querySelectorAll('.plg-btn')].at(-1).click(), true");
-  assert.deepEqual(page.posted.filter((m) => m.type.startsWith('plugin.')).map((m) => [m.type, m.label, m.n]), [['plugin.press', 'prev', 0], ['plugin.press', 'Next', 1], ['plugin.press', 'Next', 0]]);
+  assert.deepEqual(page.posted.filter((m) => m.type.startsWith('plugin.')).map((m) => [m.type, m.label, m.n, m.sign]), [['prev', 0], ['Next', 1], ['Next', 0]].map((button) => ['plugin.press', ...button, '0123456789abcdef']));
   assert.equal(await page.evaluate("/terminal/i.test(document.getElementById('plugin-panel').outerHTML)"), false);
   await page.close();
 });

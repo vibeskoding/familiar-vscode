@@ -1,7 +1,7 @@
 'use strict';
 // Runs inside the VS Code window that capture.js opens (the extension host entry, like test/e2e/suite/index.js): puts the synthetic
 // sessions of the end-to-end fixture into a few states, shows one scene at a time and saves it as a PNG in FAMILIAR_SCREENSHOTS_OUT.
-// Pictures: the side bar with every state, the chat panel (dark and light), an approval card, a plan card and the plugin panel. Only the Familiar side bar (with the
+// Pictures: the side bar with every state, the chat panel (dark and light), an approval card, a plan card, the plugin panel and the viewer. Only the Familiar side bar (with the
 // activity bar) or the panel's editor area is cropped, and a picture is refused when it would show a path of this machine.
 // Complexity: a fixed number of scenes, each O(rows or transcript items drawn).
 const fs = require('fs');
@@ -11,7 +11,7 @@ const session = require('../../test/e2e/lib/session');
 const records = require('../../test/e2e/lib/records');
 const { PanelPage, panelTabs, cwdOf } = require('../../test/e2e/lib/panel');
 const { LOGIN, makeIdle, seed } = require('../../test/e2e/lib/panel-fixture');
-const { waitFor } = require('../../test/e2e/lib/wait');
+const { waitFor, waitPast } = require('../../test/e2e/lib/wait');
 const { MINUTE_MS, HOUR_MS } = require('../../test/e2e/fixtures/data');
 
 const OUT = process.env.FAMILIAR_SCREENSHOTS_OUT;
@@ -26,6 +26,8 @@ const CHAT_HEIGHT = 800;
 const APPROVAL_HEIGHT = 900;
 const PLAN_HEIGHT = 920;
 const PLUGIN_HEIGHT = 470;
+const VIEWER_HEIGHT = 560;
+const VIEWER_DRAWN_MS = 2500;
 const MODEL = 'claude-opus-5-6';
 const CARD_FOLDER = '~/work/alpha/src/billing';
 const PICK_FOLDER = 'Choose the folder for the new session';
@@ -40,6 +42,16 @@ const PLAN = [
   'A shared cache for several servers.',
 ].join('\n\n');
 const PLUGIN_SESSION = { id: 'c9d0e1f2', sessionId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', name: 'Add a CSV export', state: 'done', status: 'idle', alive: true, ageMs: MINUTE_MS, detail: 'Waiting for you', reply: 'The writer streams now.' };
+const VIEWER_SESSION = { id: 'd0e1f2a3', sessionId: 'abababab-abab-4bab-8bab-abababababab', name: 'Weekly sales page', state: 'done', status: 'idle', alive: true, ageMs: MINUTE_MS, detail: 'Waiting for you', reply: 'Here is the page.' };
+const SALES_PAGE = [
+  '<!doctype html>', '<title>Weekly sales</title>',
+  '<style>', 'body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1c2733; background: #f4f6f8; }',
+  'header { padding: 24px; color: #fff; background: #1f4e5f; }', 'h1 { margin: 0; font-size: 28px; }',
+  'main { display: grid; gap: 16px; padding: 16px; }', '@media (min-width: 800px) { main { grid-template-columns: repeat(3, 1fr); padding: 24px; } }',
+  'section { padding: 16px; border-radius: 8px; background: #fff; }', 'h2 { margin: 0; font-size: 15px; font-weight: 500; color: #54636f; }', 'b { font-size: 26px; }',
+  '</style>', '<header><h1>Weekly sales</h1>Week 52</header>',
+  '<main><section><h2>Orders</h2><b>1,284</b></section><section><h2>Revenue</h2><b>48,210 EUR</b></section><section><h2>Returns</h2><b>1.9%</b></section></main>',
+].join('\n');
 // What a made-up progress plugin draws above the terminal's input box.
 const PLUGIN_BAND = [
   '┌───┬─────────────────────────┬───────┬──────┬────────┐',
@@ -367,6 +379,30 @@ async function pluginScene() {
   page.close();
 }
 
+/** The viewer tab: an HTML page of a reply in its phone layout, with the steps through everything of the chat that can be drawn. */
+async function viewerScene() {
+  await framePanel(VIEWER_HEIGHT);
+  session.addBackground(VIEWER_SESSION);
+  makeIdle(VIEWER_SESSION);
+  seed(VIEWER_SESSION, (t) => {
+    t.permissionMode('default');
+    t.user('Draw how the numbers get into the weekly report, then make the page.');
+    reply(t, '```mermaid\nflowchart LR\n  A[Shop] --> B[Nightly export]\n  B --> C[Report]\n```');
+    reply(t, `Here is the page:\n\n\`\`\`html\n${SALES_PAGE}\n\`\`\``);
+  });
+  await session.settle();
+  const page = await PanelPage.open(VIEWER_SESSION);
+  const html = '#tx-rows figure[data-lang="html"]';
+  await page.wait('the HTML block', (d, w, block) => d.querySelector(`${block} .link-button:not([hidden])`), html);
+  await page.click(`${html} .link-button`);
+  await page.wait('its preview', (d, w, block) => d.querySelector(`${block} [title="Open full view"]:not([hidden])`), html);
+  await page.click(`${html} [title="Open full view"]`);
+  await waitFor('the viewer tab', () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).some((tab) => tab.input && /familiar\.preview/.test(tab.input.viewType || '')));
+  await waitPast(VIEWER_DRAWN_MS, 'the viewer draws the page in a frame of its own, which DevTools does not list here');
+  await savePanel('viewer', page);
+  page.close();
+}
+
 async function run() {
   await session.open();
   await session.reset();
@@ -389,6 +425,8 @@ async function run() {
   await planScene();
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   await pluginScene();
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  await viewerScene();
   session.close();
 }
 

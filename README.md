@@ -77,6 +77,8 @@ Agent view can be off: `disableAgentView` in a Claude Code settings file (yours,
 
 ![The plugin panel behind the message box shows the progress a plugin draws in the terminal: 50%, a bar with a segment for each of four steps, and the steps with a mark, the time left and the end.](docs/assets/screenshots/plugin-panel.png)
 
+![The viewer tab beside a chat shows an HTML page of a reply in its phone layout, with buttons for the previous and next item of the chat, zoom, the phone and desktop layout, the source and copy.](docs/assets/screenshots/viewer.png)
+
 ## Works where you do
 
 Linux, macOS and Windows, also over Remote-SSH and WSL. Linux is verified end to end by a person; macOS and Windows are verified by CI, not yet by a person, so [testers are welcome](https://github.com/vibeskoding/familiar-vscode/issues/new?template=platform-test-report.yml). Familiar is mainly a mobile app, [in development](https://github.com/vibeskoding/familiar-mobile); this extension is its Visual Studio Code side.

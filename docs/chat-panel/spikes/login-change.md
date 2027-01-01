@@ -74,6 +74,8 @@ No public command clears the stored gateway (`claude respawn --help` offers only
 | Worktree | any `bgIsolation` but `"none"`, or unreadable | left: `worktree` |
 | Flags of the job | not a list, unknown flag, a value that cannot be read | left: `flags` |
 | Screen mode | unreadable, not read in 15 s, not one of the five modes | left: `mode` |
+| Process of the job | ended or started since the screen was read | left: `changed` |
+| Mode of a job without a process | its records name none, or `acceptEdits`, `auto`, `bypassPermissions` | left: `mode` |
 | Session lock | held by another window | the message stays, nothing stopped |
 | Attached terminals | one attached, or they cannot be seen (Windows) | left: `elsewhere`, `unseen` |
 | Second look under the lock | any of the above since the first | as above |

@@ -235,3 +235,31 @@ test('the name is in the conversation before the job is removed; a start that fa
   // Nothing to start again now: the next send takes the way of a saved conversation.
   assert.equal(await lost.gate.before(SID), true);
 });
+
+test('a process that ended or started after the screen was read leaves the session alone', async () => {
+  for (const pids of [[7, undefined], [undefined, 7]]) {
+    let n = 0;
+    const row = { id: JOB, kind: 'background', sessionId: SID, status: 'idle', state: 'done' };
+    const w = world({ records: [{ type: 'user', permissionMode: 'default', message: { content: 'x' } }] });
+    w.gate.agents = { listLight: async () => [{ ...row, cwd: w.configDir, pid: pids[Math.min(n++, 1)] }] };
+    assert.equal(await w.gate.before(SID), true);
+    assert.ok(untouched(w.calls), w.calls.join(', '));
+    assert.deepEqual(w.said.map(([key]) => key), ['login.old.changed']);
+  }
+});
+
+test('a job without a process is started again only in a recorded mode that loosens nothing', async () => {
+  const of = (mode) => (mode ? [{ type: 'user', permissionMode: mode, message: { content: 'x' } }] : [{ type: 'user', message: { content: 'x' } }]);
+  for (const mode of ['default', 'plan']) {
+    const w = world({ row: { pid: undefined }, records: of(mode) });
+    assert.equal(await w.gate.before(SID), true);
+    assert.equal(resumeOf(w.calls), `--resume ${SID} --bg --name=My work --model opus --permission-mode ${mode}`);
+    assert.ok(!w.calls.includes('stop'));
+  }
+  for (const mode of ['bypassPermissions', 'auto', 'acceptEdits', undefined]) {
+    const w = world({ row: { pid: undefined }, records: of(mode), screen: 'plan' });
+    assert.equal(await w.gate.before(SID), true);
+    assert.ok(untouched(w.calls), `${mode}: ${w.calls.join(', ')}`);
+    assert.deepEqual(w.said.map(([key]) => key), ['login.old.mode'], String(mode));
+  }
+});

@@ -15,6 +15,8 @@ const START_WAIT_MS = 20000;
 /** Time the terminal Familiar typed through takes to end after it was closed. */
 const DETACH_WAIT_MS = 3000;
 const POLL_MS = 250;
+/** The modes that let nothing run unasked beyond the user's own rules: the only ones a job without a process is started again in, from its records. */
+const LOOSENS_NOTHING = Object.freeze(['default', 'plan']);
 const RESUME_TIMEOUT_MS = 60000;
 
 class LoginGate {
@@ -86,8 +88,9 @@ class LoginGate {
     // Read before the restart is registered: the reader asks for the session's row, and that waits for a restart under way. The mark is taken first, so
     // that what happens from here on is seen before anything is stopped.
     const mark = await this.markOf(sessionId);
-    const onScreen = found.row.pid ? await this.onScreen(sessionId) : undefined;
-    const restart = this.restart(sessionId, { mark, onScreen });
+    const live = Boolean(found.row.pid);
+    const onScreen = live ? await this.onScreen(sessionId) : undefined;
+    const restart = this.restart(sessionId, { mark, live, onScreen });
     this.restarts.set(sessionId, restart.then(() => undefined));
     try {
       return await restart;
@@ -126,7 +129,7 @@ class LoginGate {
   /**
    * Stop the job, remove its record (the CLI keeps the gateway it was started with in it, and `respawn` uses it again), start the conversation anew under
    * its id, name and flags. The transcript stays throughout, and the name is put into it before the job is stopped, so that a start that fails leaves a
-   * saved conversation under its name. Done under the session's start lock, after looking once more; `seen` is `{ mark, onScreen }` of pass(). Every
+   * saved conversation under its name. Done under the session's start lock, after looking once more; `seen` is `{ mark, live, onScreen }` of pass(). Every
    * answer that is missing or changed leaves the session as it is (docs/chat-panel/spikes/login-change.md).
    */
   async restart(sessionId, seen) {
@@ -143,10 +146,14 @@ class LoginGate {
       if (!found || found.plan === 'later') return true;
       if (found.plan !== 'restart') return this.leftAlone(sessionId, found.plan);
       const { row, job, flags } = found;
+      // A process that ended or started since: what was read of it no longer holds.
+      if (Boolean(row.pid) !== seen.live) return this.leftAlone(sessionId, 'changed');
       const records = await this.records(sessionId);
       if (!records.length) return this.leftAlone(sessionId, 'transcript');
-      // A running session is taken at its screen only: a switch with Shift+Tab is in no record until the next prompt.
-      const mode = row.pid ? seen.onScreen : lastMode(records, sessionId);
+      // A running session is taken at its screen only: a switch with Shift+Tab is in no record until the next prompt. Without a process the records are
+      // all there is, and they may name a looser mode than the session was left in, so only a mode that loosens nothing is taken from them.
+      const recorded = lastMode(records, sessionId);
+      const mode = seen.live ? seen.onScreen : LOOSENS_NOTHING.includes(recorded) ? recorded : undefined;
       const now = flagsNow(flags, { model: lastModel(records, sessionId), permissionMode: mode });
       if (!now) return this.leftAlone(sessionId, 'mode');
       if (!row.cwd || !await this.isFolder(row.cwd)) return this.leftAlone(sessionId, 'folder');

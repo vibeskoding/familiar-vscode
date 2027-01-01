@@ -1,0 +1,41 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const detectHtml = require('../../../../src/webview/renderers/html/detect');
+const { deviceFor, deviceSubject } = require('../../../../src/webview/renderers/html/frame');
+const { framed } = require('../../../../src/webview/renderers/html/document');
+const { normalise } = require('../../../../src/webview/renderers/detect-input');
+
+const kindOf = (input) => (detectHtml(normalise(input)) || {}).kind;
+
+test('HTML is found by its fence word, its file name, its type or its opening; other markup and prose are not', () => {
+  for (const input of [{ lang: 'HTML' }, { lang: 'xhtml' }, { name: 'a/b.HTM' }, { name: 'x.xht' }, { mime: 'text/html; charset=utf-8' }, { head: '  <!DOCTYPE html>' }, { head: '<html>' }]) assert.equal(kindOf(input), 'html', JSON.stringify(input));
+  for (const input of [{}, { lang: 'xml', head: '<html>' }, { lang: 'htmlx' }, { name: 'a.html.bak' }, { head: '<htmlish>' }, { head: 'see <html>' }, { head: '<svg xmlns="x">' }, { head: '' }]) assert.equal(kindOf(input), undefined, JSON.stringify(input));
+});
+
+test('a tab of 640 px or more starts at the desktop layout', () => {
+  assert.deepEqual([320, 639, 640, 641].map(deviceFor), ['mobile', 'mobile', 'desktop', 'desktop']);
+});
+
+test('the framed page is fitted to the width of the tab, never enlarged, at its real layout width', () => {
+  const frame = { style: {} };
+  const node = { firstElementChild: frame, style: {} };
+  const subject = deviceSubject(node);
+  assert.equal(subject.fit({ width: 640, height: 10 }), 0.5);
+  assert.equal(subject.fit({ width: 4000 }), 1);
+  subject.setDevice('mobile');
+  assert.equal(subject.fit({ width: 900 }), 1);
+  assert.equal(subject.fit({ width: 206 }), 0.5);
+  subject.paint(0.5);
+  assert.deepEqual([node.style.width, frame.style.width, frame.style.height, frame.style.transform], ['206px', '412px', '200%', 'scale(0.5)']);
+});
+
+test('behind the frame\'s head and policy, what connects past a policy is renamed in the text; other markup and prose stay as they read', () => {
+  const head = framed('', 'n0nce');
+  assert.match(head, /^<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-n0nce'; img-src data:; base-uri 'none'; form-action 'none'">/);
+  const body = (source) => framed(source, 'n0nce').slice(head.length);
+  assert.equal(body('<LINK/rel=preconnect href=u><link>'), '<meta data-was-link/rel=preconnect href=u><meta data-was-link>');
+  assert.equal(body('<iframe src=u></iframe><Frame><object data=u><embed><portal><fencedframe>'), '<x-iframe src=u></iframe><x-Frame><x-object data=u><x-embed><x-portal><x-fencedframe>');
+  assert.equal(body('<a href="u"ping="v" PING = w/attributionsrc=x>'), '<a href="u"&#112;ing="v" &#80;ING = w/&#97;ttributionsrc=x>');
+  for (const same of ['<linked><iframes>', '<input name="shipping" value=1>', 'Send a ping to the host, mapping=1', '&lt;link&gt; and <a data-ping="u">']) assert.equal(body(same), same);
+});

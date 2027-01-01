@@ -75,9 +75,28 @@ test('source-only and unknown languages open nothing', async () => {
   const t = setup();
   try {
     const chat = await t.open(1);
-    for (const lang of ['html', 'js', 'python', 'bash', 'go', 'text', '', 'nothing']) send(chat, 'preview.open', block('<svg><script>x()</script></svg>', { lang }));
+    for (const lang of ['js', 'python', 'bash', 'go', 'text', '', 'nothing']) send(chat, 'preview.open', block('<svg><script>x()</script></svg>', { lang }));
     await pause();
     assert.equal(previews(t).length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('an HTML block and an .html file open in the preview tab, whose policy is not widened for them', async () => {
+  const t = setup();
+  try {
+    const chat = await t.open(1);
+    send(chat, 'preview.open', block('<p style="color: red">x</p>', { lang: 'html' }));
+    await waitFor(() => previews(t).length === 1, 'the tab');
+    const [panel] = previews(t);
+    assert.match(panel.webview.html, /default-src 'none'; style-src [^;]+; script-src 'nonce-[0-9a-f]+'; base-uri 'none'; form-action 'none'; img-src data:"/);
+    assert.doesNotMatch(panel.webview.html, /unsafe-inline|frame-src/);
+    const file = write('page.html', '<!doctype html><p>x</p>');
+    assert.equal(await t.panels.preview.openFile(file), true);
+    panel.send({ type: 'ready' });
+    await waitFor(() => panel.webview.posted.length > 0, 'the file');
+    assert.deepEqual([panel.title, panel.webview.posted.at(-1).source], ['page.html', '<!doctype html><p>x</p>']);
   } finally {
     t.cleanup();
   }
@@ -134,7 +153,7 @@ test('a file a format draws opens in the tab; source-only, binary, unclaimed, mi
   try {
     await t.open(1);
     const { preview } = t.panels;
-    const no = [write('a.html', '<svg/>'), write('a.py', 'graph TD'), write('a.txt', FLOW), write('a.mmd', 'graph TD\u0000'), write('a.md', '# x'), path.join(tempDir('test-preview-'), 'gone.mmd'), tempDir('test-preview-')];
+    const no = [write('a.py', 'graph TD'), write('a.txt', FLOW), write('a.mmd', 'graph TD\u0000'), write('a.md', '# x'), path.join(tempDir('test-preview-'), 'gone.mmd'), tempDir('test-preview-')];
     for (const file of no) assert.equal(await preview.openFile(file), false, file);
     assert.equal(previews(t).length, 0);
     const file = write('图 é.mmd', `﻿${FLOW}`);
@@ -200,7 +219,7 @@ test('a restored tab reads its file again or keeps its block; bad state closes i
     await t.open(1);
     const serializer = t.fake.state.serializers.get(VIEW_TYPE);
     const tab = () => t.fake.vscode.window.createWebviewPanel(VIEW_TYPE, 'x', {}, {});
-    for (const bad of [undefined, { file: 'relative.mmd' }, { file: write('a.html', '<b>') }, { lang: 'html', source: '<b>', title: 't' }]) {
+    for (const bad of [undefined, { file: 'relative.mmd' }, { file: write('a.py', 'x = 1') }, { lang: 'python', source: 'x = 1', title: 't' }]) {
       const panel = tab();
       await serializer.deserializeWebviewPanel(panel, bad);
       assert.equal(panel.disposed, true, JSON.stringify(bad));

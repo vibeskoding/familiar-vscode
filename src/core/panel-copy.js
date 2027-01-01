@@ -359,6 +359,7 @@ const COPY = Object.freeze({
   'prv.edit': 'Open in editor',
   'prv.actual': 'Actual size',
   'prv.showTree': 'Show tree',
+  'prv.mobile': 'Mobile view',
   'prv.reveal': 'Show',
   'prv.content': 'Preview',
   'prv.stage': 'Preview. Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%, drag a picture to pan.',

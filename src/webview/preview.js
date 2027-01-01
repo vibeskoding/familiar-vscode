@@ -4,7 +4,7 @@
 // by the chat page's own detect() and drawn by its own renderer (renderers/registry.js): a picture (`data:image/` only) in an <img>, or a
 // node the format built from text nodes. Show source and Copy are always there; Copy sends no text (the host holds the source). Wrap (on by
 // default) is there on the source view only: a preview always follows the width of the tab.
-const { h } = require('./dom');
+const { h, markup } = require('./dom');
 const { createZoomStage } = require('./zoom-stage');
 const { formatFor, createPage } = require('./renderers/registry');
 const { createQueue } = require('./renderers/queue');
@@ -19,6 +19,8 @@ const { createCopyMenu } = require('./copy-menu');
 const { createBlockCopy } = require('./block-copy');
 const { createCodeBlocks } = require('./code-block');
 const { createRenderer } = require('./markdown');
+const { deviceFor } = require('./renderers/html/frame');
+const { svg } = require('../core/panel-icons');
 
 const IMAGE_DATA = /^data:image\//;
 
@@ -44,7 +46,16 @@ const note = h('div', { class: 'dgv-note', role: 'status' });
 const zoom = createZoomStage({ stage, level, format: (n) => t('dgv.level', { n }) });
 const zoomOut = button('dgv.zoomOut', zoom.zoomOut);
 const zoomIn = button('dgv.zoomIn', zoom.zoomIn);
-const zoomGroup = h('div', { class: 'dgv-group' }, zoomOut, level, zoomIn, button('dgv.fit', zoom.fit), button('prv.actual', zoom.actual));
+// The layout of a framed page: desktop or mobile, as a browser's device toggle. The reader's choice holds while the tab is open.
+const mobileButton = h('button', { type: 'button', class: 'dgv-button', 'aria-label': t('prv.mobile'), title: t('prv.mobile'), hidden: true });
+markup(mobileButton, svg('device-mobile'));
+mobileButton.addEventListener('click', () => {
+  state.device = state.device === 'mobile' ? 'desktop' : 'mobile';
+  state.frame.setDevice(state.device);
+  zoom.fit();
+  apply();
+});
+const zoomGroup = h('div', { class: 'dgv-group' }, zoomOut, level, zoomIn, button('dgv.fit', zoom.fit), button('prv.actual', zoom.actual), mobileButton);
 const toggle = button('render.showSource', () => {
   state.choice = view() === 'source' ? 'preview' : 'source';
   state.asked = state.choice === 'preview';
@@ -102,8 +113,10 @@ function apply() {
   let preview = state.kind === 'json' ? 'prv.showTree' : 'render.showPreview';
   if (state.later && !state.drawn) preview = state.later;
   toggle.textContent = t(source ? preview : 'render.showSource');
-  // Zoom is for pictures only.
-  zoomGroup.hidden = source || !state.drawn || !zoom.isPicture();
+  // Zoom is for pictures and framed pages only.
+  zoomGroup.hidden = source || !state.drawn || !zoom.isZoomable();
+  mobileButton.hidden = !state.frame;
+  mobileButton.setAttribute('aria-pressed', String(state.device === 'mobile'));
   stage.setAttribute('aria-label', t(zoom.isPicture() ? 'prv.stage' : 'prv.content'));
   // A stage that was hidden had no size to fit to; a visible one keeps the reader's place.
   if (unhidden) zoom.refresh();
@@ -121,6 +134,7 @@ function showSource() {
 
 /** The drawing as an element and, for a picture, its natural size. */
 async function toContent(result, spec) {
+  if (result.frame) return { element: result.node, framed: result.frame };
   if (result.url === undefined) {
     // Terminal output is text of its own: numbered like a source view.
     if (result.node.matches('pre')) numberLines(result.node);
@@ -139,6 +153,7 @@ async function toContent(result, spec) {
 function fail(error) {
   state.failed = true;
   state.drawn = false;
+  state.frame = undefined;
   zoom.clear();
   note.textContent = t('render.error', { message: errorLine(error) });
   apply();
@@ -167,7 +182,10 @@ function draw(keep) {
     state.drawn = true;
     state.themed = done.themed;
     note.textContent = '';
-    zoom.show(done.content.element, done.content.size, { keep });
+    const { element, size, framed } = done.content;
+    state.frame = framed;
+    if (framed) framed.setDevice((state.device ||= deviceFor(window.innerWidth)));
+    zoom.show(element, size, { keep, framed });
     apply();
   }).catch((error) => {
     if (mine === state.seq) fail(error);
@@ -196,6 +214,7 @@ function show(msg) {
   if (!same) {
     state.choice = wait ? 'source' : 'preview';
     state.drawn = false;
+    state.frame = undefined;
     zoom.clear();
     note.textContent = '';
   }

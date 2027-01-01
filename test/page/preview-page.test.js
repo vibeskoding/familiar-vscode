@@ -269,7 +269,7 @@ test('hostile content: source-only types never render, and a hostile diagram run
   const { page, post, show } = await open();
   try {
     const html = '<img src="https://evil.test/x.png" onerror="window.__xss=1"><script>window.__xss=2</script>';
-    for (const [lang, name] of [['html', ''], ['', 'a.html'], ['js', ''], ['', 'x.py']]) {
+    for (const [lang, name] of [['js', ''], ['', 'x.py']]) {
       await post(message({ id: `s${lang}${name}`, lang, name, source: html }));
       await page.waitFor("document.querySelector('.dgv-note').textContent.includes('source only')", { what: 'the refusal' });
       assert.equal(await page.evaluate("document.querySelector('.dgv-source').textContent"), html);

@@ -13,7 +13,7 @@ const { loadScript } = require('../assets');
 const FORMATS = [
   require('./code'), require('./diff'), require('./mermaid'), require('./math'), require('./tool-images'), require('./images'),
   require('./ansi'), require('./data'), require('./alerts'), require('./notebook'), require('./graphviz'), require('./drawio'),
-  require('./excalidraw'), require('./document'),
+  require('./excalidraw'), require('./html'), require('./document'),
 ];
 
 /** `{ format, kind }` of a detection input, or undefined when no format claims it. O(formats). */

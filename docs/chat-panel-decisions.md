@@ -810,3 +810,43 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 **Measured.** What the CLI asks in each mode and what each answer does: [requests-by-mode](chat-panel/spikes/requests-by-mode.md).
 
 **Undo.** `git revert` the commits of `feat/plan-flow`.
+
+## D-HTML. An HTML page is shown on request, with no script and no network (2027-01-01, owner)
+
+**Owner order.** "Kalo bisa html jg bisa di render." It replaces the "HTML never renders" of the security review of 2026-12-23. The source stays the default, as for `svg`.
+
+**Decision.** The page is the `srcdoc` of an `<iframe sandbox="">` inside the page that shows it (a reply's box, or the preview tab, so that the tool bar and the tab stay the same for every kind). Neither page's policy is widened.
+
+| Wall | Stops | Reads the source as markup |
+|---|---|---|
+| `sandbox=""`, no token (`renderers/html/frame.js`) | every script and handler, forms, popups, `meta refresh`, navigation of the page around it, its origin (so its storage and the VS Code API) | no |
+| The policy of the page around it, which a `srcdoc` document takes over (`default-src 'none'`) | every load and every navigation of the frame (`frame-src` falls back to `'none'`), so a link goes nowhere | no |
+| The frame's own policy, written in front of the source (`default-src 'none'; style-src 'nonce-…'; img-src data:; base-uri 'none'; form-action 'none'`) | the style sheets of the extension's own origin, which the outer policy allows | no |
+| Text renaming (`document.js` `framed`): the start tags `link`, `iframe`, `frame`, `fencedframe`, `portal`, `object`, `embed` and the attributes `ping`, `attributionsrc` | a TCP connection that Chrome opens although the policy then refuses the request (measured: preconnect, a nested frame's `src`, a clicked link's `ping`) | no |
+
+The first two walls and the renaming are tested with the parser step taken out (`test/page/html-preview.test.js`). The sandbox and policies alone do **not** keep the network quiet: without the renaming, `<link rel=preconnect>`, `<iframe src>` and `ping` each opened a connection.
+
+**The parser step (`tidy`) is not a wall.** A `srcdoc` document may use a style only with the nonce of the outer page, so the page's `<style>` elements get the nonce and its `style` attributes become class rules of such an element; without that every page is unstyled. The browser's inert `DOMParser` does it, and removes scripts, handlers, addresses and loaders so that nothing is even tried. This is the one file exempt from the "no markup from content" gate tests; its result goes only into the frame.
+
+| Threat | Answer |
+|---|---|
+| Script, event handler, `javascript:` link | sandbox; handlers and `href` removed |
+| Remote picture, style sheet, `@import`, font, media, CSS `url()` | both policies; `src`, `poster`, `background`, `srcset` removed unless `data:image/` |
+| `meta refresh`, `base`, forms, nested frames, objects | sandbox and policies; removed or renamed |
+| Preconnect and DNS hints, `ping` | renamed; `x-dns-prefetch-control: off` |
+| Reaching the page around it, the VS Code API, other files | opaque origin, no script; nothing relative can load |
+| A huge document | no cap; O(nodes), equal `style` attributes share one rule |
+
+**What a page loses.** Scripts, remote and relative resources, web fonts (also `data:` ones: the outer policy has no `font-src`), links (the address stays in the tooltip), in-page anchors.
+
+**Layout.** In the preview tab the frame is laid out at 412 px (mobile) or 1280 px (desktop), so the page's media queries answer to it, and scaled into the tab: fitted to the width, never enlarged by Fit, zoomable. A tab of 640 px or more starts at desktop; the reader's choice holds while the tab is open. In a reply the frame is as wide as its box and 320 px high.
+
+| Rejected | Why |
+|---|---|
+| An own webview tab with `enableScripts: false` and its own policy | a second surface with no tool bar: no stepping, zoom or mobile button on it |
+| Widening the preview tab's policy with `style-src 'unsafe-inline'` or `frame-src` | loosens a webview policy |
+| A `data:` or `blob:` frame | takes the same policy as `srcdoc`, and needs `frame-src` |
+| The source as written, with only the policy in front of it | no style applies (no nonce), so the page is not what it looks like |
+| Sanitised nodes put into the page itself | untrusted markup inside our own document; one miss is a script in the webview |
+
+**Open.** Measured in headless Chrome; the connections Visual Studio Code's own Chromium opens were not measured inside the editor. For the security review: the renaming list is what was found by measuring, not a list a standard promises.

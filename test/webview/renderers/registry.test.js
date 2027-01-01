@@ -19,7 +19,7 @@ test('every folder is listed in the registry under its own name, with a trust le
 });
 
 test('a fence no format draws falls back to the code box; mermaid gets its placeholder', () => {
-  for (const lang of ['', 'python', 'html', 'constructor', '__proto__']) assert.equal(fenceHtml(ctx(lang, '<b>')), undefined, lang);
+  for (const lang of ['', 'python', 'constructor', '__proto__']) assert.equal(fenceHtml(ctx(lang, '<b>')), undefined, lang);
   assert.match(fenceHtml(ctx('mermaid', '<b>', false)), /^<figure class="diagram" data-lang="mermaid" data-open><pre class="diagram-source"><code>&lt;b&gt;<\/code>/);
 });
 
@@ -33,10 +33,10 @@ test('a format with a preview gets the shared placeholder, escaped; a fence in a
   assert.equal(formatFor({ name: 'a.txt' }, [drawio]), undefined);
 });
 
-test('a ```html fence is source: escaped in a code box, never markup', () => {
+test('a ```html fence starts as escaped source in a box that can show it, never as markup', () => {
   const html = createRenderer((key) => key)('```html\n<img src=x onerror=alert(1)>\n```');
-  assert.match(html, /<figure class="code wrap" data-lang="html">/);
-  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /<figure class="rnd" data-lang="html" data-format="html" data-kind="html"><pre class="rnd-source"><code>&lt;img/);
+  assert.doesNotMatch(html, /<img|<iframe/);
 });
 
 test('every format string is in the panel copy and starts with its folder prefix', () => {
@@ -49,12 +49,26 @@ test('every format string is in the panel copy and starts with its folder prefix
   }
 });
 
-test('no format builds markup from content, asks the network or evaluates a string', () => {
+/**
+ * The one file exempt from the markup rule, by its path and for one use: it parses an HTML source and writes it back as the document of the
+ * sandboxed frame, never as part of a page of ours. The frame's sandbox and policy are the safety, not the parser (D-HTML).
+ */
+const FRAMED = path.join('html', 'document.js');
+
+test('no format builds markup from content, asks the network or evaluates a string; only the HTML view parses, for its frame', () => {
   const files = fs.readdirSync(ROOT, { recursive: true }).filter((f) => f.endsWith('.js'));
+  const importers = [];
   for (const file of files) {
     const source = fs.readFileSync(path.join(ROOT, file), 'utf8');
-    assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|\bfetch\(|XMLHttpRequest|WebSocket|DOMParser/, file);
+    assert.doesNotMatch(source, /innerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|\bfetch\(|XMLHttpRequest|WebSocket/, file);
+    if (file !== FRAMED) assert.doesNotMatch(source, /outerHTML|DOMParser/, file);
+    if (/require\('\.\/document'\)|html\/document/.test(source)) importers.push(file);
   }
+  // `./document` of the registry is the folder of document cards, not this file.
+  assert.deepEqual(importers.filter((f) => f !== 'registry.js'), [path.join('html', 'index.js')]);
+  const frame = fs.readFileSync(path.join(ROOT, 'html', 'frame.js'), 'utf8');
+  assert.match(frame, /sandbox: ''/);
+  assert.doesNotMatch(frame, /allow-scripts|allow-same-origin/);
 });
 
 test('the renderer styles hold no literal colour', () => {

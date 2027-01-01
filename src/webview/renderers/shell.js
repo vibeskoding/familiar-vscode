@@ -30,12 +30,13 @@ const classNames = (prefix, part) => (prefix ? `rnd-${part} ${prefix}-${part}` :
  * `{ enhance(figure, key), themeChanged() }` for one format. `spec`: `render(source, { width, kind, env })` (async), `strings` (copy keys
  * `aria`, `showPreview`, `showSource`, `drawing`, `error`, `expand`, `copy`; defaults are the generic ones), `prefix` (class prefix),
  * `themed` (redraw on a colour theme change), `onDemand(source)`
- * (true for a source whose drawing would hold the page: it starts at the source and a button, `strings.draw`, draws it), `open(result, source)` (replaces the preview panel as the full view), `role` of the preview box.
+ * (true for a source whose drawing would hold the page: it starts at the source and a button, `strings.draw`, draws it), `open(result, source)` (replaces the preview panel as the full view), `role` of the preview box,
+ * `editable` (the block keeps the code box's Open in Editor, webview/code-block.js).
  * `trust` 'click' starts at the source and renders only on request; 'never' offers no preview.
  */
 function createShell({ spec, trust = 'inline', env }) {
   const { t, queue, resized } = env;
-  const { prefix, render, themed = false, open: openFull, role = 'group', onDemand = () => false } = spec;
+  const { prefix, render, themed = false, open: openFull, role = 'group', onDemand = () => false, editable = false } = spec;
   const strings = {
     aria: 'render.preview', showPreview: 'render.showPreview', showSource: 'render.showSource', drawing: 'render.drawing', draw: 'render.showPreview', error: 'render.error', expand: 'render.expand', copy: 'render.copy', ...spec.strings,
   };
@@ -82,7 +83,12 @@ function createShell({ spec, trust = 'inline', env }) {
     }
     // The header row of every code surface (docs/ui-standard.md section 7): what the block is at the left, the actions at the right.
     const label = h('span', { class: `code-lang ${classNames(prefix, 'lang')}`, text: figure.dataset.lang || figure.dataset.format || prefix || '' });
-    figure.prepend(h('div', { class: classNames(prefix, 'actions') }, label, toggle, expand, copy), status, box);
+    let openInEditor;
+    if (editable) {
+      openInEditor = button('code.open', 'go-to-file');
+      openInEditor.dataset.code = 'open';
+    }
+    figure.prepend(h('div', { class: classNames(prefix, 'actions') }, label, toggle, expand, copy, openInEditor), status, box);
     figures.add(figure);
 
     const select = (choice) => {

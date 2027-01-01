@@ -279,8 +279,25 @@ body.dgv {
 }
 
 .dgv-stage.dgv-centered,
-.dgv-stage.dgv-picture {
+.dgv-stage.dgv-picture,
+.dgv-stage.dgv-framed {
   display: flex;
+}
+
+/* A framed page: the box has the size on screen (set by the script), the frame inside it has the layout size and is scaled into it. */
+.dgv-framed .rnd-html {
+  position: relative;
+  flex: none;
+  height: 100%;
+  margin-inline: auto;
+  overflow: hidden;
+}
+
+.dgv-framed .rnd-frame {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  transform-origin: 0 0;
 }
 
 /* A picture smaller than the stage sits in the middle (auto margins in a flex box stay safe when it is larger and scrolls). */

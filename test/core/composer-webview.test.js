@@ -1738,6 +1738,66 @@ for (const [holder, client] of [['a terminal', 'a terminal'], [null, 'another pr
   });
 }
 
+test('a switch that waits for the turn is what the mode button says, in both widths and to a screen reader; the colour stays the current mode\'s', () => {
+  const t = load();
+  live(t, { working: true, mode: 'acceptEdits', modes: WITH_BYPASS, modeNext: 'plan', modeAny: true, modeAfterTurn: 'default' });
+  assert.deepEqual([t.el('mode-name').textContent, t.el('mode-short').textContent, t.el('mode').dataset.mode], ['Ask first after this turn', 'Ask first after this turn', 'acceptEdits']);
+  assert.equal(t.el('mode').attrs['aria-label'], 'Mode: Edit freely, Ask first after this turn. Change mode');
+  t.el('mode').emit('click');
+  assert.equal(lines(modeRowsOf(t))[0], 'After this turn');
+  t.clear();
+  // The row of the current mode takes the waiting switch back.
+  modeRowsOf(t)[1].emit('click');
+  assert.deepEqual(t.posted('composer.mode').map((m) => m.mode), ['acceptEdits']);
+  t.host(SESSION({ mode: 'acceptEdits', modes: WITH_BYPASS, modeNext: 'plan', modeAny: true, modeAfterTurn: null }));
+  assert.equal(t.el('mode-name').textContent, 'Edit freely');
+  t.el('mode').emit('click');
+  t.clear();
+  modeRowsOf(t)[1].emit('click');
+  assert.equal(t.posted('composer.mode').length, 0, 'with nothing waiting the current row only closes the menu');
+});
+
+test('a switch that waits for the agents that run on after the turn says so', () => {
+  const t = load();
+  live(t, { working: true, mode: 'acceptEdits', modes: WITH_BYPASS, modeNext: 'plan', modeAny: true, modeAfterTurn: 'default', modeAfterBackground: true });
+  assert.equal(t.el('mode-name').textContent, 'Ask first after the background work');
+  t.el('mode').emit('click');
+  assert.equal(lines(modeRowsOf(t))[0], 'After the background work');
+});
+
+test('while messages are held, picking the mode the button shows is sent to the host: it is what releases them', () => {
+  const t = load();
+  live(t, { mode: 'acceptEdits', modes: WITH_BYPASS, modeNext: 'plan', modeAny: true, messagesHeld: true });
+  t.el('mode').emit('click');
+  t.clear();
+  modeRowsOf(t)[1].emit('click');
+  assert.deepEqual(t.posted('composer.mode').map((m) => m.mode), ['acceptEdits']);
+});
+
+test('opening the mode menu asks the host to read the screen, once; a redraw of the open menu does not ask again', () => {
+  const t = load();
+  live(t, { mode: 'default', modes: WITH_BYPASS, modeNext: 'acceptEdits', modeAny: true });
+  t.clear();
+  t.el('mode').emit('click');
+  assert.equal(t.posted('composer.modeOpen').length, 1);
+  assert.equal(modeRowsOf(t).length, 5, 'the menu is there before any answer');
+  t.host(SESSION({ mode: 'plan', modes: WITH_BYPASS, modeNext: 'auto', modeAny: true }));
+  assert.deepEqual(modeRowsOf(t).map((r) => r.attrs['aria-checked']), ['false', 'false', 'true', 'false', 'false'], 'the check follows what the host read');
+  assert.equal(t.posted('composer.modeOpen').length, 1);
+});
+
+for (const [mode, shown] of [['default', true], ['acceptEdits', true], ['auto', true], ['plan', false], ['bypassPermissions', false]]) {
+  test(`the note about a hook that answers ${shown ? 'shows' : 'does not show'} in ${mode}, and never without the host saying so`, () => {
+    for (const hookAnswers of [true, false]) {
+      const t = load();
+      live(t, { mode, modes: WITH_BYPASS, modeNext: 'plan', modeAny: true, hookAnswers });
+      t.el('mode').emit('click');
+      const note = t.el('pop').querySelectorAll('.cmp-mode-note');
+      assert.deepEqual(note.map((n) => n.textContent), shown && hookAnswers ? ['A hook on this computer answers requests for you'] : []);
+    }
+  });
+}
+
 // ---------- the queue: send now (Ctrl+Enter) and take back (Up from the first line) ----------
 
 const queueOne = (t, text = 'later') => {

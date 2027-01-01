@@ -19,11 +19,19 @@ Switching the permission mode no longer asks first, except where it can end in B
 - Chat panel: a switch between Ask first, Edit freely, Plan only and Auto, from the mode menu or with Shift+Tab, happens at once. So do **Approve, use auto mode** and **Approve, edit freely** on a plan.
 - Chat panel: a question stays where it matters: a switch to Bypass, **Approve, bypass permissions**, and, where Familiar cannot read the session's screen (always on Windows), the step out of Plan, whose next mode may be Bypass. It is an ordinary Visual Studio Code notification, like every other question: no dialog of the operating system, and no answer within 60 seconds means no.
 - Chat panel: the mode menu lists Bypass last.
+- Chat panel: while a turn runs, a switch whose way passes a looser mode, for example from Edit freely to Ask first, is no longer refused. The mode button says **Ask first after this turn** and Familiar makes the switch when the turn has ended. Another pick replaces it, the current mode takes it back, and it ends with the tab or with the session. Queued messages wait for it and go after it. While agents or background commands run on after the turn, the button says **after the background work**.
+- Chat panel: on Linux and macOS, opening the mode menu reads the session's screen once, so the button shows a mode you changed in the terminal, or one a plan approval set.
+- Chat panel: in Ask first, Edit freely and Auto, the mode menu says **A hook on this computer answers requests for you** when a hook of your own has been answering permission requests, so that no card reaches you.
 
 ### Fixed
 
 - Chat panel: in a session that is not running, the mode menu said "One step at a time" and offered a switch that could only fail. Every other mode is now off and says why, also in a session that is open elsewhere.
 - A session's state could stay behind when Claude Code wrote it twice within a few milliseconds, where file times move in coarse steps, as on Windows: a session that had just started to work still read as idle until its next change.
+- Chat panel: with agents running, switching the mode failed with "The mode changes one step at a time". Claude Code draws the list of agents under its status line, and Familiar looked for the mode in the last lines of the screen only. A command's screen is closed again with agents running, too.
+- Chat panel: where the screen can be read but says no mode, Familiar no longer presses Shift+Tab without knowing where it is; it says **The mode could not be read from the session. Try again**.
+- Chat panel: a switch that stops half-way no longer leaves the session, without a word, in a looser mode than the one it started from and the one you picked. Familiar steps on out of it, and when it cannot, warns **The session may now be in Bypass. Pick a mode again; messages wait until you do** and sends nothing into the session until a pick reaches its mode. Closing the tab does not cut a switch off half-way, and a turn that cannot be checked counts as running.
+- Chat panel: nothing is written into a session while its mode is being switched. A message sent meanwhile, by this or another Visual Studio Code window, is written after the switch, so no turn starts in a mode the switch only passes through.
+- Chat panel: a command's screen is closed again when a reply above it says "main".
 
 ## [2.5.2] - 2026-12-31
 

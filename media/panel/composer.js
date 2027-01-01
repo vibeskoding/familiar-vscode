@@ -470,11 +470,15 @@
     // After a Shift+Tab the mode is unknown until the next prompt shows it; the footer says so and never guesses.
     const modeName = session.mode ? t(`mode.${session.mode}`) : t('cmp.mode.unknown');
     const fullKey = `mode.${session.mode}.full`;
-    el['mode-name'].textContent = session.mode && Object.prototype.hasOwnProperty.call(COPY, fullKey) ? t(fullKey) : modeName;
-    el['mode-short'].textContent = modeName;
-    el.mode.hidden = !session.mode && !session.modePending;
+    // A switch that waits for the turn to end is what the button says; the mode's colour stays the one the session is in.
+    const later = session.modeAfterTurn ? t(laterKey(), { mode: t(`mode.${session.modeAfterTurn}`) }) : '';
+    el['mode-name'].textContent = later || (session.mode && Object.prototype.hasOwnProperty.call(COPY, fullKey) ? t(fullKey) : modeName);
+    el['mode-short'].textContent = later || modeName;
+    el.mode.hidden = !session.mode && !session.modePending && !later;
     el.mode.dataset.mode = session.mode || '';
-    el.mode.setAttribute('aria-label', t('cmp.mode.aria', { mode: modeName }));
+    el.mode.setAttribute('aria-label', t('cmp.mode.aria', { mode: later ? `${modeName}, ${later}` : modeName }));
+    // The narrowest footer shows the glyph alone: the tooltip still says what waits.
+    el.mode.title = later;
     el.box.dataset.mode = session.mode || '';
     el.cmds.dataset.dot = String(session.drift);
     el.more.dataset.dot = String(session.drift && (el.more.dataset.moved || '').split(' ').includes('commands'));
@@ -1158,9 +1162,13 @@
     return mode === session.modeNext ? '' : t('cmp.mode.step');
   }
 
+  /** The words of a switch that waits: for the turn, or for the agents and commands that run on after it. */
+  const laterKey = () => (session.modeAfterBackground ? 'cmp.mode.later.background' : 'cmp.mode.later');
+
   /** The one muted line of a mode: why it is off, else what it does (in a session with Bypass, plan mode no longer holds the tools back, and says so). */
   function modeLine(mode, blocked) {
     if (blocked) return blocked;
+    if (mode === session.modeAfterTurn) return t(`${laterKey()}.line`);
     return t(mode === 'plan' && session.modes.includes(BYPASS) ? 'mode.plan.hint.bypass' : `mode.${mode}.hint`);
   }
 
@@ -1174,7 +1182,8 @@
     ]);
     if (mode === BYPASS) node.dataset.tone = 'danger';
     if (current) node.dataset.current = 'true';
-    node.run = blocked ? undefined : () => (current ? closePop(true) : stepMode(mode));
+    // While a switch waits for the turn, the current mode's row takes it back; while messages are held, it is the pick that releases them.
+    node.run = blocked ? undefined : () => (current && !session.modeAfterTurn && !session.messagesHeld ? closePop(true) : stepMode(mode));
     node.addEventListener('click', () => node.run && node.run());
     return node;
   }
@@ -1183,13 +1192,19 @@
   const allModes = () => [...session.modes.filter((mode) => mode !== BYPASS), BYPASS];
   const modeRows = () => allModes().map(modeRow);
 
+  /** The modes in which the user expects to be asked: there, and only there, a hook of their own that answers is worth a line. */
+  const ASKING = ['default', 'acceptEdits', 'auto'];
+
   /** The mode menu, above its footer button. `keep` redraws in place and keeps the highlighted row. */
   function openModeMenu(keep) {
     const before = keep ? activeId() : undefined;
     openPop('mode', true);
-    const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.mode.menu.aria') } });
+    const note = session.hookAnswers && ASKING.includes(session.mode) ? h('p', { cls: 'cmp-mode-note', text: t('cmp.mode.hook'), attrs: { id: 'cmp-mode-note' } }) : undefined;
+    const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.mode.menu.aria'), ...(note ? { 'aria-describedby': note.id } : {}) } });
     list.append(...modeRows());
-    el.pop.replaceChildren(list);
+    el.pop.replaceChildren(list, ...(note ? [note] : []));
+    // The menu opens with what is known; the host then reads the screen and corrects it.
+    if (!keep) post('composer.modeOpen');
     placeAbove(el.mode);
     focusList(list);
     const at = allModes().indexOf(session.mode);

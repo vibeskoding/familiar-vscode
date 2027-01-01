@@ -17,6 +17,8 @@
 //   paste "/cmd"   a command with a screen (no argument): `waitingFor: dialog open` and no record; Esc closes it. Behind a running turn the
 //                  CLI holds it with a `queue-operation` record (as for any command it queues, CLI 2.1.357) and opens the screen when the turn ends
 //   enter          answers an open dialog (`waitingFor` names a dialog): the row goes back to `working`
+// Screen (only for a row with `mode`; a row without one shows no input box and no status line): the input box and the status line of the mode,
+// with the tree of `agentTree` running agents below, drawn when the attach starts. cycleMode turns the row's `mode` on as Shift+Tab does.
 const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -36,6 +38,13 @@ const DEFAULT_REPLY_MS = 200;
 /** The verb of fake-claude.js that runs one piece of a session's work in a process of its own (Windows, see `FakeAttach.work`). */
 const WORK_VERB = 'fake-session-work';
 const VERSION = '2.1.353';
+/** The CLI's cycle and the status line of each mode (src/core/mode-screen.js; this file is copied into the fake machine, so they are here). */
+const STATUS_LINES = Object.freeze({
+  default: '\u23f8 manual mode on', acceptEdits: '\u23f5\u23f5 accept edits on', plan: '\u23f8 plan mode on',
+  bypassPermissions: '\u23f5\u23f5 bypass permissions on', auto: '\u23f5\u23f5 auto mode on',
+});
+const CYCLE = Object.freeze(Object.keys(STATUS_LINES));
+const DEFAULT_COLS = 80;
 
 /** Claude Code's folder name for a project: every character outside A-Za-z0-9 becomes `-`. */
 const encode = (dir) => dir.replace(/[^A-Za-z0-9]/g, '-');
@@ -137,7 +146,7 @@ class FakeAttach {
       if (submit) this.submit(text);
       return true;
     }
-    if (b.startsWith(CYCLE_MODE)) return this.single(CYCLE_MODE, 'cycleMode');
+    if (b.startsWith(CYCLE_MODE)) return this.single(CYCLE_MODE, 'cycleMode', () => this.cycleMode());
     if (b.startsWith(CLEAR_LINE)) return this.single(CLEAR_LINE, 'clearLine');
     if (b.startsWith(CR)) return this.single(CR, 'enter', () => this.answerDialog());
     if (b.startsWith(ESC) && (b.length === 1 || !b.startsWith(`${ESC}[`))) return this.single(ESC, 'escape', () => this.interrupt());
@@ -150,6 +159,20 @@ class FakeAttach {
     this.log({ kind: 'frame', frame });
     if (effect) effect();
     return true;
+  }
+
+  /** The screen of a row with `mode`, as the CLI lays it out. */
+  draw() {
+    const { mode, agentTree = 0 } = this.row() || {};
+    if (!STATUS_LINES[mode]) return;
+    const rule = '\u2500'.repeat(process.stdout.columns || DEFAULT_COLS);
+    const tree = agentTree ? ['', '\u25cf main', ...Array.from({ length: agentTree }, (_, i) => `\u25ef general-purpose  Task ${i + 1}`)] : [];
+    process.stdout.write(`\u001b[2J\u001b[H${[rule, '\u276f ', rule, `  ${STATUS_LINES[mode]} (shift+tab to cycle)`, ...tree].join('\r\n')}\r\n`);
+  }
+
+  cycleMode() {
+    if (!STATUS_LINES[(this.row() || {}).mode]) return;
+    this.update((t) => { t.mode = CYCLE[(CYCLE.indexOf(t.mode) + 1) % CYCLE.length]; });
   }
 
   submit(text) {
@@ -242,6 +265,7 @@ class FakeAttach {
     return new Promise((resolve) => {
       this.log({ kind: 'attach', tty: Boolean(stdin.isTTY) });
       if (stdin.isTTY) stdin.setRawMode(true);
+      this.draw();
       stdin.setEncoding('utf8');
       stdin.on('data', (chunk) => this.feed(chunk));
       const done = () => {

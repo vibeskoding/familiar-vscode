@@ -18,7 +18,7 @@ const claudeSettings = require('../core/claude-settings');
 const compactWindow = require('../core/compact-window');
 const compactSwitch = require('../core/compact-switch');
 const autoCompact = require('../core/auto-compact');
-const { isWaiting } = require('../core/input-channel');
+const { isWaiting, turnRunning } = require('../core/input-channel');
 const { createClaims } = require('../core/auto-compact-claims');
 const host = require('../core/host');
 const capabilities = require('../core/cli-capabilities');
@@ -86,6 +86,13 @@ const CLOSE_NOTE = Object.freeze({
 });
 const MODE_REFUSED_NOTE = Object.freeze({ unknown: 'cmp.note.mode.unknown', far: 'cmp.note.mode.step', same: 'cmp.note.mode.same' });
 const PRESS_KEY = 'familiar.panel.modePress';
+/** When Familiar answered permission requests, kept so that a reloaded window still knows its own answers (composer-session.js `hookAllowed`). */
+const OWN_ALLOWS_KEY = 'familiar.panel.ownAllows';
+const MAX_OWN_ALLOWS = 200;
+/** The listing a waiting switch may look at; the walk itself reads a fresh one. */
+const AFTER_TURN_AGE_MS = 1000;
+/** A walk that has not ended by now is given up: shorter than another window waits for it (input-channel.js) and than its lock lives (lock.js). */
+const WALK_MAX_MS = 45000;
 /** How long a model request waits for the CLI's answer in the transcript, and how much earlier than the click a record may be stamped (clocks of two processes). */
 const MODEL_ASK_MS = 60000;
 const MODEL_ASK_SLACK_MS = 2000;
@@ -95,14 +102,24 @@ const SETTINGS_NOTE = Object.freeze({ parse: 'cmp.note.settings.parse', link: 'c
 const PRESS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** The sessions seen in Bypass, newest last, so the picker keeps offering it after a switch away; the list is bounded. */
 const BYPASS_KEY = 'familiar.panel.bypassSessions';
+const BYPASS = 'bypassPermissions';
 /** The effort levels the CLI was seen to set, by session: `{ effort, at }`. Kept PRESS_MAX_AGE_MS, so a reload or a second window shows them. */
 const EFFORT_KEY = 'familiar.panel.effortSet';
 /** A burst of records costs one read of the footer: the context ring follows the turn within this long. */
 const GROW_REFRESH_MS = 500;
 const MAX_BYPASS_SESSIONS = 200;
+/** True when background agents or commands run on after the turn: they work under the session's mode too. */
+const runsBackgroundOnly = (row) => Boolean(row) && !turnRunning(row) && row.row.status === 'busy';
+/**
+ * True only when the listing says that nothing runs which a mode would change under: no prompt that waits, no turn, nothing in the background,
+ * and the job finished or its process idle (an idle job at its first message is listed `blocked`). A state it does not name is not over.
+ */
+const turnOver = (row) => Boolean(row) && !isWaiting(row) && !turnRunning(row) && row.row.status !== 'busy' && (row.state === 'done' || row.row.status === 'idle');
+/** What the footer says of the switch that waits, if one does. */
+const waitingFacts = (waiting) => ({ modeAfterTurn: waiting ? waiting.target : null, modeAfterBackground: Boolean(waiting && waiting.background) });
 /** The note for a switch that did not reach its mode, by the result of `walkTo`. */
-const WALK_NOTE = Object.freeze({ absent: 'cmp.note.mode.absent', stuck: 'cmp.note.mode', lost: 'cmp.note.mode.lost', noLive: 'cmp.note.noLive', failed: 'cmp.note.mode' });
-const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });
+const WALK_NOTE = Object.freeze({ absent: 'cmp.note.mode.absent', stuck: 'cmp.note.mode', noLive: 'cmp.note.noLive', failed: 'cmp.note.mode' });
+const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode', looser: 'cmp.note.mode.held' });
 
 /** How long a closed chat tab's process is waited for before the held tabs are read again (the listing still decides). */
 const TAB_EXIT_WAIT_MS = 6000;
@@ -172,8 +189,10 @@ class ComposerState {
     /** The command and skill names of `commandsFolder`, once read. */
     this.registry = undefined;
     this.commandsFolder = undefined;
-    /** A mode step is being asked or pressed (a second click finds this and does nothing). */
-    this.stepping = false;
+    /** The mode picked while a turn ran that the way to it had to wait for: `{ sessionId, target, background }`. */
+    this.afterTurn = undefined;
+    /** The screen is being read because the mode menu opened. */
+    this.looking = false;
     /** Messages sent from this panel that are not Sent yet: `clientId -> { text, state }`, so a rebuilt page gets them back. */
     this.pending = new Map();
     /** A live read caused by transcript growth is running / was asked again while it ran. */
@@ -195,6 +214,14 @@ class PanelComposer {
     this.configDir = configDir;
     this.panels = panels;
     this.memento = memento;
+    /** Sessions with a mode step being asked or pressed, by session id: a second click, or a second tab of the session, finds it and does nothing. */
+    this.stepping = new Set();
+    /** The run that makes a waiting switch, by session id. */
+    this.applying = new Map();
+    // A switch that waits goes before the next message of its session.
+    if (typeof input.beforeSend === 'function') input.beforeSend((sessionId) => this.applyWaiting(sessionId));
+    /** When Familiar's approval hook was answered by this window (ms); the extension connects it to the cards. */
+    this.answerTimes = () => [];
     this.claimsDir = claimsDir;
     this.queue = new PanelQueue({ composer: this, memento, clock });
     this.outbox = new PanelOutbox({ queue: this.queue, composer: this, clock });
@@ -242,6 +269,7 @@ class PanelComposer {
       .on('composer.stop', (e) => this.stop(e))
       .on('composer.retry', (e, m) => this.retry(e, m))
       .on('composer.mode', judged((e, m) => this.setMode(e, m)))
+      .on('composer.modeOpen', judged((e) => this.lookAtMode(e)))
       .on('composer.model', judged((e, m) => this.setModel(e, m.model)))
       .on('composer.ultracode', judged((e, m) => this.setUltracode(e, m.on)))
       .on('composer.effort', judged((e, m) => this.setEffort(e, m.effort)))
@@ -527,6 +555,7 @@ class PanelComposer {
     clearTimeout(composer.growTimer);
     clearTimeout(composer.liveTimer);
     if (this.status) this.status.drop(entry);
+    composer.afterTurn = undefined;
     composer.attachments.clear();
     composer.pending.clear();
   }
@@ -601,7 +630,9 @@ class PanelComposer {
     const snapshot = this.snapshot();
     const rawModel = probes.sessionInfo(records).model;
     const modelInfo = snapshot ? { key: capabilities.pickerOf(snapshot, rawModel).current.key, efforts: capabilities.effortsFor(snapshot, rawModel) } : {};
-    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, tasks, modePressAt: press && press.at, modeSeen: press && press.mode, bypassSeen: this.hadBypass(sessionId), screenModes: this.screenModes(), ringAt: this.ringAt(), holder, takeover: composer.takeover && Boolean(row), modelInfo });
+    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, tasks, modePressAt: press && press.at, modeSeen: press && press.mode, bypassSeen: this.hadBypass(sessionId), screenModes: this.screenModes(), ringAt: this.ringAt(), holder, takeover: composer.takeover && Boolean(row), modelInfo, ownAllows: await this.ownAllows() });
+    if (composer.afterTurn) composer.afterTurn.background = runsBackgroundOnly(row);
+    Object.assign(payload, waitingFacts(composer.afterTurn), { messagesHeld: Boolean(sessionId) && this.messagesHeld(sessionId) });
     composer.flags = await claudeSettings.read({ configDir: this.configDir, cwd: entry.state.cwd, trusted: this.folderTrusted(entry.state.cwd) });
     if (this.disposed || entry.disposed || !entry.ready) return;
     // The transcript's confirmation of the last switch is newer than a settings file; the file answers when the session never confirmed one.
@@ -648,6 +679,8 @@ class PanelComposer {
     this.postFacts(entry);
     for (const observer of this.observers.session) observer(entry);
     this.loadCommands(entry).catch(NOOP);
+    // The turn may have ended with what this reading saw.
+    if (composer.afterTurn) this.applyWaiting(sessionId);
   }
 
   /** The footer and the menu from the facts held, each sent only when it changed. */
@@ -1376,7 +1409,7 @@ class PanelComposer {
    * edits where its model has no auto mode, else auto.
    */
   planAuto(entry) {
-    if (this.hadBypass(entry.state.sessionId)) return 'bypassPermissions';
+    if (this.hadBypass(entry.state.sessionId)) return BYPASS;
     return capabilities.autoUnavailable(this.snapshot(), (this.state(entry).facts || {}).modelRaw) ? 'acceptEdits' : 'auto';
   }
 
@@ -1390,72 +1423,261 @@ class PanelComposer {
    * `mode` is where the step is meant to go; where that is not Bypass, the step leaves Plan blind and the next mode may be Bypass.
    */
   confirmMode(mode) {
-    const effect = copy(mode === 'bypassPermissions' ? 'cmp.mode.bypass.effect' : 'cmp.mode.confirm.text');
+    const effect = copy(mode === BYPASS ? 'cmp.mode.bypass.effect' : 'cmp.mode.confirm.text');
     return notify.confirm(copy('cmp.mode.ask', { mode: copy(`mode.${mode}`) }), effect, copy('cmp.mode.ask.button'), { life: this.life });
   }
 
   /**
    * A change of the permission mode, at once; only a step that can end in Bypass is asked by the HOST first. Where the session's screen can be
-   * read, any mode: the screen says where Shift+Tab is before the first press and after each one (core/mode-screen.js). Elsewhere one step from
-   * the mode the transcript showed. One change at a time: the claim is taken before the first await, so a second click starts no second one.
+   * read, any mode: the screen says where Shift+Tab is before the first press and after each one (core/mode-screen.js), and a screen that says
+   * nothing gets no key. Elsewhere one step from the mode the transcript showed. One change of a session at a time: the claim is taken before
+   * the first await, so a second click starts no second one.
    */
   async setMode(entry, msg) {
     const sessionId = entry.state.sessionId;
     const composer = this.state(entry);
     const facts = composer.facts;
-    if (!sessionId || !this.active || !facts || !facts.live) return this.note(entry, 'cmp.note.noLive');
+    if (!sessionId || !this.active || !facts) return this.note(entry, 'cmp.note.noLive');
+    // The mode the button shows, picked while a switch waits, takes that one back, also when the session has ended meanwhile.
+    if (composer.afterTurn && msg.mode === facts.mode) {
+      this.dropAfterTurn(entry);
+      // Where messages are held, the pick also says where the session stands now: it is looked at as any other.
+      if (!this.messagesHeld(sessionId)) return undefined;
+    }
+    if (!facts.live) return this.note(entry, 'cmp.note.noLive');
     // As for Send: a page with a stale state must not press into a conversation that is open elsewhere.
     if (facts.readOnly) return this.note(entry, 'cmp.readonly', 'info', { client: facts.holder || copy('cmp.readonly.unknown') });
-    if (composer.stepping) return this.note(entry, 'mode.locked', 'info');
+    if (this.stepping.has(sessionId)) return this.note(entry, 'mode.locked', 'info');
     if (!this.screenModes()) return this.stepMode(entry, sessionId, facts, msg.mode);
-    composer.stepping = true;
-    let from;
+    this.stepping.add(sessionId);
     try {
-      from = await this.input.screenMode(sessionId);
+      const from = await this.input.screenMode(sessionId);
       if (this.disposed || entry.disposed) return undefined;
-      if (from) return await this.switchMode(entry, sessionId, from, msg.mode);
+      if (!from) return this.note(entry, 'cmp.note.mode.unread');
+      return await this.switchMode(entry, sessionId, from, msg.mode);
     } finally {
-      composer.stepping = false;
+      this.stepping.delete(sessionId);
     }
-    return this.stepMode(entry, sessionId, facts, msg.mode);
   }
 
   /**
-   * The looser mode a walk from `start` to `target` would pass while a turn runs, which would let the turn run tools the user did not allow; else
-   * undefined. The turn is read fresh: no question delays the walk, so the footer's last reading may be from before the turn started. O(modes).
+   * True unless a fresh listing says that the session's turn is over (`turnOver`) and no message just sent is still starting one: a failed
+   * read and no job count as a turn that runs, so that a switch which must not pass a looser mode then waits instead of walking.
    */
-  async looserWhileWorking(entry, start, target) {
-    const through = modeScreen.looserOnTheWay(start, target);
-    if (!through) return undefined;
-    await this.refresh(entry, { maxAgeMs: 0 });
-    return this.state(entry).facts.working ? through : undefined;
+  async turnRuns(sessionId) {
+    try {
+      if (!turnOver(await this.input.agentRow(sessionId, { maxAgeMs: 0, fresh: true }))) return true;
+      return typeof this.input.turnStarting === 'function' && await this.input.turnStarting(sessionId);
+    } catch {
+      return true;
+    }
   }
 
   async switchMode(entry, sessionId, from, target) {
-    if (from === 'bypassPermissions') await this.rememberBypass(sessionId);
-    if (from === target) {
-      await this.setPress(sessionId, this.clock(), from);
-      return this.refresh(entry);
-    }
-    if (target === 'bypassPermissions' && !(await this.confirmMode(target))) return undefined;
+    if (from === BYPASS) await this.rememberBypass(sessionId);
+    // Into Bypass is asked first, and so is sending on into a session that already stands there.
+    if (target === BYPASS && (from !== target || this.messagesHeld(sessionId)) && !(await this.confirmMode(target))) return undefined;
     if (this.disposed || entry.disposed) return undefined;
-    const read = () => this.input.screenMode(sessionId);
-    const press = () => this.input.pressMode(sessionId);
-    // A question may have stood for a while: the screen is looked at again, and the turn with it.
-    const start = (await read()) || from;
-    const through = await this.looserWhileWorking(entry, start, target);
-    if (through) return this.note(entry, 'cmp.note.mode.working', 'info', { mode: copy(`mode.${through}`) });
+    this.dropAfterTurn(entry);
+    return this.walkAlone(entry, sessionId, target);
+  }
+
+  /**
+   * The walk to `target` with nothing else sent into the session meanwhile, by any tab or window (input-channel.js `exclusive`), and what the
+   * user is told of it. `waited`: the switch was held for the end of a turn.
+   */
+  async walkAlone(entry, sessionId, target, { waited = false } = {}) {
+    const walk = await this.input.exclusive(sessionId, (job) => this.walkExclusive(entry, sessionId, target, { job, waited }), WALK_MAX_MS);
+    if (walk.status === 'locked') return waited ? this.holdAfterTurn(entry, sessionId, target) : this.note(entry, 'cmp.note.mode.other', 'info');
+    if (walk.status !== 'failed') return this.afterWalk(entry, sessionId, target, walk);
+    // It did not end, or broke: where the session stands is not known.
+    this.input.holdBack(sessionId);
+    return this.afterWalk(entry, sessionId, target, { result: 'failed', mayBeLooser: true });
+  }
+
+  /**
+   * What runs with the session to itself: the screen, the turn, the walk to the end also when the tab closes meanwhile (half a walk can stand
+   * in a looser mode), and what it leaves for the messages that wait behind it. Resolves what `walkTo` resolves, or `{ result: 'unread' }`.
+   */
+  async walkExclusive(entry, sessionId, target, { job, waited }) {
+    // Read with the session to itself: the question may have stood for a while, and a message sent just before may have started a turn.
+    const from = await this.input.screenMode(sessionId);
+    if (!from) {
+      // A switch that waited was to be the safer mode of what comes next, which now cannot be said.
+      if (waited) this.input.holdBack(sessionId);
+      return { result: 'unread', mayBeLooser: waited };
+    }
+    // A walk that passes a looser mode while a turn runs would let that turn run tools the user did not allow.
+    if (modeScreen.looserOnTheWay(from, target) && await this.turnRuns(sessionId)) return { result: 'busy', mode: from };
     await this.setPress(sessionId, this.clock());
     this.refresh(entry).catch(NOOP);
-    const { result, mode } = await modeScreen.walkTo({ from: start, target, read, press });
-    await this.setPress(sessionId, this.clock(), mode);
+    const walk = await modeScreen.walkTo({
+      from,
+      target,
+      read: () => this.input.screenMode(sessionId),
+      press: async () => (job.cancelled ? 'failed' : this.input.pressMode(sessionId, () => !job.cancelled)),
+      mayEnter: async () => !(await this.turnRuns(sessionId)),
+    });
+    if (job.cancelled) return walk;
+    if (walk.result === 'done') this.input.letGo(sessionId);
+    else if (walk.mayBeLooser) this.input.holdBack(sessionId);
+    return walk;
+  }
+
+  /** The footer and the user are told how a walk ended. */
+  async afterWalk(entry, sessionId, target, { result, mode, mayBeLooser, stray }) {
+    if (result !== 'unread') await this.setPress(sessionId, this.clock(), mode);
     await this.refresh(entry);
+    // A notification of Visual Studio Code, not a line of the tab: the tab may be hidden or closed by now.
+    if (mayBeLooser) notify.warn(stray ? copy('cmp.note.mode.stray', { mode: copy(`mode.${stray}`) }) : copy('cmp.note.mode.held'));
     if (result === 'done') return undefined;
+    if (result === 'busy') return this.holdAfterTurn(entry, sessionId, target);
     if (result === 'waiting') {
-      this.note(entry, 'cmp.note.waiting', 'wait');
+      if (!mayBeLooser) this.note(entry, 'cmp.note.waiting', 'wait');
       return this.offerTerminal(entry);
     }
-    return this.note(entry, WALK_NOTE[result] || 'cmp.note.mode');
+    if (mayBeLooser) return undefined;
+    return this.note(entry, result === 'unread' ? 'cmp.note.mode.unread' : WALK_NOTE[result] || 'cmp.note.mode');
+  }
+
+  /** True while nothing is sent into the session, because a walk may have left it looser than asked. */
+  messagesHeld(sessionId) {
+    return typeof this.input.isHeldBack === 'function' && this.input.isHeldBack(sessionId);
+  }
+
+  /** Keep the switch to `target` until the turn ends: the mode button says so, the next pick replaces it, and it goes with the tab. */
+  holdAfterTurn(entry, sessionId, target) {
+    if (this.disposed || entry.disposed) return;
+    this.state(entry).afterTurn = { sessionId, target, background: false };
+    this.showAfterTurn(entry);
+  }
+
+  dropAfterTurn(entry) {
+    const composer = this.state(entry);
+    if (!composer.afterTurn) return;
+    composer.afterTurn = undefined;
+    this.showAfterTurn(entry);
+  }
+
+  /** The footer with the switch that waits, at once: the next reading of the session carries it too. */
+  showAfterTurn(entry) {
+    const composer = this.state(entry);
+    if (!composer.facts) return;
+    composer.facts = { ...composer.facts, ...waitingFacts(composer.afterTurn) };
+    this.postFacts(entry);
+  }
+
+  /** The tab in which a switch of the session waits, or undefined. O(tabs). */
+  waitingSwitch(sessionId) {
+    for (const entry of this.panels.entries.values()) {
+      const waiting = this.state(entry).afterTurn;
+      if (waiting && waiting.sessionId === sessionId) return entry;
+    }
+    return undefined;
+  }
+
+  /**
+   * Make the switch of the session that waits, if its turn is over: called before a message is sent (which then waits for it), when the sessions
+   * are listed and when the footer is read. One run at a time; resolves when it ended, undefined when nothing waits.
+   */
+  applyWaiting(sessionId) {
+    let run = this.applying.get(sessionId);
+    if (run) return run;
+    const entry = this.waitingSwitch(sessionId);
+    if (!entry || this.stepping.has(sessionId)) return undefined;
+    run = this.applyAfterTurn(entry).catch(NOOP).finally(() => this.applying.delete(sessionId));
+    this.applying.set(sessionId, run);
+    return run;
+  }
+
+  /** The sessions were listed anew (panel.js `sync`): a switch that waits looks again. O(tabs). */
+  onListing() {
+    for (const entry of this.panels.entries.values()) {
+      const waiting = this.state(entry).afterTurn;
+      if (waiting) this.applyWaiting(waiting.sessionId);
+    }
+  }
+
+  /** Make the switch that waits, once the listing says the turn is over; until then, and when that is never seen, nothing is pressed. */
+  async applyAfterTurn(entry) {
+    const composer = this.state(entry);
+    const waiting = composer.afterTurn;
+    if (!waiting || this.disposed || entry.disposed) return;
+    const { sessionId, target } = waiting;
+    if (sessionId !== entry.state.sessionId) {
+      this.giveUp(entry, 'cmp.note.mode.dropped.ended');
+      return;
+    }
+    let row;
+    try {
+      row = await this.input.agentRow(sessionId, { maxAgeMs: this.timedAge(AFTER_TURN_AGE_MS) });
+    } catch {
+      // A listing that failed says nothing.
+      return;
+    }
+    if (composer.afterTurn !== waiting) return;
+    if (!row) {
+      this.giveUp(entry, 'cmp.note.mode.dropped.ended');
+      return;
+    }
+    if (waiting.background !== runsBackgroundOnly(row)) {
+      waiting.background = !waiting.background;
+      this.showAfterTurn(entry);
+    }
+    if (!turnOver(row)) return;
+    // A hidden tab reads nothing, so who holds the session is asked here, as Send asks.
+    const holder = typeof this.input.holder === 'function' && await this.input.holder(sessionId);
+    // A newer pick, or a click that took this one back, may have come during the question.
+    if (composer.afterTurn !== waiting || this.stepping.has(sessionId)) return;
+    if (holder && !composer.takeover) {
+      this.giveUp(entry, 'cmp.note.mode.dropped.open');
+      return;
+    }
+    this.stepping.add(sessionId);
+    try {
+      this.dropAfterTurn(entry);
+      await this.walkAlone(entry, sessionId, target, { waited: true });
+    } finally {
+      this.stepping.delete(sessionId);
+    }
+  }
+
+  /** Drop the switch that waits and say why: it was picked, so it does not vanish without a word, also when the tab is hidden. */
+  giveUp(entry, key) {
+    const { target } = this.state(entry).afterTurn;
+    this.dropAfterTurn(entry);
+    notify.warn(copy(key, { mode: copy(`mode.${target}`) }));
+  }
+
+  /**
+   * The mode menu opened: the screen is read once, so that the button and the check follow a mode the user changed in the terminal, or the CLI
+   * changed itself (a plan approval does). The menu is not kept waiting, and nothing is pressed.
+   */
+  async lookAtMode(entry) {
+    const sessionId = entry.state.sessionId;
+    const composer = this.state(entry);
+    const { facts } = composer;
+    if (!sessionId || !this.screenModes() || !facts || !facts.live || facts.readOnly || this.stepping.has(sessionId) || composer.looking) return;
+    composer.looking = true;
+    try {
+      const mode = await this.input.screenMode(sessionId);
+      if (!mode || this.disposed || entry.disposed || this.stepping.has(sessionId) || mode === composer.facts.mode) return;
+      if (mode === BYPASS) await this.rememberBypass(sessionId);
+      await this.setPress(sessionId, this.clock(), mode);
+      await this.refresh(entry);
+    } finally {
+      composer.looking = false;
+    }
+  }
+
+  /** The times Familiar answered a permission request, this window's and those kept from before. O(kept). */
+  async ownAllows() {
+    const kept = (this.memento && this.memento.get(OWN_ALLOWS_KEY)) || [];
+    const fresh = this.answerTimes().filter((at) => !kept.includes(at));
+    if (!fresh.length) return kept;
+    const all = [...kept, ...fresh].slice(-MAX_OWN_ALLOWS);
+    if (this.memento) await this.memento.update(OWN_ALLOWS_KEY, all);
+    return all;
   }
 
   /**
@@ -1464,15 +1686,14 @@ class PanelComposer {
    * shows the mode: no second press from another click, tab, reload or window.
    */
   async stepMode(entry, sessionId, facts, target) {
-    const composer = this.state(entry);
     if (this.pressed(sessionId) !== undefined) return this.note(entry, 'cmp.note.mode.pending');
     const step = session.modeStep({ modes: facts.modes, current: facts.mode, target });
     if (!step.ok) return this.note(entry, MODE_REFUSED_NOTE[step.reason]);
-    composer.stepping = true;
+    this.stepping.add(sessionId);
     try {
       return await this.pressOnce(entry, sessionId, facts, step);
     } finally {
-      composer.stepping = false;
+      this.stepping.delete(sessionId);
     }
   }
 

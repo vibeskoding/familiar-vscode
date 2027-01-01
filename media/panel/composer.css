@@ -775,6 +775,14 @@ body.vscode-high-contrast .cmp-box {
   display: block;
 }
 
+/* A fact under the mode rows, in the rows' muted line. */
+.cmp-mode-note {
+  margin: 0;
+  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
 /* A mode row: its icon, the name over one muted line, and the check of the current one at the right. */
 .cmp-mode-row {
   grid-template-columns: var(--familiar-cmp-icon) minmax(0, 1fr) var(--familiar-cmp-icon);

@@ -5,6 +5,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { NOTES: BOX_NOTE } = require('../../src/core/prompt-box');
 const { MODES } = require('../../src/core/composer-protocol');
+const { InputChannel } = require('../../src/core/input-channel');
+const inputFrames = require('../../src/core/input-frames');
 const fs = require('fs');
 const path = require('path');
 
@@ -41,6 +43,11 @@ function makeInput() {
     takeBack: async (sessionId) => { calls.takeBack.push(sessionId); return state.takeBackResult || { status: 'nothing' }; },
     addDir: async (sessionId, folder) => { calls.addDir.push([sessionId, folder]); return state.addDirResult || { status: 'sent' }; },
     poll: async () => { calls.poll += 1; },
+    // The channel's walk and hold (input-channel.js), reduced to what the composer asks; `onChannel` below has the real one.
+    exclusive: async (sessionId, task) => task({ cancelled: false }),
+    holdBack: (sessionId) => { state.heldBack = sessionId; },
+    letGo: (sessionId) => { if (state.heldBack === sessionId) state.heldBack = undefined; },
+    isHeldBack: (sessionId) => state.heldBack === sessionId,
   };
   return input;
 }
@@ -588,19 +595,522 @@ for (const [what, session] of [['where the screen is read', () => onScreen('defa
   });
 }
 
-test('mode: while a turn runs no walk passes a looser mode, also when the footer has not read that the turn started; a walk that passes none goes', async () => {
-  const input = onScreen('acceptEdits');
-  const { t, panel } = await open({ input });
+/** A readable session whose tab looks for the end of a turn every 20 ms. */
+async function openWalking(start) {
+  const input = onScreen(start);
+  const opened = await open({ input });
+  return { input, ...opened };
+}
+const idle = (input) => {
+  input.state.row.row.state = 'done';
+  input.state.row.state = 'done';
+};
+/** The turn ends, and the listing that says so reaches the panels (panel.js `sync`). */
+const turnEnds = (t, input) => {
+  idle(input);
+  t.panels.composer.onListing();
+};
+const afterTurn = (panel) => modeOf(panel).modeAfterTurn;
+const pause = () => new Promise((resolve) => setTimeout(resolve, 150));
+const STRAY = 'The session may now be in Bypass. Pick a mode again; messages wait until you do';
+const warnings = (t) => t.fake.state.messages.filter((m) => m.level === 'warning').map((m) => m.message);
+
+test('mode: while a turn runs a switch that passes a looser mode waits for its end: nothing is pressed, the button names it, then it is made', async () => {
+  const { input, t, panel } = await openWalking('acceptEdits');
   try {
-    assert.equal(modeOf(panel).working, false);
+    assert.equal(modeOf(panel).working, false, 'the footer has not read that the turn started');
     working(input);
     mode(t, panel, 'default');
-    await waitFor(() => notices(panel).length === 1, 'the refusal');
-    assert.equal(notices(panel)[0], 'Wait for the turn to end: this switch passes through Bypass');
+    await waitFor(() => afterTurn(panel) === 'default', 'the held switch on the button');
+    await pause();
     assert.equal(input.calls.press.length, 0);
+    assert.deepEqual(notices(panel), []);
+    turnEnds(t, input);
+    await waitFor(() => input.state.screen === 'default', 'the walk after the turn');
+    await waitFor(() => modeOf(panel).mode === 'default' && !afterTurn(panel), 'the footer');
+    assert.equal(input.calls.press.length, 4);
+    assert.deepEqual(warnings(t), []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: a switch that passes nothing looser is made while the turn runs', async () => {
+  const { input, t, panel } = await openWalking('acceptEdits');
+  try {
+    working(input);
     mode(t, panel, 'plan');
-    await waitFor(() => input.state.screen === 'plan', 'the walk that passes nothing looser');
+    await waitFor(() => input.state.screen === 'plan', 'the walk');
     assert.equal(input.calls.press.length, 1);
+    assert.ok(!afterTurn(panel));
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: a second pick replaces the switch that waits, and the current mode takes it back so that the turn\'s end presses nothing', async () => {
+  const { input, t, panel } = await openWalking('acceptEdits');
+  try {
+    working(input);
+    mode(t, panel, 'default');
+    await waitFor(() => afterTurn(panel) === 'default', 'the first pick');
+    mode(t, panel, 'auto');
+    await waitFor(() => afterTurn(panel) === 'auto', 'the second pick');
+    mode(t, panel, 'acceptEdits');
+    await waitFor(() => !afterTurn(panel), 'taken back');
+    turnEnds(t, input);
+    await pause();
+    assert.equal(input.calls.press.length, 0);
+    assert.equal(input.state.screen, 'acceptEdits');
+  } finally {
+    t.cleanup();
+  }
+});
+
+/**
+ * `onScreen` with the real input channel behind everything that writes, on a fake terminal. `log` holds what reached the session, in order:
+ * `press`, or `"<text>" in <mode>`. `deaf` presses change nothing, as a lost key does.
+ */
+function onChannel(start) {
+  const input = onScreen(start);
+  const log = [];
+  const deaf = { on: false };
+  let paste = '';
+  const write = (bytes) => {
+    if (bytes === inputFrames.KEYS.cycleMode) {
+      log.push('press');
+      if (!deaf.on) input.state.screen = MODES[(MODES.indexOf(input.state.screen) + 1) % MODES.length];
+      return;
+    }
+    paste += bytes;
+    const done = /\[200~([\s\S]*)\u001b\[201~\r$/.exec(paste);
+    if (!done) return;
+    paste = '';
+    log.push(`"${done[1]}" in ${input.state.screen}`);
+    input.state.records.push({ type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content: done[1] } }, reply({ timestamp: new Date().toISOString() }));
+  };
+  const channel = new InputChannel({
+    openTerminal: async () => ({ write, show: () => {}, hide: () => {}, dispose: () => {}, isClosed: () => false, ready: Promise.resolve() }),
+    probe: async () => input.state.records,
+    agentRow: async () => input.state.row,
+  });
+  Object.assign(input, {
+    send: (sessionId, text, options) => channel.send(sessionId, text, options),
+    retry: (clientId) => channel.retry(clientId),
+    pressMode: (sessionId, wanted) => channel.pressMode(sessionId, wanted),
+    exclusive: (sessionId, task, maxMs) => channel.exclusive(sessionId, task, maxMs),
+    holdBack: (sessionId) => channel.holdBack(sessionId),
+    letGo: (sessionId) => channel.letGo(sessionId),
+    isHeldBack: (sessionId) => channel.isHeldBack(sessionId),
+    turnStarting: (sessionId) => channel.turnStarting(sessionId),
+    beforeSend: (run) => { channel.beforeSend = run; },
+  });
+  return { input, channel, log, deaf };
+}
+
+async function openOnChannel(start) {
+  const on = onChannel(start);
+  return { ...on, ...(await open({ input: on.input })) };
+}
+
+const say = (panel, text, extra = {}) => panel.send({ v: 1, type: 'composer.send', text, clientId: `c-${text}`, attachments: [], ...extra });
+const queuedItems = (panel) => (panel.got('queue.items').at(-1) || { items: [] }).items.map((item) => item.text);
+
+test('mode: at the end of a turn the waiting switch is made first, then the queued message is sent, and nothing in between', async () => {
+  const { input, channel, log, t, panel } = await openOnChannel('acceptEdits');
+  try {
+    working(input);
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    say(panel, 'next', { queue: true });
+    await waitFor(() => queuedItems(panel).length === 1, 'the queued message');
+    mode(t, panel, 'default');
+    await waitFor(() => afterTurn(panel) === 'default', 'the held switch');
+    // The queue's own poll sees the turn end; no listing reaches the panels here.
+    idle(input);
+    await waitFor(() => log.length === 5, 'the walk and the message');
+    assert.deepEqual(log, ['press', 'press', 'press', 'press', '"next" in default']);
+  } finally {
+    t.cleanup();
+    channel.dispose();
+  }
+});
+
+test('mode: a message sent while the walk runs is written after its last press', async () => {
+  const { channel, log, t, panel } = await openOnChannel('acceptEdits');
+  try {
+    mode(t, panel, 'default');
+    await waitFor(() => log.length === 1, 'the first press');
+    say(panel, 'now');
+    await waitFor(() => log.length === 5, 'the walk and the message');
+    assert.deepEqual(log, ['press', 'press', 'press', 'press', '"now" in default']);
+  } finally {
+    t.cleanup();
+    channel.dispose();
+  }
+});
+
+test('mode: a message sent with a switch waiting and the turn over goes after the switch', async () => {
+  const { input, channel, log, t, panel } = await openOnChannel('acceptEdits');
+  try {
+    working(input);
+    mode(t, panel, 'default');
+    await waitFor(() => afterTurn(panel) === 'default', 'the held switch');
+    idle(input);
+    say(panel, 'then');
+    await waitFor(() => log.length === 5, 'the walk and the message');
+    assert.deepEqual(log, ['press', 'press', 'press', 'press', '"then" in default']);
+  } finally {
+    t.cleanup();
+    channel.dispose();
+  }
+});
+
+test('mode: a walk that fails in a looser mode holds what is queued and sent until a pick reaches its mode', async () => {
+  const { input, channel, log, deaf, t, panel } = await openOnChannel('plan');
+  try {
+    // The first press enters Bypass, and no later one does anything.
+    const write = input.pressMode;
+    input.pressMode = async (...args) => {
+      const result = await write(...args);
+      deaf.on = true;
+      return result;
+    };
+    mode(t, panel, 'default');
+    await waitFor(() => warnings(t).includes(STRAY), 'the warning');
+    input.pressMode = write;
+    const pressed = log.length;
+    say(panel, 'held');
+    await waitFor(() => queuedItems(panel).includes('held'), 'the held message');
+    say(panel, 'forced', { now: true });
+    await waitFor(() => notices(panel).includes('The mode of the session is not known. Pick a mode again; messages wait until you do'), 'the refusal');
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    assert.equal(log.length, pressed, 'nothing was written into the session');
+    assert.equal(modeOf(panel).messagesHeld, true);
+    deaf.on = false;
+    mode(t, panel, 'default');
+    await waitFor(() => log.includes('"held" in default'), 'the message after the pick');
+    assert.equal(modeOf(panel).messagesHeld, false);
+  } finally {
+    t.cleanup();
+    channel.dispose();
+  }
+});
+
+test('mode: picking Bypass in a session that may stand in it asks first, and only then are messages sent again', async () => {
+  const { input, t, panel } = await openWalking('plan');
+  const press = input.pressMode;
+  input.pressMode = async (sessionId) => (input.state.screen === BYPASS ? 'waiting' : press(sessionId));
+  try {
+    mode(t, panel, 'default');
+    await waitFor(() => warnings(t).includes(STRAY), 'the warning');
+    mode(t, panel, BYPASS);
+    await waitFor(() => questions(t).length === 1, 'the question');
+    await pause();
+    assert.equal(input.state.heldBack, sid(1), 'no answer, still held');
+    mode(t, panel, BYPASS, { answer: 'Switch' });
+    await waitFor(() => input.state.heldBack === undefined, 'released');
+  } finally {
+    t.cleanup();
+  }
+});
+
+for (const [what, end] of [
+  ['a listing shows that the session has ended', (t) => t.panels.composer.onListing()],
+  ['the current mode is picked', async (t, panel) => {
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    assert.equal(modeOf(panel).live, false);
+    mode(t, panel, 'acceptEdits');
+  }],
+]) {
+  test(`mode: a waiting switch is dropped when ${what}, and the session that comes back is not switched`, async () => {
+    const { input, t, panel } = await openWalking('acceptEdits');
+    const listed = input.agentRow;
+    try {
+      working(input);
+      mode(t, panel, 'default');
+      await waitFor(() => afterTurn(panel) === 'default', 'the held switch');
+      input.agentRow = async () => undefined;
+      await end(t, panel);
+      await waitFor(() => !afterTurn(panel), 'dropped');
+      input.agentRow = listed;
+      turnEnds(t, input);
+      await pause();
+      assert.equal(input.calls.press.length, 0);
+    } finally {
+      t.cleanup();
+    }
+  });
+}
+
+test('mode: an ended session is said, once, and no listing asks again; a listing that failed drops nothing', async () => {
+  const { input, t, panel } = await openWalking('acceptEdits');
+  try {
+    working(input);
+    mode(t, panel, 'default');
+    await waitFor(() => afterTurn(panel) === 'default', 'the held switch');
+    input.agentRow = async () => { throw new Error('agents failed'); };
+    t.panels.composer.onListing();
+    await pause();
+    assert.equal(afterTurn(panel), 'default', 'a failed listing says nothing');
+    let asked = 0;
+    input.agentRow = async () => { asked += 1; return undefined; };
+    t.panels.composer.onListing();
+    await waitFor(() => !afterTurn(panel), 'dropped');
+    assert.deepEqual(warnings(t), ['The switch to Ask first was not made: the session has ended']);
+    await pause();
+    const after = asked;
+    t.panels.composer.onListing();
+    await pause();
+    assert.equal(asked, after);
+  } finally {
+    t.cleanup();
+  }
+});
+
+/** A session held elsewhere once the turn is over: `answer()` ends the question `applyWaiting` asks about it. */
+const holderAsked = (input) => {
+  const asked = {};
+  input.holder = (sessionId, options) => (options ? Promise.resolve(null) : new Promise((resolve) => { asked.answer = resolve; }));
+  return asked;
+};
+
+test('mode: a waiting switch dropped because the session is open elsewhere is said, also for a hidden tab', async () => {
+  const { input, t, panel } = await openWalking('acceptEdits');
+  try {
+    working(input);
+    mode(t, panel, 'default');
+    await waitFor(() => afterTurn(panel) === 'default', 'the held switch');
+    const asked = holderAsked(input);
+    t.panels.entries.get(sid(1)).ready = false;
+    turnEnds(t, input);
+    await waitFor(() => asked.answer, 'the question');
+    asked.answer('a terminal');
+    await waitFor(() => warnings(t).includes('The switch to Ask first was not made: the session is open elsewhere'), 'the warning');
+    assert.equal(input.calls.press.length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: a newer pick made while the session is asked about its holder is not overridden', async () => {
+  const { input, t, panel } = await openWalking('acceptEdits');
+  try {
+    working(input);
+    mode(t, panel, 'default');
+    await waitFor(() => afterTurn(panel) === 'default', 'the held switch');
+    const asked = holderAsked(input);
+    turnEnds(t, input);
+    await waitFor(() => asked.answer, 'the question');
+    mode(t, panel, 'plan');
+    await waitFor(() => input.state.screen === 'plan', 'the newer pick');
+    asked.answer(null);
+    await pause();
+    assert.deepEqual([input.state.screen, input.calls.press.length], ['plan', 1]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: agents that run on after the turn keep the switch waiting, and the footer and the queue say so', async () => {
+  const { input, channel, log, t, panel } = await openOnChannel('acceptEdits');
+  try {
+    working(input);
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    say(panel, 'later', { queue: true });
+    mode(t, panel, 'default');
+    await waitFor(() => afterTurn(panel) === 'default', 'the held switch');
+    // The turn ends; agents go on.
+    input.state.row.row.state = 'done';
+    input.state.row.row.status = 'busy';
+    t.panels.composer.onListing();
+    await waitFor(() => modeOf(panel).modeAfterBackground === true, 'what it waits for');
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    assert.deepEqual(log, [], 'neither the switch nor the queued message');
+    input.state.row.row.status = 'idle';
+    t.panels.composer.onListing();
+    await waitFor(() => log.length === 5, 'the walk and the message');
+    assert.equal(log[4], '"later" in default');
+  } finally {
+    t.cleanup();
+    channel.dispose();
+  }
+});
+
+for (const [what, spoil] of [
+  ['the listing fails', (input) => { input.agentRow = async () => { throw new Error('agents failed'); }; }],
+  ['the job is not listed', (input) => { input.agentRow = async () => undefined; }],
+  ['the state is not one it knows', (input) => { input.state.row.state = 'stopped'; }],
+  ['a permission prompt is open', (input) => { input.state.row.state = 'waiting'; input.state.row.waitingFor = 'permission prompt'; }],
+]) {
+  test(`mode: ${what} counts as a turn running: the switch waits and nothing is pressed`, async () => {
+    const { input, t, panel } = await openWalking('acceptEdits');
+    const listed = input.agentRow;
+    try {
+      // The footer read the session as idle and live; only the fresh look before the walk sees this.
+      spoil(input);
+      mode(t, panel, 'default');
+      await waitFor(() => afterTurn(panel) === 'default', 'the held switch');
+      await pause();
+      assert.equal(input.calls.press.length, 0, 'and its end is not seen, so nothing is pressed later');
+    } finally {
+      input.agentRow = listed;
+      t.cleanup();
+    }
+  });
+}
+
+test('mode: a session idle at its first message (listed blocked, status idle) is walked', async () => {
+  const { input, t, panel } = await openWalking('acceptEdits');
+  try {
+    input.state.row.state = 'waiting';
+    input.state.row.row.state = 'blocked';
+    input.state.row.row.status = 'idle';
+    mode(t, panel, 'default');
+    await waitFor(() => input.state.screen === 'default', 'the walk');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: a turn that starts between two presses stops the walk before it enters a looser mode, and the switch waits', async () => {
+  const { input, t, panel } = await openWalking('acceptEdits');
+  const press = input.pressMode;
+  input.pressMode = async (sessionId) => {
+    const result = await press(sessionId);
+    if (input.calls.press.length === 1) working(input);
+    return result;
+  };
+  try {
+    mode(t, panel, 'default');
+    await waitFor(() => afterTurn(panel) === 'default', 'the held switch');
+    assert.deepEqual([input.state.screen, input.calls.press.length], ['plan', 1], 'Bypass was not entered');
+    turnEnds(t, input);
+    await waitFor(() => input.state.screen === 'default', 'the rest of the walk after the turn');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: a closed tab takes the waiting switch with it', async () => {
+  const { input, t, panel } = await openWalking('acceptEdits');
+  try {
+    working(input);
+    mode(t, panel, 'default');
+    await waitFor(() => afterTurn(panel) === 'default', 'the held switch');
+    panel.dispose();
+    turnEnds(t, input);
+    await pause();
+    assert.equal(input.calls.press.length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: a tab closed in the middle of a walk does not stop it in a looser mode', async () => {
+  const { input, t, panel } = await openWalking('plan');
+  const press = input.pressMode;
+  input.pressMode = async (sessionId) => {
+    const result = await press(sessionId);
+    if (input.calls.press.length === 1) panel.dispose();
+    return result;
+  };
+  try {
+    mode(t, panel, 'default');
+    await waitFor(() => input.state.screen === 'default', 'the whole walk');
+    assert.equal(input.calls.press.length, 3);
+    assert.deepEqual(warnings(t), []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: a walk that a dialog stops in Bypass says that the session may be in it', async () => {
+  const { input, t, panel } = await openWalking('plan');
+  const press = input.pressMode;
+  input.pressMode = async (sessionId) => (input.state.screen === BYPASS ? 'waiting' : press(sessionId));
+  try {
+    mode(t, panel, 'default');
+    await waitFor(() => warnings(t).includes(STRAY), 'the warning');
+    assert.equal(input.state.screen, BYPASS);
+  } finally {
+    t.cleanup();
+  }
+});
+
+for (const [what, reads] of [['at once', 0], ['after the question about Bypass', 1]]) {
+  test(`mode: a screen that says nothing ${what} gets no key, and no blind step is taken`, async () => {
+    const { input, t, panel } = await openWalking('default');
+    let left = reads;
+    input.screenMode = async () => (left-- > 0 ? 'default' : undefined);
+    try {
+      mode(t, panel, reads ? BYPASS : 'acceptEdits', reads ? { answer: 'Switch' } : {});
+      await waitFor(() => notices(panel).length === 1, 'a note');
+      assert.equal(notices(panel)[0], 'The mode could not be read from the session. Try again');
+      assert.equal(input.calls.press.length, 0);
+      assert.equal(t.context.globalState.get(PRESS), undefined, 'no lock is left behind');
+    } finally {
+      t.cleanup();
+    }
+  });
+}
+
+test('mode: opening the menu reads the screen once and corrects the button and the check; nothing is pressed', async () => {
+  const { input, t, panel } = await openWalking('default');
+  let reads = 0;
+  input.screenMode = async () => { reads += 1; return input.state.screen; };
+  try {
+    // Changed in the terminal, or by the CLI itself after a plan approval: no record says so yet.
+    input.state.screen = 'plan';
+    panel.send({ v: 1, type: 'composer.modeOpen' });
+    await waitFor(() => modeOf(panel).mode === 'plan', 'the footer');
+    assert.deepEqual([reads, input.calls.press.length, questions(t).length], [1, 0, 0]);
+    input.state.screen = BYPASS;
+    panel.send({ v: 1, type: 'composer.modeOpen' });
+    await waitFor(() => modeOf(panel).mode === BYPASS && modeOf(panel).modes.includes(BYPASS), 'Bypass, offered from now on');
+  } finally {
+    t.cleanup();
+  }
+});
+
+for (const [what, spoil] of [
+  ['the screen says nothing', (input) => { input.screenMode = async () => undefined; }],
+  ['the screen cannot be read here', (input) => { input.modeScreenSupported = () => false; input.screenMode = async () => 'plan'; }],
+]) {
+  test(`mode: opening the menu changes nothing when ${what}`, async () => {
+    const { input, t, panel } = await openWalking('default');
+    try {
+      spoil(input);
+      panel.send({ v: 1, type: 'composer.modeOpen' });
+      await pause();
+      assert.equal(modeOf(panel).mode, 'default');
+      assert.equal(t.context.globalState.get(PRESS), undefined);
+    } finally {
+      t.cleanup();
+    }
+  });
+}
+
+test('mode: a hook of the user\'s that allowed a request in this mode is told; Familiar\'s own answer, a refusal and an older mode are not', async () => {
+  const at = (ms) => new Date(Date.now() - ms).toISOString();
+  const decision = (ms, over = {}) => ({ type: 'attachment', timestamp: at(ms), attachment: { type: 'hook_permission_decision', hookEvent: 'PermissionRequest', decision: 'allow', toolUseID: 'toolu_1', ...over } });
+  const inDefault = { type: 'permission-mode', permissionMode: 'default', timestamp: at(60000) };
+  const input = inMode('default');
+  const { t, panel, entry } = await open({ input });
+  const told = async (records, own = []) => {
+    input.state.records = records;
+    t.panels.composer.answerTimes = () => own;
+    await t.panels.composer.refresh(entry);
+    return modeOf(panel).hookAnswers;
+  };
+  try {
+    assert.equal(await told([inDefault]), false);
+    assert.equal(await told([inDefault, decision(5000)]), true);
+    assert.equal(await told([inDefault, decision(5000, { decision: 'deny' })]), false);
+    assert.equal(await told([inDefault, decision(5000, { hookEvent: 'PreToolUse' })]), false);
+    assert.equal(await told([decision(90000), { ...inDefault, permissionMode: 'plan' }, inDefault]), false, 'written under another mode');
+    assert.equal(await told([{ ...inDefault, permissionMode: 'plan' }, decision(5000)]), false, 'plan mode does not promise a question');
+    assert.equal(await told([inDefault, decision(30000)], [Date.now() - 30200]), false, 'Familiar answered it');
+    assert.equal(await told([inDefault, decision(30000)]), false, 'and it is remembered after a reload');
   } finally {
     t.cleanup();
   }

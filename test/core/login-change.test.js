@@ -21,7 +21,9 @@ test('only a login the user settings hold or held is taken out of what a session
   const both = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'];
   // The user's own gateway or provider export, in a Visual Studio Code a session's shell started: no evidence, so it stays.
   assert.deepEqual(staleNames({ env }), []);
-  assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', CLAUDE_CODE_USE_BEDROCK: '1', AWS_BEARER_TOKEN_BEDROCK: 'made-up' }, configured: ['ANTHROPIC_API_KEY'], removed: ['ANTHROPIC_AUTH_TOKEN'] }), []);
+  assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', CLAUDE_CODE_USE_BEDROCK: '1', AWS_BEARER_TOKEN_BEDROCK: 'made-up' }, removed: ['ANTHROPIC_AUTH_TOKEN'] }), []);
+  // The settings set a credential now: what else was passed on would be a second login beside it, whatever its names.
+  assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ANTHROPIC_API_KEY: 'made-up' }, configured: ['ANTHROPIC_AUTH_TOKEN'] }), ['ANTHROPIC_API_KEY']);
   assert.deepEqual(staleNames({ env, removed: ['ANTHROPIC_AUTH_TOKEN'] }), both, 'one name of the settings takes the whole login with it');
   assert.deepEqual(staleNames({ env: { ...env, CLAUDECODE: undefined, CLAUDE_CODE_SESSION_ID: 'x' }, configured: ['ANTHROPIC_BASE_URL'] }), ['ANTHROPIC_AUTH_TOKEN'], 'what the settings set now the CLI applies itself');
   assert.deepEqual(staleNames({ env: { ANTHROPIC_AUTH_TOKEN: 'made-up' }, removed: both, configured: both }), [], 'no session marker: the user\'s own');
@@ -33,7 +35,8 @@ test('only a login the user settings hold or held is taken out of what a session
   // The settings now set another token and address: what belonged to the ones passed on must not go to them.
   const companions = Object.fromEntries(COMPANION_VARIABLES.map((name) => [name, 'made-up']));
   assert.deepEqual(staleNames({ env: { ...env, ...companions }, configured: both }), [...COMPANION_VARIABLES]);
-  assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ...companions }, configured: both, removed: COMPANION_VARIABLES }), [], 'companions alone are no login');
+  assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ...companions }, removed: COMPANION_VARIABLES }), [], 'companions alone are no login');
+  assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ...companions }, configured: ['ANTHROPIC_BASE_URL'] }), [...COMPANION_VARIABLES], 'and go where the settings set one');
   for (const name of ['ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_CONFIG_DIR']) assert.ok(COMPANION_VARIABLES.includes(name), name);
 });
 

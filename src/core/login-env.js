@@ -43,15 +43,16 @@ let stale = startNames(process.env);
 
 /**
  * Which login variables of `env` are left over. Only an environment a session's shell passed on can carry the settings' login, and it carries the user's
- * own exports too, so there must be evidence: one of the credential names in it is, or once was, held by the user settings (`configured` now, `removed`
- * before). Then every login variable the settings do not set now goes, so that no two logins are mixed (a token with another gateway's headers); the CLI
- * applies the configured ones itself. Without that evidence, or without a session marker, all of them are the user's and stay. O(names).
+ * own exports too. Two things say it is not all the user's: the user settings hold a credential name now (`configured`), so whatever else was passed on
+ * would be a second login beside it; or one of the credential names passed on was held by them before (`removed`). Then every login variable the settings
+ * do not set now goes, and the CLI applies the configured ones itself. With neither, what was passed on is one login, so nothing mixes, and it may be the
+ * user's own export: it stays, as everything does without a session marker. O(names).
  */
 function staleNames({ env, configured = [], removed = [] }) {
   if (!SESSION_MARKERS.some((marker) => env[marker] !== undefined)) return [];
   const inherited = LOGIN_VARIABLES.filter((name) => env[name] !== undefined);
-  const ofSettings = (name) => configured.includes(name) || removed.includes(name);
-  if (!inherited.some((name) => CREDENTIAL_VARIABLES.includes(name) && ofSettings(name))) return [];
+  const credential = (name) => CREDENTIAL_VARIABLES.includes(name);
+  if (!configured.some(credential) && !inherited.some((name) => credential(name) && removed.includes(name))) return [];
   return inherited.filter((name) => !configured.includes(name));
 }
 

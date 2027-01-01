@@ -93,11 +93,12 @@ model id of the old provider is passed on as `--model`; where the new login does
 
 ## Decided: what counts as left over in Visual Studio Code's environment
 
-What Familiar starts loses a login variable only when a session's shell passed it on (`CLAUDECODE` or `CLAUDE_CODE_SESSION_ID` is set) and the user
-settings do not set it now; a credential, provider or address that was passed on takes the headers, certificates and identifiers with it, also when the
-settings now set that credential and address themselves (`core/login-env.js`). A variable the
-settings held once is not a reason by itself: without a marker it is as likely the user's own export. Claude Code sets `CLAUDECODE` in the shells, hooks,
-status line commands and stdio MCP servers it starts (https://code.claude.com/docs/en/env-vars, read 2027-01-01).
+What Familiar starts loses a login variable only when a session's shell passed it on (`CLAUDECODE` or `CLAUDE_CODE_SESSION_ID` is set), the user
+settings do not set it now, and either those settings set some credential, provider or address now, or one of the passed-on ones was theirs before
+(`core/login-env.js`). Then all of them go, headers, certificates and identifiers too, so that two logins are never mixed. Where the settings set none and
+none was ever theirs, everything stays: it is one login, so nothing mixes, and it may be the user's own export. Until the settings are read, everything
+passed on is left out. Claude Code sets `CLAUDECODE` in the shells, hooks, status line commands and stdio MCP servers it starts
+(https://code.claude.com/docs/en/env-vars, read 2027-01-01).
 
 - Not covered: a Visual Studio Code that a session opened in a way that sets no marker (an external editor opened by the CLI itself, not measured). It keeps
   the old variables until it is closed and opened again.

@@ -263,7 +263,8 @@ class ChatPanels {
         this.bookmarkPanes.onPane(entry, msg.open);
       })
       .on('panel.setWidth', (entry, msg) => {
-        const saved = this.widths.set(entry.key, msg.width);
+        // The width of the setting is no choice of its own: the session follows the setting again.
+        const saved = msg.width === widthSetting() ? this.widths.forget(entry.key) : this.widths.set(entry.key, msg.width);
         this.tellWidth(entry);
         return saved;
       })
@@ -522,8 +523,9 @@ class ChatPanels {
       vscode.window.onDidChangeWindowState(({ focused }) => {
         for (const entry of this.entries.values()) {
           this.post(entry, panelProtocol.message('window.focus', { focused }));
-          // Another window may have chosen a width for the session meanwhile.
+          // Another window may have chosen a width for the session meanwhile; a hidden tab gets its page in it, so it is not seen changing.
           this.tellWidth(entry);
+          if (focused) this.renewPage(entry);
         }
       }),
       this.events,

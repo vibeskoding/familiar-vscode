@@ -52,17 +52,37 @@ test('two sessions keep different widths, also after their tabs close; the menu 
 test('a setting change reaches the sessions without a choice at once, never the ones with one', () => run(async (t) => {
   const own = await t.open(1);
   const follower = await t.open(2);
-  choose(own, 'normal');
-  assert.deepEqual(told(own), [], 'it has that width already');
-  assert.equal(stored(t, sid(1)), 'normal', 'normal is a choice too');
+  choose(own, 'wide');
   setting(t, 'full');
   await waitFor(() => told(follower).length === 1, 'the message');
-  assert.deepEqual([told(follower), told(own)], [['full'], []]);
+  assert.deepEqual([told(follower), told(own)], [['full'], ['wide']]);
+  choose(own, 'normal');
+  assert.equal(stored(t, sid(1)), 'normal', 'normal is a choice too while the setting says another width');
   const third = await t.open(3);
   assert.deepEqual([drawn(third), told(third)], ['full', []]);
   setting(t, 'nonsense');
   await waitFor(() => told(third).length === 1, 'back to normal');
   assert.deepEqual(told(third), ['normal']);
+}));
+
+test('choosing the width of the setting is no choice of its own: the session follows the setting again', () => run(async (t) => {
+  const panel = await t.open(1);
+  choose(panel, 'wide');
+  choose(panel, 'normal');
+  assert.equal(stored(t, sid(1)), undefined);
+  setting(t, 'full');
+  await waitFor(() => told(panel).length === 3, 'the setting arrives');
+  assert.deepEqual(told(panel), ['wide', 'normal', 'full']);
+}));
+
+test('a hidden tab is drawn in the width another window chose once this window gets the focus', () => run(async (t) => {
+  const hidden = await t.open(1);
+  hidden.hide();
+  await t.context.globalState.update(`${KEY}.${sid(1)}`, 'full');
+  t.fake.state.windowState.fire({ focused: false });
+  assert.equal(drawn(hidden), 'normal');
+  t.fake.state.windowState.fire({ focused: true });
+  assert.equal(drawn(hidden), 'full');
 }));
 
 test('a message that names no width writes nothing', () => run(async (t) => {

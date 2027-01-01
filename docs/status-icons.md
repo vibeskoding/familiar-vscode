@@ -21,7 +21,7 @@ Each cell is the image in `media/status/` (`<name>-light.svg` and `<name>-dark.s
 
 ## Colours
 
-The tokens are the keys of `PALETTE` in `tools/status-icons/generate.js`, the one source of the images. Each value keeps at least 3:1 against the sidebar of the default themes. High Contrast uses the dark value, High Contrast Light the light one.
+The tokens are the keys of `PALETTE` in `tools/status-icons/generate.js`, the one source of the images; after a change, `node tools/status-icons/sheet.js` draws the picture above again. Each value keeps at least 3:1 against the sidebar of the default themes. High Contrast uses the dark value, High Contrast Light the light one.
 
 <!-- colours:begin -->
 | Token | State | Colour | Dark theme | Light theme |

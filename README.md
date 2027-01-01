@@ -70,6 +70,8 @@ Agent view can be off: `disableAgentView` in a Claude Code settings file (yours,
 
 ![An approval card in the chat panel asks to change totals.js and offers Allow once, Allow and edit freely for this session, Deny, and Deny and say what to do instead.](docs/assets/screenshots/approval-card.png)
 
+![A plan card in the chat panel shows a plan in three steps with Edit plan and Open in a tab, approves it asking before edits or in auto mode, and has a box for what should change.](docs/assets/screenshots/plan-card.png)
+
 ## Works where you do
 
 Linux, macOS and Windows, also over Remote-SSH and WSL. Linux is verified end to end by a person; macOS and Windows are verified by CI, not yet by a person, so [testers are welcome](https://github.com/vibeskoding/familiar-vscode/issues/new?template=platform-test-report.yml). Familiar is mainly a mobile app, [in development](https://github.com/vibeskoding/familiar-mobile); this extension is its Visual Studio Code side.

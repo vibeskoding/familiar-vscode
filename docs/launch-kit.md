@@ -59,7 +59,8 @@ The README pictures are made by `node tools/screenshots/capture.js` from synthet
 | 1 | sidebar | Background with every status icon, and the buttons of a row | Dark |
 | 2 | chat-panel | A reply with a diagram, a code block and a table | Dark |
 | 3 | approval-card | A request to edit a file | Dark |
-| 4 | chat-panel-light | The same chat as 2 | Light |
+| 4 | plan-card | A plan with its answers | Dark |
+| 5 | chat-panel-light | The same chat as 2 | Light |
 
 Use https URLs or relative paths in the README. No SVG except badges.
 

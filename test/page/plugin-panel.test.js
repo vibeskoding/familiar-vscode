@@ -11,7 +11,7 @@ const { composerSession } = require('../support/composer-session');
 const { tempDir, cleanup } = require('../core/helpers');
 const protocol = require('../../src/core/panel-protocol');
 const { understand } = require('../../src/core/plugin-panel');
-const { BANDS } = require('../support/plugin-bands');
+const { BANDS, wordsOf } = require('../support/plugin-bands');
 const { DARK } = require('./dark-theme');
 const browser = require('./browser');
 const { StandIn } = require('./stand-in');
@@ -33,14 +33,17 @@ const WIDTHS = [320, 760];
 const plain = (text) => text.replace(/\u001b\[[0-9;]*m/g, '');
 /** The blocks the host sends for the rows of a band. */
 const blocksOf = (rows) => understand(rows.map((row) => ({ text: plain(row), ansi: row, bold: /^\u001b\[1m[^\u001b]*\u001b\[22m$/.test(row) })));
-const banded = (name) => blocksOf(BANDS.find(([n]) => n === name)[1]);
+const rowsOf = (name) => BANDS.find(([n]) => n === name)[1];
+const banded = (name) => blocksOf(rowsOf(name));
 const STEPS = [['1-2', 'Read the config, Ask for the format', '0m/5m', '13:02', '✅'], ['3', 'Write the parser', '~3m/4m', '13:08', '🔄'], ['4', 'Update the docs', '~4m/5m', '13:09', '🔄'], ['5', 'Run the tests', '~6m/6m', '13:15', '⏳'], ['6-7', 'Review, Release', '~7m/7m', '13:22', '⏳']];
 const line = (cells) => `│ ${cells.join(' │ ')} │`;
 const RULE = '├───┼───┤';
 const TOTAL = ['', '✅ 2 · 🔄 2 · ⏳ 3 · 28%', '~14m/27m', '13:22', '🔄'];
 /** The table a progress plugin draws, with or without the names of its columns. */
-const stepsBand = (head) => blocksOf([...(head ? [line(head), RULE] : []), ...STEPS.flatMap((cells) => [line(cells), RULE]), line(TOTAL)]);
-const TABLE = stepsBand(['#', 'Step', 'Left', 'End', 'Status'])[0];
+const stepsRows = (head) => [...(head ? [line(head), RULE] : []), ...STEPS.flatMap((cells) => [line(cells), RULE]), line(TOTAL)];
+const HEAD = ['#', 'Step', 'Left', 'End', 'Status'];
+const TABLE = blocksOf(stepsRows(HEAD))[0];
+const NAMED = 'Show plugin panel, 28%';
 const BRIEF = { percent: 28, counts: [], text: '' };
 const HOSTILE = { kind: 'drawn', text: '<img src=x onerror=window.__pwned=1> **not bold** [x](https://example.com)' };
 const LINKED = { kind: 'table', columns: [{ kind: 'text', align: 'start' }], head: ['a'], rows: [['<a href="https://example.com/x">here</a>']], summary: null };
@@ -112,10 +115,11 @@ const MEASURE = `(() => {
   const toggle = q('#plg-toggle');
   const deny = [...document.querySelectorAll('.crd-card button')].find((b) => b.textContent.includes('Deny'));
   return { tray: box(q('#plugin-panel')), message: box(q('#cmp-box')), text: box(q('#cmp-text')), panel: box(q('#panel')), toggle: box(toggle),
-    textEnd: parseFloat(getComputedStyle(q('#cmp-text')).paddingRight), pressed: toggle.getAttribute('aria-pressed'), label: toggle.getAttribute('aria-label'), share: toggle.textContent,
+    textEnd: parseFloat(getComputedStyle(q('#cmp-text')).paddingRight), pressed: toggle.getAttribute('aria-pressed'), label: toggle.getAttribute('aria-label'), title: toggle.title,
+    ring: !q('.plg-dial').hasAttribute('hidden'), icon: !q('.plg-tray').hasAttribute('hidden'), words: toggle.textContent,
     hidden: q('#plugin-panel').hidden, card: q('.crd-card') ? box(q('.crd-card')) : null, deny: deny ? box(deny) : null,
     scrolls: body.scrollHeight > body.clientHeight + 1,
-    overflow: [document.documentElement, body, ...body.querySelectorAll('.plg-scroll')].some((e) => e.scrollWidth > e.clientWidth + 1) };
+    overflow: [document.documentElement, body, ...body.querySelectorAll('.plg-scroll')].some((e) => e.scrollWidth > e.clientWidth) };
 })()`;
 
 const press = "document.getElementById('plg-toggle').click(), true";
@@ -137,12 +141,12 @@ for (const theme of Object.keys(THEMES)) {
       assert.ok(Math.abs(seen.tray.bottom - seen.message.top - 1) < 1 && seen.tray.height <= seen.panel.height / 3 + 1, JSON.stringify(seen));
       // The button stands at the corner of the box and the text keeps clear of it.
       assert.ok(seen.toggle.top - seen.message.top < 10 && seen.message.right - seen.toggle.right < 10 && seen.text.right - seen.textEnd <= seen.toggle.left, JSON.stringify(seen));
-      assert.deepEqual([seen.pressed, seen.label, seen.share], ['true', 'Hide plugin panel', '']);
+      assert.deepEqual([seen.pressed, seen.label, seen.icon, seen.ring, seen.words], ['true', 'Hide plugin panel', true, false, '']);
       await shot(page, `steps-open-${theme}-${width}`);
       await page.evaluate(press);
       await page.frames();
       const away = await page.evaluate(MEASURE);
-      assert.deepEqual([away.hidden, away.pressed, away.label, away.share], [true, 'false', 'Show plugin panel', '28%']);
+      assert.deepEqual([away.hidden, away.pressed, away.label, away.title, away.icon, away.ring, away.words], [true, 'false', NAMED, NAMED, false, true, '']);
       assert.ok(away.text.right - away.textEnd <= away.toggle.left, JSON.stringify(away));
       await shot(page, `steps-hidden-${theme}-${width}`);
       await page.evaluate(press);
@@ -173,33 +177,120 @@ test('under a card the button still shows the tray, which is not the choice that
   await page.close();
 });
 
-test('the summary is one line at the top, each state a mark named by its glyph, the words of the table a table', { skip }, async () => {
+test('the summary is one line at the top: the share, a segment for each step named by the counts, and the measures', { skip }, async () => {
   const page = await open(760);
   await band(page, [TABLE]);
   const read = `(() => { const q = (s) => [...document.querySelectorAll('.plg-in ' + s)];
-    const top = (e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2);
-    return { share: q('.plg-sum b')[0].textContent, steps: q('.plg-seg i').map((i) => i.dataset.state[0]).join(''), counts: q('.plg-counts > span').map((s) => s.firstChild.getAttribute('aria-label') + s.textContent),
-      rest: q('.plg-rest > .plg-m').map((s) => s.textContent), total: q('.plg-sum > .sr-only').map((s) => s.textContent), head: q('th').map((th) => th.textContent), unseen: q('th .sr-only').map((s) => s.textContent),
-      first: q('tbody tr').map((tr) => tr.firstChild.firstChild.getAttribute('aria-label') + tr.firstChild.firstChild.getAttribute('title')),
-      muted: q('tbody tr').map((tr) => getComputedStyle(tr.children[2]).color), fg: getComputedStyle(document.querySelector('.plg-in')).color,
-      lines: new Set(q('.plg-sum > *:not(.sr-only)').map(top)).size, segmentsBelow: q('.plg-seg')[0].getBoundingClientRect().top > q('.plg-sum b')[0].getBoundingClientRect().bottom }; })()`;
+    const middle = (e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2);
+    return { share: q('.plg-sum b')[0].textContent, steps: q('.plg-steps i').map((i) => i.dataset.state[0]).join(''), name: q('.plg-steps')[0].getAttribute('aria-label'), title: q('.plg-steps')[0].title,
+      counts: q('.plg-counts').length, measures: q('.plg-sum > .plg-m').map((s) => s.textContent), total: q('.plg-sum > .sr-only').map((s) => s.textContent),
+      lines: new Set(q('.plg-sum > *:not(.sr-only)').map(middle)).size, segmentsBelow: q('.plg-steps')[0].getBoundingClientRect().top > q('.plg-sum b')[0].getBoundingClientRect().bottom }; })()`;
   const seen = await page.evaluate(read);
-  assert.deepEqual([seen.share, seen.steps, seen.counts, seen.rest, seen.total], ['28%', 'ddrrwww', ['✅2', '🔄2', '⏳3'], ['~14m/27m', '13:22'], ['🔄']]);
-  assert.deepEqual([seen.head, seen.unseen], [['Status', '#', 'Step', 'Left', 'End'], ['Status']]);
-  assert.deepEqual(seen.first, ['✅✅', '🔄🔄', '🔄🔄', '⏳⏳', '⏳⏳']);
-  // Running rows in the full text colour, done and waiting rows muted.
-  assert.deepEqual(seen.muted.map((colour) => colour === seen.fg), [false, true, true, false, false]);
+  const said = '✅ 2 done, 🔄 2 running, ⏳ 3 waiting';
+  assert.deepEqual([seen.share, seen.steps, seen.name, seen.title, seen.counts, seen.measures, seen.total], ['28%', 'ddrrwww', said, said, 0, ['~14m/27m', '13:22'], ['🔄']]);
   assert.deepEqual([seen.lines, seen.segmentsBelow], [1, false]);
+  // The summary stands above its table, and both take the tray's whole width.
+  const stacked = await page.evaluate(`(() => { const [sum, table] = ['.plg-sum', '.plg-scroll'].map((s) => document.querySelector(s).getBoundingClientRect());
+    return [sum.bottom <= table.top, Math.round(sum.width - table.width)]; })()`);
+  assert.deepEqual(stacked, [true, 0]);
   await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 800, deviceScaleFactor: 1, mobile: false });
   await page.frames();
   assert.equal((await page.evaluate(read)).segmentsBelow, true);
   await page.close();
 });
 
-const SHAPES = {
-  'steps-head': [TABLE], steps: stepsBand(), music: banded('music-player'), ci: banded('ci-status'), pomodoro: banded('pomodoro'), kanban: banded('kanban'),
-  drawn: banded('token-graph'), 'git-status': banded('git-status'), 'progress-table': banded('progress-table'), japanese: banded('japanese'),
+test('without a share in the summary the counts are written, each with its mark', { skip }, async () => {
+  const page = await open(760);
+  await band(page, [{ ...TABLE, summary: { ...TABLE.summary, percent: undefined } }], { brief: { counts: [], text: '' } });
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.plg-counts > span')].map((s) => s.firstChild.getAttribute('aria-label') + s.textContent)"), ['✅2', '🔄2', '⏳3']);
+  await page.evaluate(press);
+  const away = await page.evaluate(MEASURE);
+  assert.deepEqual([away.label, away.icon, away.ring], ['Show plugin panel', true, false]);
+  await page.close();
+});
+
+test('a table with states shows no column names and no numbers; both are there as titles and names, and states are marks', { skip }, async () => {
+  const page = await open(760);
+  await band(page, [TABLE]);
+  const seen = await page.evaluate(`(() => { const q = (s) => [...document.querySelectorAll('.plg-table ' + s)]; const box = (e) => e.getBoundingClientRect();
+    const colour = (e) => getComputedStyle(e).color;
+    return { head: q('th').map((th) => th.textContent), headHeight: Math.round(box(q('thead')[0]).height), numbers: q('td.plg-index').map((td) => [td.textContent, Math.round(box(td).width)]).slice(0, 2),
+      titles: q('tbody tr:first-child span[title]').map((n) => n.title), marks: q('tbody tr').map((tr) => tr.querySelector('.plg-mark').getAttribute('aria-label')),
+      full: q('tbody tr').map((tr) => colour(tr.querySelector('.plg-words').parentNode) === colour(document.querySelector('.plg-in'))) }; })()`);
+  assert.deepEqual(seen.head, ['Status', '#', 'Step', 'Left', 'End']);
+  assert.ok(seen.headHeight <= 1, String(seen.headHeight));
+  assert.deepEqual(seen.numbers, [['1-2', 0], ['3', 0]]);
+  assert.deepEqual(seen.titles, ['✅', '1-2 Read the config, Ask for the format', 'Left', 'End']);
+  assert.deepEqual(seen.marks, ['✅', '🔄', '🔄', '⏳', '⏳']);
+  // Running rows in the full text colour, done and waiting rows muted.
+  assert.deepEqual(seen.full, [false, true, true, false, false]);
+  await page.close();
+});
+
+test('at 320 px a step takes two lines at most and the measures stand a blank apart', { skip }, async () => {
+  const page = await open(320);
+  await band(page, [TABLE]);
+  const seen = await page.evaluate(`(() => { const q = (s) => [...document.querySelectorAll('.plg-table ' + s)];
+    return { lines: q('.plg-words').map((n) => Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight))), gap: getComputedStyle(q('tbody td:last-child')[0]).paddingLeft }; })()`);
+  assert.ok(seen.lines.every((lines) => lines <= 2) && seen.gap === '4px', JSON.stringify(seen));
+  await page.close();
+});
+
+test('well-known words are icons named by the word, every other word stays text', { skip }, async () => {
+  const page = await open(760);
+  await band(page, [...banded('music-player'), { kind: 'buttons', labels: ['Rewind', 'STOP', 'constructor'] }, { kind: 'pairs', items: [{ key: 'Branch:', value: 'main' }, { key: 'toString:', value: 'x' }] }]);
+  const buttons = await page.evaluate("[...document.querySelectorAll('.plg-btn')].map((b) => [b.textContent, b.title, b.getAttribute('aria-label'), Boolean(b.querySelector('svg'))])");
+  const icon = (word) => ['', word, word, true];
+  const text = (word) => [word, 'Use this button in the terminal', null, false];
+  assert.deepEqual(buttons, [icon('prev'), icon('pause'), icon('next'), text('Rewind'), icon('STOP'), text('constructor')]);
+  const keys = await page.evaluate("[...document.querySelectorAll('.plg-pairs dt')].map((dt) => [dt.textContent, dt.querySelector('[role=img]')?.getAttribute('aria-label') ?? null])");
+  assert.deepEqual(keys, [['', 'Title'], ['', 'Artist'], ['', 'Branch'], ['toString', null]]);
+  // Every icon of the sprite that a word stands for has its symbol on the page.
+  assert.equal(await page.evaluate("[...document.querySelectorAll('.plg-in use')].every((use) => document.querySelector(use.getAttribute('href')))"), true);
+  await page.close();
+});
+
+test('a heading, pairs and buttons share one line when they fit, the buttons at its end', { skip }, async () => {
+  const page = await open(760);
+  await band(page, banded('music-player'));
+  const read = `(() => { const box = (s) => document.querySelector('.plg-in ' + s).getBoundingClientRect(); const line = box('.plg-line');
+    return { middles: ['h3', '.plg-pairs', '.plg-btns'].map((s) => Math.round(box(s).top + box(s).height / 2)), end: Math.round(line.right - box('.plg-btns').right) }; })()`;
+  const wide = await page.evaluate(read);
+  assert.ok(Math.max(...wide.middles) - Math.min(...wide.middles) <= 2 && wide.end === 0, JSON.stringify(wide));
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 800, deviceScaleFactor: 1, mobile: false });
+  await page.frames();
+  const narrow = await page.evaluate(read);
+  assert.ok(narrow.middles[2] > narrow.middles[0], JSON.stringify(narrow));
+  await page.close();
+});
+
+test('a ring of a full share is green', { skip }, async () => {
+  const page = await open(760);
+  await band(page, [TABLE], { brief: { percent: 100, counts: [], text: '' }, folded: true });
+  const seen = await page.evaluate("(() => { const arc = document.querySelector('.plg-dial-arc'); return [arc.getAttribute('stroke-dasharray'), getComputedStyle(arc).stroke, getComputedStyle(document.documentElement).getPropertyValue('--vscode-charts-green').trim()]; })()");
+  assert.equal(seen[0], '100 100');
+  assert.equal(seen[1], await page.evaluate(`(() => { const probe = document.body.appendChild(document.createElement('i')); probe.style.color = '${seen[2]}'; const colour = getComputedStyle(probe).color; probe.remove(); return colour; })()`));
+  await page.close();
+});
+
+const SHAPE_ROWS = {
+  steps: stepsRows(HEAD), 'steps-unnamed': stepsRows(), music: rowsOf('music-player'), ci: rowsOf('ci-status'), pomodoro: rowsOf('pomodoro'), kanban: rowsOf('kanban'),
+  drawn: rowsOf('token-graph'), 'git-status': rowsOf('git-status'), 'progress-table': rowsOf('progress-table'), japanese: rowsOf('japanese'), rtl: rowsOf('rtl'),
 };
+const SHAPES = Object.fromEntries(Object.entries(SHAPE_ROWS).map(([name, rows]) => [name, blocksOf(rows)]));
+
+for (const [name, rows] of Object.entries(SHAPE_ROWS)) {
+  test(`every word ${name} draws is in the tray as text, title or accessible name`, { skip }, async () => {
+    const page = await open(760);
+    await band(page, SHAPES[name]);
+    const found = await page.evaluate(`(() => { const all = [...document.querySelectorAll('.plg-in *')];
+      return [document.querySelector('.plg-in').textContent, ...all.flatMap((n) => [n.getAttribute('title'), n.getAttribute('aria-label')]).filter(Boolean)].join(' \\n '); })()`);
+    // A middle dot separates; the colon of a key goes with its icon or its column of words.
+    const words = wordsOf(rows.map(plain)).filter((word) => word !== '·').map((word) => word.replace(/:$/, ''));
+    assert.deepEqual(words.filter((word) => !found.includes(word)), []);
+    await page.close();
+  });
+}
 
 for (const [name, blocks] of Object.entries(SHAPES)) {
   for (const [theme, width] of [['dark', 760], ['light', 760], ['dark', 320]]) {
@@ -207,6 +298,7 @@ for (const [name, blocks] of Object.entries(SHAPES)) {
       const page = await open(width, { theme });
       await band(page, blocks);
       const seen = await page.evaluate(MEASURE);
+      // Only what is drawn as the terminal drew it may scroll sideways.
       assert.ok(seen.tray.height <= seen.panel.height / 3 + 1 && !(name !== 'drawn' && seen.overflow), JSON.stringify(seen));
       await shot(page, `${name}-${theme}-${width}`);
       await page.close();
@@ -232,7 +324,7 @@ test('forced colours keep every mark and bar visible, with failed told apart by 
   await band(page, [TABLE, ...SHAPES.ci]);
   const seen = await page.evaluate(`(() => { const of = (s) => getComputedStyle(document.querySelector('.plg-in ' + s));
     return { canvas: getComputedStyle(document.body).backgroundColor, done: of('.plg-mark[data-state="done"]').backgroundColor, running: of('.plg-mark[data-state="running"]').backgroundColor,
-      waiting: of('.plg-mark[data-state="waiting"]').borderTopColor, failed: of('.plg-mark[data-state="failed"]').borderRadius, quiet: of('.plg-seg i[data-state="waiting"]').backgroundColor }; })()`);
+      waiting: of('.plg-mark[data-state="waiting"]').borderTopColor, failed: of('.plg-mark[data-state="failed"]').borderRadius, quiet: of('.plg-steps i[data-state="waiting"]').backgroundColor }; })()`);
   for (const name of ['done', 'running', 'waiting', 'quiet']) assert.ok(!/rgba\(0, 0, 0, 0\)|transparent/.test(seen[name]), `${name} ${seen[name]}`);
   assert.equal(seen.failed, '0px');
   await shot(page, 'steps-forced-colors-760');
@@ -256,7 +348,7 @@ test('forty rows take a third of the panel at most and scroll inside; a short an
   await page.close();
 });
 
-test('the button works by keyboard and says its state, a click leaves the focus in the text, the choice is asked of the host, and nothing is a live region', { skip }, async () => {
+test('the button works by keyboard and says its state, the choice is asked of the host, and nothing is a live region', { skip }, async () => {
   const page = await open(760);
   await band(page, [TABLE]);
   await page.evaluate("document.getElementById('cmp-text').focus(), true");
@@ -264,13 +356,21 @@ test('the button works by keyboard and says its state, a click leaves the focus 
   assert.equal(await page.evaluate('document.activeElement.id'), 'plg-toggle');
   await key(page, 'Enter', 13, '\r');
   assert.equal((await page.evaluate(MEASURE)).pressed, 'false');
+  await key(page, 'Enter', 13, '\r');
+  assert.equal((await page.evaluate(MEASURE)).pressed, 'true');
+  assert.equal(await page.evaluate("Boolean(document.querySelector('#plugin-panel').closest('[aria-live], [role=\"status\"], [role=\"log\"]') || document.querySelector('#plugin-panel [aria-live], #plugin-panel [role=\"status\"]'))"), false);
+  assert.deepEqual(page.posted.filter((m) => m.type.startsWith('plugin.')).map((m) => [m.type, m.folded]), [['plugin.fold', true], ['plugin.fold', false]]);
+  await page.close();
+});
+
+test('a click on the button leaves the focus in the text being written', { skip }, async () => {
+  const page = await open(760);
+  await band(page, [TABLE]);
   await page.evaluate("document.getElementById('cmp-text').focus(), true");
   const at = (await page.evaluate(MEASURE)).toggle;
   for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x: at.left + at.width / 2, y: at.top + at.height / 2, button: 'left', clickCount: 1 });
   await page.frames();
-  assert.deepEqual(await page.evaluate("[document.activeElement.id, document.getElementById('plugin-panel').hidden]"), ['cmp-text', false]);
-  assert.equal(await page.evaluate("Boolean(document.querySelector('#plugin-panel').closest('[aria-live], [role=\"status\"], [role=\"log\"]') || document.querySelector('#plugin-panel [aria-live], #plugin-panel [role=\"status\"]'))"), false);
-  assert.deepEqual(page.posted.filter((m) => m.type.startsWith('plugin.')).map((m) => [m.type, m.folded]), [['plugin.fold', true], ['plugin.fold', false]]);
+  assert.deepEqual(await page.evaluate("[document.activeElement.id, document.getElementById('plugin-panel').hidden]"), ['cmp-text', true]);
   await page.close();
 });
 
@@ -293,7 +393,7 @@ test('the words are text, and a drawn button opens the terminal', { skip }, asyn
     text: document.querySelector('.plg-drawn').textContent, cell: document.querySelector('.plg-in td').textContent, ran: Boolean(window.__pwned) })`);
   assert.deepEqual(seen, { images: 0, links: 0, buttons: 0, text: HOSTILE.text, cell: LINKED.rows[0][0], ran: false });
   await band(page, SHAPES.music);
-  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.plg-btn')].map((b) => [b.textContent, b.title])"), ['prev', 'pause', 'next'].map((label) => [label, 'Use this button in the terminal']));
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.plg-btn')].map((b) => [b.title, b.getAttribute('aria-description')])"), ['prev', 'pause', 'next'].map((label) => [label, 'Use this button in the terminal']));
   await page.evaluate("document.querySelector('.plg-btn').click(), true");
   assert.deepEqual(page.posted.filter((m) => m.type.startsWith('plugin.')).map((m) => m.type), ['plugin.terminal']);
   await page.close();

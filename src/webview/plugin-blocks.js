@@ -1,43 +1,72 @@
 'use strict';
-// How each block of the plugin tray looks (core/plugin-panel.js makes the blocks). Every string reaches the page as text. What depends on the
-// content is set through CSSOM: the page's policy refuses style attributes. Every function is linear in what it draws.
+// How each block of the plugin tray looks (core/plugin-panel.js makes the blocks). Every string reaches the page as text, and a word that is not
+// drawn as one (an icon, a column name, a count) is still there as a title or an accessible name. What depends on the content is set through
+// CSSOM: the page's policy refuses style attributes. Every function is linear in what it draws.
 const { h } = require('./dom');
+const { buttonIcon, keyIcon, iconNode } = require('./plugin-icons');
 const { paint } = require('./renderers/ansi/view');
 
 /** Above this many counted steps the summary draws one bar, not a segment for each. */
 const MAX_SEGMENTS = 20;
 const MAX_LEVEL = 4;
+/** Blocks that share a line when they fit. */
+const ONE_LINE = new Set(['heading', 'pairs', 'buttons']);
 
 const textOf = (cell) => (typeof cell === 'string' ? cell : cell.glyph);
 const levelOf = (level) => (level ? String(Math.min(level, MAX_LEVEL)) : undefined);
 /** A state as a mark; the glyph it was drawn with stays as its name. */
 const mark = ({ state, glyph }) => h('span', { class: 'plg-mark', role: 'img', 'aria-label': glyph, title: glyph, 'data-state': state });
+const unseen = (text) => h('span', { class: 'sr-only', text });
 const quiet = ({ kind }) => (kind === 'index' || kind === 'measure' ? `plg-m plg-${kind}` : undefined);
 const track = (value, attrs) => h('progress', { class: 'plg-track', max: '1', value: String(value), ...attrs });
 
-/** The line above a table that sums it up: the share, a segment for each step, the counts, and its other words; the row's own state is said, not drawn. */
-function summaryNode({ percent, counts, mark: own, rest }) {
+/**
+ * The line above a table that sums it up: the share, a bar with a segment for each step, and its other words. The counts are the bar's name; with
+ * no share in the row they are written out, since nothing else says them. The row's own state is said, not drawn.
+ */
+function summaryNode({ percent, counts, mark: own, rest }, names) {
   const steps = counts.reduce((sum, { count }) => sum + count, 0);
+  const written = percent === undefined;
+  const said = counts.map(({ state, glyph, count }) => `${glyph} ${count} ${names[state]}`).join(', ');
+  const named = !written && said ? { 'aria-label': said, title: said } : { 'aria-hidden': 'true' };
   let progress;
   if (steps > 0 && steps <= MAX_SEGMENTS) {
-    progress = h('span', { class: 'plg-seg', 'aria-hidden': 'true' }, counts.flatMap(({ state, count }) => Array.from({ length: count }, () => h('i', { 'data-state': state }))));
-  } else if (percent !== undefined) progress = track(percent / 100, { 'aria-hidden': 'true' });
-  return h('div', { class: 'plg-sum' }, own && h('span', { class: 'sr-only', text: own.glyph }), percent !== undefined && h('b', { text: `${percent}%` }), progress,
-    counts.length > 0 && h('span', { class: 'plg-counts' }, counts.map((count) => h('span', null, mark(count), String(count.count)))),
-    rest.length > 0 && h('span', { class: 'plg-rest' }, rest.map((text) => h('span', { class: 'plg-m', dir: 'auto', text }))));
+    const segments = counts.flatMap(({ state, count }) => Array.from({ length: count }, () => h('i', { 'data-state': state })));
+    progress = h('span', { class: 'plg-steps', role: named.title ? 'img' : undefined, ...named }, segments);
+  } else if (!written) progress = track(percent / 100, named);
+  return h('div', { class: 'plg-sum' }, own && unseen(own.glyph), !written && h('b', { text: `${percent}%` }), progress,
+    written && counts.length > 0 && h('span', { class: 'plg-counts' }, counts.map((count) => h('span', null, mark(count), String(count.count)))),
+    rest.map((text) => h('span', { class: 'plg-m', dir: 'auto', text })));
 }
 
-/** A table with its columns kept: the column of states comes first, as marks. */
+/**
+ * A table with its columns kept. One with states has them first, as marks, and shows neither its column names nor its numbers: a name is the title
+ * of a measure and a number joins the title of its row's words.
+ */
 function grid({ columns, head, rows, levels }) {
   const marks = columns.findIndex((column) => column.kind === 'state');
+  const compact = marks >= 0;
+  const numbers = columns.findIndex((column) => column.kind === 'index');
+  const words = columns.findIndex((column) => column.kind === 'text');
   const order = [...columns.keys()].sort((a, b) => (b === marks) - (a === marks));
   const className = (i) => (i === marks ? 'plg-mc' : quiet(columns[i]));
   const heading = head && h('thead', null, h('tr', null, order.map((i) => h('th', { scope: 'col', class: className(i), dir: 'auto' },
-    i === marks ? h('span', { class: 'sr-only', text: head[i] }) : head[i]))));
+    compact ? unseen(head[i]) : head[i]))));
+  const content = (cells, i) => {
+    const text = cells[i] && textOf(cells[i]);
+    if (i === marks) return cells[i] && mark(cells[i]);
+    if (compact && i === numbers) return unseen(text);
+    if (columns[i].kind === 'text') {
+      const title = compact && i === words && numbers >= 0 ? `${cells[numbers]} ${text}`.trim() : text;
+      return h('span', { class: 'plg-words', title: title || undefined, text });
+    }
+    return h('span', { title: compact && columns[i].kind === 'measure' && head ? head[i] : undefined, text });
+  };
   const body = h('tbody', null, rows.map((cells, r) => h('tr', { 'data-state': cells[marks]?.state, 'data-level': levelOf(levels?.[r]) },
-    order.map((i) => h('td', { class: className(i), dir: 'auto' }, i === marks ? cells[i] && mark(cells[i]) : textOf(cells[i]))))));
+    order.map((i) => h('td', { class: className(i), dir: 'auto' }, content(cells, i))))));
   const even = columns.every((column) => column.kind === 'text');
-  return h('div', { class: 'plg-scroll' }, h('table', { class: even ? 'plg-table plg-even' : 'plg-table' }, heading, body));
+  const name = ['plg-table', even && 'plg-even', compact && 'plg-compact'].filter(Boolean).join(' ');
+  return h('div', { class: 'plg-scroll' }, h('table', { class: name }, heading, body));
 }
 
 /** The widest tile in characters: its words, a blank after each, and room for a mark. */
@@ -57,10 +86,10 @@ function tiles({ columns, rows, levels }) {
 }
 
 /** One model for every table; without lines and with at most one column of words it is drawn as tiles. */
-function tableNodes(block) {
+function tableNodes(block, { names }) {
   const words = block.columns.filter((column) => column.kind === 'text').length;
   const draw = block.loose && !block.head && words <= 1 ? tiles : grid;
-  return [block.summary && summaryNode(block.summary), draw(block)].filter(Boolean);
+  return [block.summary && summaryNode(block.summary, names), draw(block)].filter(Boolean);
 }
 
 function barNode({ value, before, after }) {
@@ -68,12 +97,24 @@ function barNode({ value, before, after }) {
     track(value, { 'aria-label': before || after || `${Math.round(value * 100)}%` }), after && h('span', { class: 'plg-m', text: after }));
 }
 
-/** The plugin's buttons work in the terminal only: a click opens it. */
-function buttonsNode({ labels }, { title, press }) {
+/** The plugin's buttons work in the terminal only: a click opens it. A well-known label is an icon, named by the word. */
+function buttonsNode({ labels }, { button: { title, press }, ensureIcon }) {
   return h('div', { class: 'plg-btns' }, labels.map((label) => {
-    const button = h('button', { type: 'button', class: 'plg-btn', title, dir: 'auto', text: label });
-    button.addEventListener('click', press);
-    return button;
+    const icon = buttonIcon(label);
+    const attrs = icon ? { class: 'plg-btn plg-icon-btn', 'aria-label': label, 'aria-description': title, title: label } : { class: 'plg-btn', title, dir: 'auto', text: label };
+    const node = h('button', { type: 'button', ...attrs }, icon && iconNode(icon, ensureIcon));
+    node.addEventListener('click', press);
+    return node;
+  }));
+}
+
+/** Keys and values on one flowing line; a well-known key is an icon, named by the word. */
+function pairsNode({ items }, { ensureIcon }) {
+  return h('dl', { class: 'plg-pairs' }, items.map(({ key, value }) => {
+    const word = key.replace(/:$/, '');
+    const icon = keyIcon(word);
+    const term = icon ? h('dt', null, h('span', { role: 'img', 'aria-label': word, title: word }, iconNode(icon, ensureIcon))) : h('dt', { text: word });
+    return h('div', null, term, ' ', h('dd', { dir: 'auto', text: value }));
   }));
 }
 
@@ -88,14 +129,35 @@ const NODES = {
   bar: barNode,
   buttons: buttonsNode,
   list: ({ items }) => h('ul', { class: 'plg-list' }, items.map((item) => h('li', { dir: 'auto', 'data-level': levelOf(item.level), text: item.text }))),
-  pairs: ({ items }) => h('dl', { class: 'plg-pairs' }, items.map((item) => h('div', null, h('dt', { text: item.key.replace(/:$/, '') }), ' ', h('dd', { dir: 'auto', text: item.value })))),
+  pairs: pairsNode,
   heading: ({ text }) => h('h3', { dir: 'auto', text }),
   text: ({ text }) => h('p', { dir: 'auto', text }),
   more: ({ text }) => h('p', { text }),
   drawn: drawnNode,
 };
 
-/** The elements of the blocks; a kind this page does not know is shown as its words. `button` is `{ title, press }` of the drawn buttons. */
-const blockNodes = (blocks, button) => blocks.flatMap((block) => (NODES[block.kind] || NODES.text)(block, button));
+/**
+ * The elements of the blocks. A heading, pairs and buttons share one line, also with a bar drawn between them: the bar then follows the line. A
+ * kind this page does not know is shown as its words. `page` is `{ button: { title, press }, names: { state: word }, ensureIcon }`.
+ */
+function blockNodes(blocks, page) {
+  const out = [];
+  let line;
+  for (const block of blocks) {
+    const nodes = [(NODES[block.kind] || NODES.text)(block, page)].flat();
+    if (!ONE_LINE.has(block.kind)) {
+      if (block.kind !== 'bar') line = undefined;
+      out.push(...nodes);
+    } else if (line) line.push(...nodes);
+    else {
+      line = [...nodes];
+      out.push({ line });
+    }
+  }
+  return out.map((entry) => {
+    if (!entry.line) return entry;
+    return entry.line.length > 1 ? h('div', { class: 'plg-line' }, entry.line) : entry.line[0];
+  });
+}
 
 module.exports = { blockNodes };

@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { readScreen } = require('../../src/core/screen-reply');
 const { readPanel, understand } = require('../../src/core/plugin-panel');
-const { BANDS } = require('../support/plugin-bands');
+const { BANDS, wordsOf } = require('../support/plugin-bands');
 const f = require('./screen-fixture');
 
 const plain = (text) => text.replace(/\u001b\[[0-9;]*m/g, '');
@@ -29,9 +29,6 @@ function shownTexts(block) {
 }
 
 /** What only draws: box lines and blocks, the pipes and rules of a table, the run of a progress bar. */
-const DRAWING = /^[ \t]*[|+]?[ \t]*:?-{3,}[-:|+ \t]*$|\[[#=>]*[-.·]+\]|\[[#=>]+[-.· ]*\]|\[ {3,}\]|\[ (?=[^\]\s])|(?<=[^[\s]) \](?=\s|$)|[\u2500-\u257F\u2580-\u259F\u25A0\u25A1\u25B0\u25B1|]/g;
-const wordsOf = (texts) => texts.flatMap((text) => text.replace(DRAWING, ' ').split(/\s+/)).filter(Boolean);
-
 /** The words shown are the words of the rows: none lost, none added, the same order. */
 function assertNothingLost(rows, blocks, label) {
   assert.deepEqual(wordsOf(blocks.flatMap(shownTexts)), wordsOf(rows.map(plain)), label);

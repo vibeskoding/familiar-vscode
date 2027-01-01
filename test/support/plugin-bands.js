@@ -18,4 +18,8 @@ const BANDS = Object.freeze([
   ['sixty-rows', ['queue', '', ...Array.from({ length: 58 }, (_, i) => `job ${String(i + 1).padEnd(4)}  waiting`)], ['drawn', 'table']],
 ]);
 
-module.exports = { BANDS };
+/** What is drawing and not a word: table lines and their rules, bars, and the brackets of a button. */
+const DRAWING = /^[ \t]*[|+]?[ \t]*:?-{3,}[-:|+ \t]*$|\[[#=>]*[-.·]+\]|\[[#=>]+[-.· ]*\]|\[ {3,}\]|\[ (?=[^\]\s])|(?<=[^[\s]) \](?=\s|$)|[\u2500-\u257F\u2580-\u259F\u25A0\u25A1\u25B0\u25B1|]/g;
+const wordsOf = (texts) => texts.flatMap((text) => text.replace(DRAWING, ' ').split(/\s+/)).filter(Boolean);
+
+module.exports = { BANDS, wordsOf };

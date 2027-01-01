@@ -6,17 +6,26 @@
 // the user presses the button; afterwards the choice holds again.
 const { blockNodes } = require('./plugin-blocks');
 
+/** The states a step can be in, as core/plugin-panel.js names them; the section carries the word for each. */
+const STATES = ['done', 'running', 'waiting', 'failed', 'warning', 'paused'];
 /** A card the user can answer (the others are read-only copies). */
 const OPEN_CARD = '.crd-card:not(.crd-readonly, .crd-terminal-card)';
 
 /**
  * `root` is the (hidden) section of the tray, `toggle` the button in the message box `box`, `cards` the element the request cards stand in,
- * `focusNext()` what takes the focus when what had it goes. `set(message)` draws what the host sends with `transcript.pluginPanel`.
+ * `focusNext()` what takes the focus when what had it goes, `ensureIcon(name)` adds a sprite symbol. `set(message)` draws what the host sends
+ * with `transcript.pluginPanel`.
  */
-function mountPluginPanel({ root, toggle, box, cards, post, focusNext }) {
+function mountPluginPanel({ root, toggle, box, cards, post, focusNext, ensureIcon }) {
   const body = root.querySelector('.plg-in');
-  const share = toggle.querySelector('.plg-share');
-  const button = { title: root.dataset.button, press: () => post('plugin.terminal') };
+  const tray = toggle.querySelector('.plg-tray');
+  const dial = toggle.querySelector('.plg-dial');
+  const arc = dial.querySelector('.plg-dial-arc');
+  const page = {
+    button: { title: root.dataset.button, press: () => post('plugin.terminal') },
+    names: Object.fromEntries(STATES.map((state) => [state, root.dataset[state]])),
+    ensureIcon,
+  };
   let drawn = '[]';
   let present = false;
   let percent;
@@ -35,14 +44,21 @@ function mountPluginPanel({ root, toggle, box, cards, post, focusNext }) {
     root.hidden = !present || !open;
     toggle.hidden = !present;
     toggle.setAttribute('aria-pressed', String(open));
-    const label = open ? toggle.dataset.hide : toggle.dataset.show;
+    // Hidden with a share done, the button is a ring of it; else the tray's own icon.
+    const ring = !open && percent !== undefined;
+    tray.toggleAttribute('hidden', ring);
+    dial.toggleAttribute('hidden', !ring);
+    if (ring) {
+      const share = Math.max(0, Math.min(100, percent));
+      arc.setAttribute('stroke-dasharray', `${share} 100`);
+      dial.toggleAttribute('data-full', share === 100);
+    }
+    let label = open ? toggle.dataset.hide : toggle.dataset.show;
+    if (ring) label += `, ${percent}%`;
     toggle.setAttribute('aria-label', label);
     toggle.title = label;
-    share.textContent = !open && percent !== undefined ? `${percent}%` : '';
-    share.hidden = share.textContent === '';
-    // The text of the box keeps clear of the button, by as much as the button takes.
-    if (present) box.dataset.plugin = share.hidden ? 'icon' : 'share';
-    else delete box.dataset.plugin;
+    // The text of the box keeps clear of the button.
+    box.toggleAttribute('data-plugin', present);
   }
 
   // A click must not take the focus from the text being written.
@@ -68,7 +84,7 @@ function mountPluginPanel({ root, toggle, box, cards, post, focusNext }) {
       const next = JSON.stringify(blocks);
       if (next !== drawn) {
         drawn = next;
-        body.replaceChildren(...blockNodes(blocks, button));
+        body.replaceChildren(...blockNodes(blocks, page));
       }
       present = blocks.length > 0;
       percent = brief?.percent;

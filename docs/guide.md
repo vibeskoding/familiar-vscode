@@ -234,6 +234,12 @@ What stays in the terminal and why: [command-views.md](command-views.md). Secret
 - Familiar asks Claude Code for both; it reads no token and starts no model turn. Limits are read only while you open the view or press **Refresh**, at most once a minute, never on a timer; one reading can take about 10 seconds.
 - Limits need a subscription login (claude.ai) (not an API key, gateway or cloud provider) and Claude Code 2.1.273 or later. Otherwise the view says which of these it is.
 
+### When you change your login
+
+- Familiar notices it when Claude Code's stored login or your user settings change, and reads the model list, the plan limits and the account again; an open **Usage** or **Status** view is drawn again. It reads no token: only the times of the files, the names of the login variables in the settings `env` block, and what `claude auth status` says. On a Mac, where the login is in the Keychain, it looks when you come back to the window, at most once a minute.
+- A running session takes a new or changed token, API key, address or account at its next request. It keeps a token, key or address you **removed** from the settings.
+- What Familiar starts never mixes two logins: when Visual Studio Code was started from a session's shell, the login variables that shell passed on are left out where your settings hold a login of their own.
+
 ### More in the Familiar panel
 
 - **Attach.** Files and pictures; the file open in the editor and your selection show as chips.

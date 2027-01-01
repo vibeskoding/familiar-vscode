@@ -1,8 +1,8 @@
 'use strict';
 // The `panel` case of the real-CLI contract test (dialog-contract.js): a background session with a plugin that draws a panel above the input
 // box (test/fixtures/plugin-panel-mod), read with the product's own reader. The product's keys hide it (`shut: 'keys'`) and bring it back, a
-// mouse click written as bytes presses the button it draws and brings a hidden panel back, and the draft in the input box stays. Once at an
-// idle prompt and once while a turn runs. No model and no account: the session gets a HOME of its own and an API of this test on 127.0.0.1,
+// mouse click written as bytes presses the button it draws and brings a hidden panel back, and the draft in the input box stays. While a turn
+// runs the keys still work and the reader gives no cell to click (a click would choose the option of a permission dialog it lands on). No model and no account: the session gets a HOME of its own and an API of this test on 127.0.0.1,
 // and nothing of the caller's environment, so no token can reach it. O(frames x screen) time, one screen and one session of memory.
 const cp = require('child_process');
 const fs = require('fs');
@@ -12,6 +12,7 @@ const { Terminal } = require('@xterm/headless');
 const { readScreen, inputBoxTop } = require('../../src/core/screen-reply');
 const { readPanel, buttonAt } = require('../../src/core/plugin-panel');
 const { KEYS, clickAt } = require('../../src/core/input-frames');
+const { countAsCli } = require('../../src/core/cell-widths');
 
 const MOD = path.resolve(__dirname, '..', '..', 'test', 'fixtures', 'plugin-panel-mod');
 const SIZE = Object.freeze({ cols: 120, rows: 40 });
@@ -107,7 +108,7 @@ const runner = (bin, env, cwd) => (args) => new Promise((resolve) => {
 
 /** What the session's terminal shows, and the keys and clicks written to it. */
 function screenOf(attachTo, until) {
-  const term = new Terminal({ ...SIZE, allowProposedApi: true });
+  const term = countAsCli(new Terminal({ ...SIZE, allowProposedApi: true }));
   let output = '';
   const attach = attachTo({
     size: SIZE,
@@ -165,8 +166,8 @@ async function hide(screen) {
   await screen.wait(() => (screen.panel() || {}).shut === 'keys', "the keys gave no `shut: 'keys'`");
 }
 
-/** With `DRAFT` in the input box: the keys hide the panel and show it, one click presses its button, and the draft is as it was. */
-async function round({ screen, click, presses, when }) {
+/** With `DRAFT` in the input box: the keys hide the panel and show it, then `work(kept)`; the draft is as it was after each. */
+async function round({ screen, presses, when, work }) {
   screen.write(DRAFT);
   await screen.wait(() => (screen.draft() || '').includes(DRAFT), `${when}: the draft did not appear`);
   const draft = screen.draft();
@@ -178,10 +179,28 @@ async function round({ screen, click, presses, when }) {
   screen.write(KEYS.pluginPanel);
   await screen.wait(() => isOpen(screen, presses), `${when}: the keys did not bring the panel back`);
   kept('the keys brought the panel back');
-  const at = await screen.wait(() => screen.button(label(presses)), `${when}: no cell for the button`);
-  await click(at);
-  await screen.wait(() => isOpen(screen, presses + 1), `${when}: the click did not press the button`);
+  await work(kept);
+}
+
+/** At an idle prompt one click presses the button, and one on the hidden row brings the panel back. */
+async function clicks(screen, kept) {
+  const click = clicker(screen);
+  await click(await screen.wait(() => screen.button(label(0)), 'no cell for the button'));
+  await screen.wait(() => isOpen(screen, 1), 'the click did not press the button');
   kept('the click');
+  await hide(screen);
+  const { at } = screen.panel();
+  if (!at) throw new Failed('the hidden panel names no cell to click');
+  await click(at);
+  await screen.wait(() => isOpen(screen, 1), 'a click on the hidden row did not bring the panel back');
+  kept('the click on the hidden row');
+}
+
+/** While a turn runs the reader names no cell, neither for the button nor for the hidden row. */
+async function noClicks(screen) {
+  await screen.wait(() => screen.button(label(1)) === null, 'while a turn runs the button has a cell to click');
+  await hide(screen);
+  if (screen.panel().at) throw new Failed('while a turn runs the hidden panel has a cell to click');
 }
 
 /** The whole of the case on a screen that has just attached; throws `Failed` at the first step that does not happen. */
@@ -190,20 +209,14 @@ async function drive(screen, api) {
   if (blocksOf(screen).includes('/effort')) throw new Failed("a notice of the CLI's own is in the panel");
   const missing = MOUSE_MODES.filter((mode) => !screen.asked(mode));
   if (missing.length) throw new Failed(`the CLI did not ask for mouse reports: no ${missing.map((mode) => mode.slice(1)).join(' ')}`);
-  const click = clicker(screen);
-  await round({ screen, click, presses: 0, when: 'at an idle prompt' });
+  await round({ screen, presses: 0, when: 'at an idle prompt', work: (kept) => clicks(screen, kept) });
   screen.write(KEYS.clearLine);
   await screen.wait(() => !(screen.draft() || '').includes(DRAFT), 'the draft was not cleared');
   screen.write(HOLD);
   await screen.wait(() => (screen.draft() || '').includes(HOLD), 'the prompt did not appear');
   screen.write(KEYS.enter);
   await screen.wait(() => api.held() && !(screen.draft() || '').includes(HOLD), 'no turn started');
-  await round({ screen, click, presses: 1, when: 'while a turn runs' });
-  await hide(screen);
-  const { at } = screen.panel();
-  if (!at) throw new Failed('the hidden panel names no cell to click');
-  await click(at);
-  await screen.wait(() => isOpen(screen, 2), 'a click on the hidden row did not bring the panel back');
+  await round({ screen, presses: 1, when: 'while a turn runs', work: () => noClicks(screen) });
 }
 
 /** Removes the sessions of this case, which are the only ones in its HOME with this name. */

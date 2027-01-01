@@ -685,8 +685,12 @@ function hiddenIn(rows, term, box) {
   return said ? { blocks: [], shut: keys === SHOW_KEYS ? 'keys' : 'other', at: cellAt(rows, term, box, HIDDEN_COLUMN, y) } : null;
 }
 
-/** A short key of the words of a band, figures, marks and spinners aside: equal while it says the same. O(length). */
-const signOf = (lines) => refKey(lines.map((line) => line.text.replace(/\P{L}+/gu, '')).join(''));
+/** What runs on by itself: a time of day, a duration, a share. */
+const TICKING = /\d{1,3}:\d{2}(?::\d{2})?|\d+(?:[.,]\d+)?\s?(?:%|(?:ms|min|sec|[smhd])\b)/g;
+/** What draws and says nothing: lines, blocks, spinners. */
+const DRAWN = /[\u2500-\u25FF\u2800-\u28FF]+/g;
+/** A short key of what a band says, drawing and what runs on by itself aside: equal while it says the same. O(length). */
+const signOf = (lines) => refKey(lines.map((line) => line.text).join('\n').replace(TICKING, ' ').replace(ASCII_BAR, ' ').replace(DRAWN, ' ').replace(/[^\S\n]+/g, ' '));
 
 /** The rows of the band whose first row is `top`, above the input box (rule `box`), styled. */
 function bandOf(rows, term, top, box) {

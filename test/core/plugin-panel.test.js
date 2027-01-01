@@ -416,6 +416,10 @@ test('the sign of a panel is the same while it says the same: figures, marks and
   assert.equal(await sign('Deploy to staging?', '[######--] 75% 0:13', '[ Yes ]  [ No ]'), asked);
   assert.notEqual(await sign('Delete the production database?', '[####----] 50% 0:12', '[ Yes ]  [ No ]'), asked);
   assert.notEqual(await sign('Deploy to staging?', '[####----] 50% 0:12', '[ No ]  [ Yes ]'), asked);
+  assert.notEqual(await sign('Merge request 12?', '[ Yes ]'), await sign('Merge request 13?', '[ Yes ]'));
+  assert.notEqual(await sign('Move by 5?', '[ Yes ]'), await sign('Move by -5?', '[ Yes ]'));
+  assert.notEqual(await sign('Delete 1 file and 23 rows?', '[ Yes ]'), await sign('Delete 12 files and 3 rows?', '[ Yes ]'));
+  assert.equal(await sign('Left: ~3m 20s', '⠋ 1h 5m', 'Ends 17:05', '[ Stop ]'), await sign('Left: ~2m 59s', '⠙ 1h 6m', 'Ends 17:06', '[ Stop ]'));
 });
 
 test('the button is a ring of the one share there is', async () => {

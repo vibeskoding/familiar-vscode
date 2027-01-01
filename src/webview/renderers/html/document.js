@@ -100,7 +100,8 @@ const DATA_PICTURE = /^\s*data:image\//i;
 const WEB_ADDRESS = /^\s*(?:https?|mailto):/i;
 /** A selector suffix that weighs more than any id a page is likely to use, so a rewritten `style` attribute still wins. */
 const BOOST = ':not(#_):not(#_):not(#_)';
-const DEFAULTS = ':root{color-scheme:light;background:Canvas;color:CanvasText}a[data-link]{color:LinkText;text-decoration:underline}';
+// The root has no background, so the body's spreads over the whole window as in a browser; the white behind a page is the frame's (style.css).
+const DEFAULTS = ':root{color-scheme:light;color:CanvasText}a[data-link]{color:LinkText;text-decoration:underline}';
 const policyOf = (nonce) => `default-src 'none'; style-src 'nonce-${nonce}'; img-src data:; base-uri 'none'; form-action 'none'`;
 
 /** What the frame's document starts with, whatever follows. */

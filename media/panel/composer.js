@@ -189,10 +189,16 @@
     el.text.style.height = `${Math.min(el.text.scrollHeight, cap)}px`;
   }
 
+  /** A button that is only a cross, named `label`. */
+  function crossButton(label, onClick) {
+    const button = h('button', { cls: 'cmp-btn', attrs: { type: 'button', 'aria-label': label, title: label } }, [icon('close')]);
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
   /** One chip: the leading `visual` node, a label, and a cross that calls `onRemove` (shown on hover or focus). */
   function chipItem(visual, label, removeLabel, onRemove) {
-    const remove = h('button', { cls: 'cmp-btn', attrs: { type: 'button', 'aria-label': removeLabel, title: removeLabel } }, [icon('close')]);
-    remove.addEventListener('click', () => {
+    const remove = crossButton(removeLabel, () => {
       onRemove();
       renderAll();
       el.text.focus();
@@ -715,9 +721,7 @@
         post('menu.run', { item: 'fork' });
         answered();
       });
-      const close = h('button', { cls: 'cmp-btn', attrs: { type: 'button', 'aria-label': t('cmp.login.close'), title: t('cmp.login.close') } }, [icon('close')]);
-      close.addEventListener('click', answered);
-      el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), copy, close);
+      el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), copy, crossButton(t('cmp.login.close'), answered));
       return;
     } else if (action === 'retry' && text) {
       // It stays until it is answered or the next note.

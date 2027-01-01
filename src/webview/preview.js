@@ -227,17 +227,20 @@ function draw(keep) {
   });
 }
 
-/** A state in place of content: gone, not drawable, or outside the project and waiting for the reader's button. */
+/** The states that wait for the reader's button, and what each says. */
+const HELD = { ask: 'prv.outside', linked: 'prv.linked', secret: 'prv.secret' };
+
+/** A state in place of content: gone, not drawable, or waiting for the reader's button. */
 function stand(data) {
   state.seq += 1;
   state.drawn = false;
   state.frame = undefined;
   zoom.clear();
   pre.replaceChildren();
-  const words = { ask: 'prv.outside', unreadable: 'prv.unreadable' }[data.state];
+  const words = data.state === 'unreadable' ? 'prv.unreadable' : HELD[data.state];
   const text = words ? t(words, { name: data.name }) : data.name ? t('prv.missing', { name: data.name }) : t('prv.imageGone');
   const box = h('div', { class: 'prv-node prv-state' }, h('p', { text }));
-  if (data.state === 'ask') {
+  if (HELD[data.state]) {
     const allow = h('button', { type: 'button', class: 'dgv-button', text: t('prv.reveal') });
     allow.addEventListener('click', () => api.postMessage({ type: 'allow' }));
     box.append(allow);

@@ -7,6 +7,7 @@
 const path = require('path');
 const { Marked } = require('marked');
 const { localImageRef, refKey } = require('./image-ref');
+const { langOf } = require('../webview/renderers/detect-input');
 
 /** The tools whose input names a file they write. */
 const WRITERS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
@@ -27,7 +28,8 @@ function partsOf(text) {
   const marked = new Marked({ gfm: true });
   try {
     marked.walkTokens(marked.lexer(String(text)), (token) => {
-      if (token.type === 'code' && token.lang) parts.push({ lang: token.lang.trim().split(/\s+/)[0], source: token.text });
+      // The language as the chat reads a fence (lower case), so a block clicked there is found here.
+      if (token.type === 'code' && langOf(token.lang)) parts.push({ lang: langOf(token.lang), source: token.text });
       else if ((token.type === 'link' || token.type === 'image') && localImageRef(token.href)) parts.push({ href: token.href });
     });
   } catch {
@@ -53,8 +55,9 @@ function fileEntry(item, written, { drawable, resolve }) {
   return file ? { kind: 'file', item, key: `f:${file}`, file, label: path.basename(file) } : undefined;
 }
 
-function sentEntries({ i, pics }) {
-  return pics.map((pic, k) => ({ kind: 'sent', item: i, n: k + 1, key: sentPlace(i, k + 1), print: pic.print, ...(pic.name ? { mention: pic.name } : {}), label: pic.name ? path.basename(pic.name) : '' }));
+/** `bytes` is the size of the record that holds a picture: what reading it costs. */
+function sentEntries({ i, pics, bytes }) {
+  return pics.map((pic, k) => ({ kind: 'sent', item: i, n: k + 1, key: sentPlace(i, k + 1), print: pic.print, bytes, ...(pic.name ? { mention: pic.name } : {}), label: pic.name ? path.basename(pic.name) : '' }));
 }
 
 function replyEntries({ i, text }, env) {
@@ -71,12 +74,12 @@ function replyEntries({ i, text }, env) {
 }
 
 /** The pictures of a tool row (a picture read from a file is that file) or the file the row writes. */
-function rowEntries(item, { row, name, file, pics }, env) {
+function rowEntries(item, { row, name, file, pics, bytes }, env) {
   if (WRITERS.has(name)) return [fileEntry(item, file, env)].filter(Boolean);
   const read = file && PICTURE_FILE.test(file) && pics.length === 1 ? env.resolve(file) : undefined;
   return pics.map((print, k) => {
     const place = toolPlace(item, row, k + 1);
-    return { kind: 'tool', item, row, n: k + 1, key: read ? `f:${read}` : place, alias: place, print, ...(read ? { file: read } : {}), label: read ? path.basename(read) : '' };
+    return { kind: 'tool', item, row, n: k + 1, key: read ? `f:${read}` : place, alias: place, print, bytes, ...(read ? { file: read } : {}), label: read ? path.basename(read) : '' };
   });
 }
 
@@ -100,10 +103,16 @@ class EntryList {
     this.cache = undefined;
   }
 
-  /** Leave out an entry that turned out to be gone, here and when its record is read again. */
-  forget(key) {
-    this.gone.add(key);
-    this.byKey.delete(key);
+  /**
+   * Leave out the entries that turned out to be gone, here and when their records are read again. A file may still be written (the call
+   * that writes it is listed before it ends), so a file comes back with the next reading of its record. O(keys).
+   */
+  forget(keys) {
+    for (const key of keys) {
+      const listed = this.byKey.get(key);
+      if (!listed || listed.kind !== 'file') this.gone.add(key);
+      this.byKey.delete(key);
+    }
     this.cache = undefined;
   }
 

@@ -37,6 +37,7 @@ class StandIn {
       post: (_entry, message) => this.page.post(message).catch(() => undefined),
       placeOf: () => ({ cwd: this.cwd, home: this.home }),
       viewer: { open: (walk, target) => this.viewed.push(target) },
+      wholeItem: (_entry, _tx, item) => item,
       walkOf: () => undefined,
     }).register(router);
   }

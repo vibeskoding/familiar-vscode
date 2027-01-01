@@ -249,6 +249,8 @@ class Transcripts {
     const { scroll, ...state } = entry.state;
     entry.state = state;
     tx.inited = false;
+    // The viewer's list names the session it was made for.
+    tx.walk = undefined;
     tx.partial = false;
     tx.owes = false;
     await tx.tail.retarget();
@@ -604,8 +606,19 @@ class Transcripts {
         this.post(entry, panelProtocol.message('transcript.reveal', { epoch: tx.session.epoch, item: found.item }));
       },
       back: () => entry.panel && entry.panel.reveal(undefined, false),
+      whole: () => (tx.partial ? this.backfill(tx) : undefined),
     });
     return tx.walk;
+  }
+
+  /**
+   * Entry `item` of the list the page holds, as the whole chat numbers it: the viewer lists the whole chat, so the older entries are read
+   * first when the page has only the end. Undefined when the session moved meanwhile.
+   */
+  async wholeItem(entry, tx, item) {
+    if (!tx.partial) return item;
+    const shift = await this.backfill(tx);
+    return shift === undefined || entry.tx !== tx ? undefined : item + shift;
   }
 
   /**
@@ -615,9 +628,9 @@ class Transcripts {
   async onView(entry, msg) {
     const tx = this.current(entry, msg);
     if (!tx || !this.viewer) return;
-    const count = await tx.session.imageCountOf(msg.item);
-    if (!isPosition(msg.n, count)) return;
-    await this.viewer.open(this.walkOf(entry), { kind: 'sent', item: msg.item, n: msg.n, key: sentPlace(msg.item, msg.n) });
+    const item = await this.wholeItem(entry, tx, msg.item);
+    if (item === undefined || !isPosition(msg.n, await tx.session.imageCountOf(item))) return;
+    await this.viewer.open(this.walkOf(entry), { kind: 'sent', item, n: msg.n, key: sentPlace(item, msg.n) });
   }
 
   async onCopy(entry, msg) {

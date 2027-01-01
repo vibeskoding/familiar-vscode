@@ -20,6 +20,12 @@ const SIGN_IN_FILES = Object.freeze([
   // `server.key` as a file: not a field of an object, which code compares, calls, reads on from or passes along.
   /(?<![\w.$)\]-])[\w-]{1,64}(?:\.[\w-]{1,64}){0,4}\.key(?![\w.([-]|["'`]?\s*(?:[=!<>]?=|[?:,+)\]}]))/i,
 ]);
+/** True when the path `file` names a sign-in file. Its folder counts (`.aws/credentials`), the folders above it do not. O(length). */
+function isSignInFile(file) {
+  const name = String(file).split(/[\\/]/).slice(-2).join('/');
+  return SIGN_IN_FILES.some((pattern) => pattern.test(name));
+}
+
 /** The items that show calls and what they printed: a group of tool rows, a shell line. In prose the name of such a file is no secret. */
 const CALLS = Object.freeze(['tools', 'shell']);
 /** An escape written out, as in source code or in JSON that a tool printed: the `n` of `\n` would else count as the letter before a token. */
@@ -55,4 +61,4 @@ function isPrivate(value, ran = false) {
   return Object.entries(value).some(([key, each]) => (typeof each === 'string' ? isPrivateText(`${key}: ${each}`, calls) : isPrivateText(key, calls) || isPrivate(each, calls)));
 }
 
-module.exports = { isPrivate };
+module.exports = { isPrivate, isSignInFile };

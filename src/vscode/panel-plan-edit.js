@@ -1,9 +1,9 @@
 'use strict';
 // The plan file of a hook's plan card: "Edit plan" opens it beside the chat, the card then shows what is saved, and an approval is sent only
 // for the text that was on screen. The CLI takes the file's text when an approval leaves the input unchanged
-// (docs/chat-panel/spikes/edited-plan.md), so the file is read again before every approval, whether Familiar opened it or not. Which file may
-// be read is decided by core/card-plan-file.js; the page never names one. Complexity: O(plan file) per change or answer; one watcher per open
-// plan card with a file, closed with the card.
+// (docs/chat-panel/spikes/edited-plan.md), so the file the request names is read again before every approval, whether an earlier read worked
+// or not and wherever it is. How it may be read, and whether it may be edited, is core/card-plan-file.js's; the page never names one.
+// Complexity: O(plan file) per change or answer; one watcher per open plan card with an editable file, closed with the card.
 const nodeFs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
@@ -31,37 +31,52 @@ class PlanFiles {
     this.push = push;
     this.editor = editor;
     this.watchDir = watch;
-    /** Card item to `{ rec, watcher?, timer? }`, for the open cards with a plan file. */
+    /** Card item to `{ rec, watcher?, timer? }`, for the open cards whose request names a plan file. */
     this.watched = new Map();
     this.saves = undefined;
   }
 
-  /** A hook's plan card was added: `item.planCheck` resolves once its file was looked at. `saved` is the text a dropped tab had seen saved. */
+  /**
+   * A hook's plan card was added. From now on the file its request names (`item.planPath`) is read before every approval, whether or not it
+   * could be read so far; `item.planCheck` resolves once it was looked at first. `saved` is the text a dropped tab had seen saved.
+   */
   attach(rec, item, saved) {
-    const file = namedPlanFile(item.request, this.configDir);
-    if (!file) return;
+    const named = namedPlanFile(item.request, this.configDir);
+    if (!named) return;
     item.planSaved = saved;
+    item.planPath = named.file;
+    item.planEditable = named.editable;
     const entry = { rec };
     this.watched.set(item, entry);
-    item.planCheck = this.read(rec, item, file).then(() => {
-      if (!item.planFile || !this.watched.has(item)) return;
-      this.listenForSaves();
-      try {
-        entry.watcher = this.watchDir(path.dirname(file), (event, name) => {
-          if (!name || String(name) === path.basename(file)) this.later(item);
-        });
-        entry.watcher.on('error', () => entry.watcher.close());
-      } catch {
-        // No watcher on this file system: the read before an approval still finds a change.
-      }
-    });
+    if (named.editable) this.follow(entry, item);
+    if (named.file) {
+      item.planCheck = this.read(rec, item);
+      return;
+    }
+    item.planCheck = Promise.resolve();
+    item.planUnsafe = true;
+    item.planNote = 'unsafe';
+    this.push(rec, item);
+  }
+
+  /** Watch the plans folder for `item`'s file, there or not yet. */
+  follow(entry, item) {
+    this.listenForSaves();
+    try {
+      entry.watcher = this.watchDir(path.dirname(item.planPath), (event, name) => {
+        if (!name || String(name) === path.basename(item.planPath)) this.later(item);
+      });
+      entry.watcher.on('error', () => entry.watcher.close());
+    } catch {
+      // No such folder, or no watcher on this file system: the read before an approval still finds a change.
+    }
   }
 
   listenForSaves() {
     if (this.saves) return;
     this.saves = this.editor.onSave((file, doc) => {
       for (const [item, { rec }] of this.watched) {
-        if (item.planFile !== file) continue;
+        if (item.planPath !== file) continue;
         item.planSaved = doc.getText();
         this.sync(rec, item).catch(() => undefined);
       }
@@ -75,52 +90,51 @@ class PlanFiles {
     entry.timer = this.life.setTimeout(() => this.sync(entry.rec, item).catch(() => undefined), SETTLE_MS);
   }
 
-  /** Read `file` into `item`; true when what the card shows changed. The card is drawn again when it did. */
-  async read(rec, item, file) {
-    const found = await readPlanFile(file);
-    if (rec.disposed || !card.PENDING_STATES.includes(item.state)) return false;
+  /** Read the card's file into `item`; true when the text on the card changed. The card is drawn again when what it says did. */
+  async read(rec, item) {
+    const found = await readPlanFile(item.planPath);
+    // Once an answer is on its way the card keeps the text it was given for: a retry sends that answer again.
+    if (rec.disposed || item.state !== 'pending') return false;
+    const said = () => [item.planRev, item.planSource, item.planNote, item.planEdit].join('|');
+    const before = said();
+    const changed = found.text !== undefined && this.take(item, found.text);
     item.planUnsafe = Boolean(found.unsafe);
-    // A file that is gone or may not be read leaves the text on screen as it is.
-    if (found.text === undefined) return false;
-    item.planFile = file;
-    return this.take(rec, item, found.text);
+    if (item.planUnsafe) item.planNote = 'unsafe';
+    else if (item.planNote === 'unsafe') item.planNote = undefined;
+    item.planEdit = item.planEditable && found.text !== undefined;
+    if (said() !== before) this.push(rec, item);
+    return changed;
   }
 
-  take(rec, item, text) {
+  /** `text` is what the file holds: the card shows it, and says who changed it. True when it is another text than the card had. */
+  take(item, text) {
     const changed = text !== item.planText;
-    let source;
-    if (text !== item.request.toolInput.plan) source = text === item.planSaved ? 'you' : 'disk';
-    const drawn = item.planDrawn;
-    item.planDrawn = true;
-    if (!changed && source === item.planSource && drawn) return false;
     if (changed) {
       card.setPlan(item, text);
       item.planNote = undefined;
     }
-    item.planSource = source;
-    this.push(rec, item);
+    item.planSource = text === item.request.toolInput.plan ? undefined : text === item.planSaved ? 'you' : 'disk';
     return changed;
   }
 
   sync(rec, item) {
-    return item.planFile ? this.read(rec, item, item.planFile) : Promise.resolve(false);
+    return item.planPath ? this.read(rec, item) : Promise.resolve(false);
   }
 
-  /** Open the plan's own file; nothing for a card without one. */
+  /** Open the plan's own file; nothing for a card that does not offer it. */
   open(item) {
-    return item.planFile ? this.editor.open(item.planFile) : undefined;
+    return item.planEdit ? this.editor.open(item.planPath) : undefined;
   }
 
   /** Why an approval of the text `rev` marks cannot be sent now, or undefined when it may. Reads the file again. */
   async refusal(rec, item, rev) {
     await item.planCheck;
-    if (rev !== undefined && rev !== item.planRev) return 'changed';
-    if (await this.sync(rec, item)) return 'changed';
-    // A card whose file appeared only now was never answered with it on screen.
-    if (item.planFile && rev !== item.planRev) return 'changed';
-    if (item.planFile && this.editor.unsaved(item.planFile)) return 'unsaved';
-    // An unchanged input makes the CLI read the file: one we may not read is not approved. An edited text is sent itself.
-    if (item.planUnsafe && item.planText === item.request.toolInput.plan) return 'unsafe';
+    await this.sync(rec, item);
+    // Looked at after the read: a change the watcher applied meanwhile counts as well.
+    if (rev !== item.planRev) return 'changed';
+    if (item.planPath && this.editor.unsaved(item.planPath)) return 'unsaved';
+    // The CLI reads that file, and writes an edited text into it: a link or no plain file is not approved at all.
+    if (item.planUnsafe) return 'unsafe';
     return item.planText.trim() ? undefined : 'empty';
   }
 

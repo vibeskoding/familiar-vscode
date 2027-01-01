@@ -529,6 +529,17 @@ test('a plan card says when the text was edited and why an approval was not sent
   assert.deepEqual(page.posted.pop(), { id: ID(1), choice: 'approve', rev: 'r2', type: 'card.answer' });
 });
 
+test('a plan file that cannot be checked: the card says so and offers the terminal beside keep planning', () => {
+  const page = load();
+  page.upsert(planCard(1, { note: 'unsafe' }));
+  const card = page.article(1);
+  assert.match(card.byClass('crd-plan-why')[0].textContent, /cannot be approved here\. Keep planning here, or open the terminal\.$/);
+  const terminal = card.byClass('crd-plan-tools')[0].children.at(-1);
+  assert.equal(terminal.textContent, 'Open terminal');
+  terminal.click();
+  assert.deepEqual(page.posted.pop(), { id: ID(1), type: 'card.terminal' });
+});
+
 test('a large card says how much is not shown, keeps Allow off until the host reports the text opened, and never offers the terminal as the only way', () => {
   const page = load();
   const large = (locked) => permission(1, { title: 'Run this command?', input: 'HEAD…TAIL', canOpen: true, large: { hidden: 4000, text: '4000 characters not shown here', locked } });

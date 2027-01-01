@@ -228,13 +228,14 @@ test('the other standings: the key route and a terminal session say comments can
   const cases = [
     ['waiting', { route: 'waiting' }, 'Open terminal|Keep planning', /cannot be sent from this session/],
     ['terminal', { route: 'terminal' }, '', /another terminal/],
+    ['unsafe', { state: 'unsafe' }, 'Approve, ask before edits|Approve, use auto mode|Open terminal|Keep planning', /cannot be approved here/, '.pln-footer'],
     ['done', { status: 'done', outcome: 'Kept planning', feedback: 'Feedback on the plan (keep planning, revise it and present it again):\n\n1. On:\n> x\n\ny' }, '', /^Kept planning$/],
   ];
-  for (const [name, over, buttons, words] of cases) {
+  for (const [name, over, buttons, words, where = '.pln-status'] of cases) {
     const { page, posted } = await open({ width: 600, over });
     try {
       assert.equal(await js(page, "[...document.querySelectorAll('.pln-footer button')].filter((b) => !b.hidden && b.offsetParent).map((b) => b.textContent).join('|')"), buttons, name);
-      assert.match(await js(page, "document.querySelector('.pln-status').textContent"), words, name);
+      assert.match(await js(page, `document.querySelector('${where}').textContent`), words, name);
       await js(page, "document.querySelector('.pln-doc a').click(), true");
       assert.deepEqual(posted.filter((m) => m.type === 'link').map((m) => m.url), ['https://example.com/notes']);
       await shot(page, `600-${name}`);
@@ -258,7 +259,7 @@ test('the plan card at 600 and 900 px: review, approvals, the message before sen
         await page.waitFor("document.querySelector('.crd-card')", { what: 'the card' });
         await js(page, "document.querySelector('.crd-preview-message').open = true, true");
         await page.frames();
-        assert.equal(await js(page, "[...document.querySelectorAll('.crd-card button:not(.crd-fold)')].filter((b) => !b.hidden).map((b) => b.textContent).join('|')"), 'Show more|Open in a tab|Approve, ask before edits|Approve, use auto mode|Send feedback');
+        assert.equal(await js(page, "[...document.querySelectorAll('.crd-card button:not(.crd-fold)')].filter((b) => !b.hidden).map((b) => b.textContent).join('|')"), 'Open in a tab|Approve, ask before edits|Approve, use auto mode|Send feedback', 'a short plan needs no Show more');
         assert.equal(await js(page, 'document.documentElement.scrollWidth <= window.innerWidth'), true);
         await shot(page, `${width}-card`);
       } finally {

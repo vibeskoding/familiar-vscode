@@ -938,7 +938,7 @@ class PanelCards {
   }
 
   send(rec, item, answer, rev) {
-    return item.kind === 'plan' && answer.choice === 'auto' ? this.answerAuto(rec, item, answer, rev) : this.commit(rec, item, answer);
+    return item.kind === 'plan' && answer.choice === 'auto' ? this.answerAuto(rec, item, answer, rev) : this.commit(rec, item, answer, rev);
   }
 
   /** Approve only the text that was on screen (`rev` marks it); else the card says why and asks again. One check per card at a time. */
@@ -976,7 +976,7 @@ class PanelCards {
       // The question can stand for a minute: the plan's file may have changed under it.
       if (item.planCheck && !(await this.plans.approvable(rec, item, rev))) return undefined;
     }
-    return this.commit(rec, item, { ...answer, mode });
+    return this.commit(rec, item, { ...answer, mode }, rev);
   }
 
   /** The HOST's question before a plan approval switches to Bypass; while it stands a second click on the card asks nothing. */
@@ -991,9 +991,11 @@ class PanelCards {
   }
 
   /** Build the decision of `answer` from the stored request and write it once. */
-  commit(rec, item, answer) {
+  commit(rec, item, answer, rev) {
     const plan = item.kind === 'plan';
     const approval = plan && APPROVALS.includes(answer.choice);
+    // The file may have been read again since the check: only the text that was on screen goes.
+    if (approval && item.planCheck && rev !== item.planRev) return this.push(rec, item);
     const edited = approval && item.planText !== item.request.toolInput.plan;
     const decision = hook.buildDecision(item.kind, item.request, edited ? { ...answer, plan: item.planText } : answer);
     if (!decision) return undefined;

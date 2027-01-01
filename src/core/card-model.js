@@ -274,7 +274,7 @@ function setPlan(card, plan) {
 function planView(card) {
   const out = { ...card.view.plan, rev: card.planRev };
   // Edit opens the file the CLI will read, so only a card that still answers through the CLI's hook offers it.
-  if (card.planFile && card.source === undefined) out.edit = true;
+  if (card.planEdit && card.source === undefined) out.edit = true;
   if (card.planSource) out.source = card.planSource;
   if (card.planNote) out.note = card.planNote;
   return out;

@@ -379,7 +379,8 @@ async function notSent(sim) {
   assert.equal(sim.decision(id).behavior, 'allow');
   sim.life.fire(SEND_TIMEOUT_MS);
   assert.equal(sim.card().state, 'notSent');
-  await until(() => sim.decision(id) === undefined, 'the decision does not stay on disk');
+  // The file itself, not a read of it: reading races the removal.
+  await until(() => !fs.existsSync(sim.cards.spool.paths.dec(id)), 'the decision does not stay on disk');
   return id;
 }
 
@@ -572,4 +573,22 @@ hookTest('a large plan whose text did not reach the tab stays locked', async () 
   await changeOnDisk(sim, id, `# Big\n${'- another\n'.repeat(30000)}`);
   await turn();
   assert.equal(sim.card().large.locked, true);
+});
+
+hookTest('a decision that cannot be taken back is never sent again: the card stays not sent and says so, until it can', async () => {
+  const sim = await setup();
+  const real = sim.cards.spool.withdraw.bind(sim.cards.spool);
+  sim.cards.spool.withdraw = () => Promise.reject(Object.assign(new Error('no permission'), { code: 'EPERM' }));
+  const id = await sim.request(PLAN);
+  await sim.approve(id);
+  const dec = sim.cards.spool.paths.dec(id);
+  const written = fs.readFileSync(dec, 'utf8');
+  sim.life.fire(SEND_TIMEOUT_MS);
+  fs.writeFileSync(sim.file, 'changed while it was stuck');
+  await sim.send('card.retry', { id });
+  assert.deepEqual([sim.card().state, sim.card().plan.note, fs.readFileSync(dec, 'utf8')], ['notSent', 'stuck', written]);
+
+  sim.cards.spool.withdraw = real;
+  await sim.send('card.retry', { id });
+  assert.deepEqual([sim.card().state, sim.card().plan.text, sim.card().plan.note, fs.existsSync(dec)], ['pending', 'changed while it was stuck', 'changed', false]);
 });

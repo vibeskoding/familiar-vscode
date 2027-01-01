@@ -531,6 +531,8 @@ test('a plan card says when the text was edited and why an approval was not sent
 
 test('a plan file that cannot be checked: the card says so and offers the terminal beside keep planning', () => {
   const page = load();
+  page.upsert(planCard(2, { note: 'stuck' }));
+  assert.match(page.cards()[page.cards().length - 1].byClass('crd-plan-why')[0].textContent, /was not sent again/);
   page.upsert(planCard(1, { note: 'unsafe' }));
   const card = page.article(1);
   assert.match(card.byClass('crd-plan-why')[0].textContent, /cannot be approved here\. Keep planning here, or open the terminal\.$/);

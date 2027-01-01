@@ -51,6 +51,7 @@ const COPY = Object.freeze({
   'card.plan.state.unsaved': 'The plan has unsaved changes in the editor. Save it, then approve.',
   'card.plan.state.unsafe': 'The plan file is a link, too large or not an ordinary Markdown file, so it cannot be approved here. Keep planning here, or open the terminal.',
   'card.plan.state.empty': 'The plan is empty, so it cannot be approved.',
+  'card.plan.state.stuck': 'The approval could not be taken back from disk, so it was not sent again. Retry once more, or open the terminal.',
   'card.plan.comments': 'Comments: {n}',
   'card.plan.preview': 'Message to send',
   'card.plan.toolong': 'This feedback is too large to send. Shorten or delete comments.',
@@ -156,7 +157,7 @@ const COPY = Object.freeze({
 const WEBVIEW_KEYS = Object.freeze([
   'card.input.label', 'card.esc', 'card.keys', 'card.details', 'card.escape', 'card.escape.aria', 'card.state.sending', 'card.state.failed', 'card.state.show', 'card.error.retry',
   'act.openTerminal', 'card.screen.close', 'need.bar', 'need.bar.n', 'need.review', 'card.note.placeholder', 'card.note.send', 'card.q.submit', 'card.q.skip', 'card.q.other',
-  'card.plan.open', 'card.plan.edit', 'card.plan.more', 'card.plan.less', 'card.plan.doc', 'card.plan.state.you', 'card.plan.state.disk', 'card.plan.state.changed', 'card.plan.state.unsaved', 'card.plan.state.unsafe', 'card.plan.state.empty', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.auto', 'card.plan.autoEdits', 'card.plan.autoBypass', 'card.plan.revise', 'card.plan.feedback', 'card.plan.note', 'card.plan.comments', 'card.plan.preview', 'card.plan.toolong', 'card.plan.nofeedback', 'card.region.aria', 'card.notice.bypass', 'card.notice.bypass.short', 'card.notice.nokey', 'card.log.name', 'card.log.new', 'card.large.title', 'card.large.open',
+  'card.plan.open', 'card.plan.edit', 'card.plan.more', 'card.plan.less', 'card.plan.doc', 'card.plan.state.you', 'card.plan.state.disk', 'card.plan.state.changed', 'card.plan.state.unsaved', 'card.plan.state.unsafe', 'card.plan.state.empty', 'card.plan.state.stuck', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.auto', 'card.plan.autoEdits', 'card.plan.autoBypass', 'card.plan.revise', 'card.plan.feedback', 'card.plan.note', 'card.plan.comments', 'card.plan.preview', 'card.plan.toolong', 'card.plan.nofeedback', 'card.region.aria', 'card.notice.bypass', 'card.notice.bypass.short', 'card.notice.nokey', 'card.log.name', 'card.log.new', 'card.large.title', 'card.large.open',
   'card.appr.watching', 'card.appr.off', 'card.appr.pending', 'card.appr.aria', 'card.appr.s.watching', 'card.appr.s.pending', 'card.appr.r.elsewhereNoKeys', 'card.appr.r.terminalsOff',
   'card.appr.r.terminalsUnsupported', 'card.appr.r.elsewhere', 'card.appr.r.nokey', 'card.appr.r.nospool', 'card.appr.keys', 'card.appr.turnOn', 'card.appr.settings',
   'card.appr.all.on', 'card.appr.all.editor', 'card.appr.all.familiar', 'card.appr.all.stale', 'card.appr.all.disabled', 'card.appr.all.blocked', 'card.appr.all.unsafe', 'card.appr.all.what', 'card.appr.watchAll', 'card.appr.renewAll', 'card.appr.stopAll',

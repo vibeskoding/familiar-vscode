@@ -936,7 +936,7 @@ class PanelComposer {
     const facts = composer.facts || {};
     const sections = menu.build({
       handled: this.handled,
-      facts: { caps: capabilities.togglesOf(this.snapshot(), facts.modelRaw), efforts: facts.efforts, switches: this.switchFacts(composer), agents: (facts.agents || 0) + (facts.tasks || 0), runs: 0, model: facts.model, effort: facts.effortAsk ? facts.effortAsk.level : facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift },
+      facts: { caps: capabilities.togglesOf(this.snapshot(), facts.modelRaw), efforts: facts.efforts, switches: this.switchFacts(composer), agents: (facts.agents || 0) + (facts.tasks || 0), runs: 0, model: facts.model, effort: facts.effortAsk ? facts.effortAsk.level : facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift, planUsage: this.planFigure ? this.planFigure() : '' },
     });
     const version = facts.agentVersion ? copy('menu.version', { agentVersion: facts.agentVersion }) : '';
     const signature = JSON.stringify([sections, version, this.extensionVersion]);

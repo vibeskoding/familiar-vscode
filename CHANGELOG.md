@@ -8,12 +8,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [2.5.3] - 2027-01-01
 
-A plan can be approved, edited or sent back from one card, switching the permission mode asks only where it can end in Bypass, and Ctrl+Shift+T (Cmd+Shift+T on a Mac) opens the session of a chat in a terminal. No question opens a system dialog any more. 75 commands and 27 settings in total.
+A plan can be approved, edited or sent back from one card, switching the permission mode asks only where it can end in Bypass, and Ctrl+Shift+T (Cmd+Shift+T on a Mac) opens the session of a chat in a terminal. The command menu shows your plan limits and who you are signed in as. No question opens a system dialog any more. 75 commands and 27 settings in total.
 
 ### Added
 
 - Chat panel: **Ctrl+Shift+T** (**Cmd+Shift+T** on a Mac) opens the session of the chat you are in in a terminal, on that session's own Claude Code screen, and you can type at once; the chat stays open. It is the keyboard way to **Open in Terminal** of the chat's `⋯` menu, which now names the key, and a command of its own, **Open This Session in Terminal**. When it cannot work, a notice says why. With `familiar.attachInTerminal.enabled` off, and everywhere outside a Familiar chat, the key does what it always did in Visual Studio Code: Reopen Closed Editor.
 - Chat panel: **Edit plan** on a plan card and in the review tab opens the plan's file beside the chat. The card shows what you save, marked **Edited by you**, and approving continues with that text.
+- Chat panel: **Usage** in the command menu (`/usage`) shows your plan limits: each limit with a meter, the percent used and when it resets in your local time, extra usage when there is any, and the session's own figures below. The last answer shows at once with its age and is then read again; Claude Code is asked at most once a minute, only when you open the view or press **Refresh**. A reading can take about 10 seconds. The row in the menu shows the last known figure of the limit that applies now, such as **17% of the week**. Needs a subscription login (claude.ai) and Claude Code 2.1.273 or later; otherwise the view says why.
+- Chat panel: **Status** (`/status`) shows who you are signed in as: e-mail, organization, plan, how (subscription login, API key, gateway token with its host, or a cloud provider) and when the login ends if Claude Code says so. The e-mail and the organization are shown in that view only; Familiar stores, logs and reports neither.
 
 ### Changed
 

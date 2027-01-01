@@ -1,6 +1,7 @@
 'use strict';
 // Platform-neutral core of the extension (no `vscode` import), so it is testable without VS Code.
 module.exports = {
+  'account-status': require('./account-status'),
   'added-dirs': require('./added-dirs'),
   'agent-view': require('./agent-view'),
   'agents-copy': require('./agents-copy'),
@@ -41,9 +42,12 @@ module.exports = {
   'compact-switch': require('./compact-switch'),
   'link-copy': require('./link-copy'),
   'link-gesture': require('./link-gesture'),
+  'login-source': require('./login-source'),
+  'plan-usage': require('./plan-usage'),
   'resume-copy': require('./resume-copy'),
   'text-parts': require('./text-parts'),
   'own-code': require('./own-code'),
+  'usage-view': require('./usage-view'),
   'watch-all': require('./watch-all'),
   'program-safety': require('./program-safety'),
   'cli-capabilities': require('./cli-capabilities'),

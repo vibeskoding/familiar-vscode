@@ -13,6 +13,8 @@ const fs = require('fs');
 const vscode = require('vscode');
 const { diffstat, host, ids, model } = require('../core');
 const { CapabilityService } = require('../core/cli-capabilities');
+const { PlanUsage } = require('../core/plan-usage');
+const { figureText } = require('../core/usage-view');
 const panelCopy = require('../core/panel-copy');
 const panelFollow = require('../core/panel-follow');
 const panelHistory = require('../core/panel-history');
@@ -124,7 +126,7 @@ class ChatPanels {
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
    * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `jobs` (`{ run, claim, refresh }` for the session menu, see PanelMenu), `diffOptions` (see PanelDiffs), `gitOptions` (see GitInfo: a `lookup` for the pull request, `debounceMs`); `cli()` is the CLI version probe result.
    */
-  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, jobs, sessionEvents = new SessionEvents(), goneReason, openCli }) {
+  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, planUsage, jobs, sessionEvents = new SessionEvents(), goneReason, openCli }) {
     this.context = context;
     /** Opens a terminal running the plain CLI in a folder (extension.js `Terminals`): the /mcp view's Approve. */
     this.openCli = openCli;
@@ -270,6 +272,14 @@ class ChatPanels {
     }) : undefined);
     // Off the activation path: one background ask per CLI version and at most one per 30 minutes after (the service decides when it is due).
     if (this.caps) setImmediate(() => this.caps.refresh().catch(NOOP));
+    // Who is signed in and the plan limits, asked of the CLI for the /usage and /status views only (core/plan-usage.js).
+    this.planUsage = planUsage || (context.globalStorageUri && typeof input.claudePath === 'function' ? new PlanUsage({
+      claudePath: () => input.claudePath(),
+      dir: path.join(context.globalStorageUri.fsPath, 'cli-account'),
+      file: path.join(context.globalStorageUri.fsPath, 'plan-usage.json'),
+      configDir,
+      cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
+    }) : undefined);
     this.composer = new PanelComposer({
       caps: this.caps,
       configDir,
@@ -289,12 +299,19 @@ class ChatPanels {
     }).register(this.router);
     // The words of this chat: the History popover and the Up-arrow recall, from one text index per panel.
     const rewind = new PanelRewind({ transcripts: this.transcripts, rewound: this.rewound, input, composer: this.composer, post: (entry, message) => this.post(entry, message) }).register(this.router);
+    // The Usage row of the command menu shows the last known figure; no question is asked for it.
+    if (this.planUsage) {
+      this.composer.planFigure = () => figureText(this.planUsage.active());
+      this.planUsage.onChange(() => { for (const entry of this.entries.values()) this.composer.refresh(entry); });
+      setImmediate(() => this.planUsage.load().catch(NOOP));
+    }
     // A bare slash command never ends on a screen only the terminal shows: the panel's own control or view instead.
     this.composer.answerTimes = () => (this.cards.spool ? this.cards.spool.answeredAt : []);
     this.composer.commands = new PanelCommands({
       post: (entry, message) => this.post(entry, message), composer: this.composer, rewind, input, configDir,
       pickFolder: (entry) => this.pickFolder(entry), canPickFolder: (entry) => this.controlsOf(entry).addDir === 'enabled', openChanges: (entry) => this.onDiffClick(entry),
       claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined),
+      planUsage: this.planUsage,
       ...(typeof this.openCli === 'function' ? { openCli: this.openCli } : {}),
     }).register(this.router);
     this.chat = new PanelChat({ post: (entry, message) => this.post(entry, message) }).register(this.router);
@@ -1207,6 +1224,7 @@ class ChatPanels {
     this.images.dispose();
     this.composer.dispose();
     if (this.caps) this.caps.dispose();
+    if (this.planUsage) this.planUsage.dispose();
     this.cards.dispose();
     for (const entry of this.entries.values()) this.detach(entry);
     this.entries.clear();

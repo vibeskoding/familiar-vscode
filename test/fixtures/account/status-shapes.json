@@ -1,0 +1,11 @@
+{
+  "note": "`claude auth status` (JSON and --text), recorded on CLI 2.1.357 (2027-01-01) with made-up credentials in a scratch HOME; e-mail, organization and addresses are invented.",
+  "claude": { "json": { "loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty", "loginExpiresAt": "2027-01-29T09:48:55.400Z", "email": "person@example.test", "orgId": "00000000-0000-4000-8000-000000000001", "orgName": "Example Org", "subscriptionType": "team" }, "text": "Login method: Claude Team account\nOrganization: Example Org\nEmail: person@example.test\nSign-in ends: between 2027-01-26 and 2027-01-29 (2027-01-29T09:48:55.400Z)\n" },
+  "gateway": { "json": { "loggedIn": true, "authMethod": "oauth_token", "apiProvider": "firstParty", "loginExpiresAt": null }, "text": "Auth token: ANTHROPIC_AUTH_TOKEN\nAnthropic base URL: https://user:not-a-real-secret@gw.example.test:8443/v1?key=not-a-real-secret\n" },
+  "token": { "json": { "loggedIn": true, "authMethod": "oauth_token", "apiProvider": "firstParty", "loginExpiresAt": null }, "text": "Auth token: ANTHROPIC_AUTH_TOKEN\n" },
+  "longToken": { "json": { "loggedIn": true, "authMethod": "oauth_token", "apiProvider": "firstParty", "loginExpiresAt": null }, "text": "Auth token: CLAUDE_CODE_OAUTH_TOKEN\n" },
+  "apiKey": { "json": { "loggedIn": true, "authMethod": "api_key", "apiProvider": "firstParty", "loginExpiresAt": null, "apiKeySource": "ANTHROPIC_API_KEY" }, "text": "API key: ANTHROPIC_API_KEY\n" },
+  "helper": { "json": { "loggedIn": true, "authMethod": "api_key_helper", "apiProvider": "firstParty", "loginExpiresAt": null, "apiKeySource": "apiKeyHelper" }, "text": "Auth token: apiKeyHelper\n" },
+  "bedrock": { "json": { "loggedIn": true, "authMethod": "third_party", "apiProvider": "bedrock", "loginExpiresAt": null }, "text": "API provider: Amazon Bedrock\nAWS region: us-east-1\n" },
+  "signedOut": { "json": { "loggedIn": false, "authMethod": "none", "apiProvider": "firstParty", "loginExpiresAt": null }, "text": "Not logged in. Run claude auth login to authenticate.\n" }
+}

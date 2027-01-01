@@ -1,0 +1,307 @@
+'use strict';
+// The account and the plan limits: `claude auth status` and `/usage` read from a fake runner and a fake process (no CLI, no real ~/.claude).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { EventEmitter } = require('events');
+const { PassThrough, Writable } = require('stream');
+const account = require('../../src/core/account-status');
+const usage = require('../../src/core/plan-usage');
+const view = require('../../src/core/usage-view');
+const source = require('../../src/core/login-source');
+const { tempDir, cleanup } = require('./helpers');
+
+test.after(cleanup);
+
+const FIXTURES = path.join(__dirname, '..', 'fixtures', 'account');
+const shapes = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'status-shapes.json'), 'utf8'));
+const REPORT = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'usage-report.json'), 'utf8')).usage_report;
+const CLAUDE = path.resolve('fake-bin', 'claude');
+const parsed = (name) => account.parseStatus(shapes[name].json, shapes[name].text);
+
+// ---------- who is signed in ----------
+
+test('every recorded auth status shape says how it signs in; a gateway address keeps only its host', () => {
+  const how = Object.fromEntries(Object.keys(shapes).filter((k) => k !== 'note').map((k) => [k, parsed(k).how]));
+  assert.deepEqual(how, { claude: 'claude', gateway: 'token', token: 'token', longToken: 'longToken', apiKey: 'apiKey', helper: 'helper', bedrock: 'cloud', signedOut: 'none' });
+  const gateway = parsed('gateway');
+  assert.equal(gateway.host, 'gw.example.test:8443');
+  assert.ok(!JSON.stringify(gateway).includes('not-a-real-secret'), 'no user, path or query of the address');
+  const claude = parsed('claude');
+  assert.deepEqual([claude.email, claude.organization, claude.plan, claude.loginEndsAt], ['person@example.test', 'Example Org', 'team', Date.parse('2027-01-29T09:48:55.400Z')]);
+  assert.equal(parsed('bedrock').cloud, 'Amazon Bedrock');
+});
+
+test('unknown and missing fields are read defensively, and an answer that names no sign-in is refused', () => {
+  assert.equal(account.parseStatus({ loggedIn: true, authMethod: 'something_new', extra: { deep: 1 } }, '').how, 'other');
+  const bare = account.parseStatus({ loggedIn: true, authMethod: 'claude.ai' });
+  assert.deepEqual([bare.email, bare.organization, bare.plan, bare.host, bare.loginEndsAt], ['', '', '', '', null]);
+  assert.equal(account.parseStatus({ loggedIn: true, authMethod: 'oauth_token' }, 'Anthropic base URL: not a url\n').host, '');
+  for (const junk of [undefined, null, 'x', {}, [1]]) assert.equal(account.parseStatus(junk), undefined);
+});
+
+test('a login name is equal for the same login and differs with the account, the source and the gateway', () => {
+  const a = parsed('claude');
+  assert.equal(account.loginKey(a), account.loginKey({ ...a, loginEndsAt: 1, plan: 'max' }));
+  for (const other of [{ ...a, email: 'second@example.test' }, { ...a, how: 'apiKey' }, parsed('gateway'), parsed('token')]) assert.notEqual(account.loginKey(a), account.loginKey(other));
+  assert.ok(!account.loginKey(a).includes('person'));
+});
+
+test('readAccount asks both forms with user settings only, accepts the exit of a signed-out CLI, and rejects when there is no answer', async () => {
+  const calls = [];
+  const run = async (file, args, options) => {
+    calls.push([file, args.join(' '), options.cwd, options.env.MARK]);
+    const text = args.includes('--text');
+    throw Object.assign(new Error('exit 1'), { code: 1, stdout: text ? shapes.signedOut.text : JSON.stringify(shapes.signedOut.json) });
+  };
+  const found = await account.readAccount({ claudePath: CLAUDE, cwd: '/private', env: { MARK: 'now' }, run });
+  assert.equal(found.how, 'none');
+  assert.deepEqual(calls.map((c) => c[1]), ['--setting-sources user auth status', '--setting-sources user auth status --text']);
+  assert.ok(calls.every((c) => c[0] === CLAUDE && c[2] === '/private' && c[3] === 'now'));
+  await assert.rejects(account.readAccount({ claudePath: CLAUDE, cwd: '/p', env: {}, run: async () => 'not json' }), { code: 'ENOACCOUNT' });
+  await assert.rejects(account.readAccount({ claudePath: CLAUDE, cwd: '/p', env: {}, run: async () => { throw Object.assign(new Error('gone'), { code: 'ENOENT' }); } }), { code: 'ENOENT' });
+});
+
+// ---------- the report ----------
+
+test('the recorded report keeps the server\'s rows in order; a kind this version does not know is named readably; a percent over 100 stays', () => {
+  const found = usage.normalizeReport(REPORT);
+  assert.deepEqual(found.limits.map((l) => [view.limitName(l), l.percent, l.active]), [['5-hour limit', 0, false], ['Weekly limit', 17, true], ['Weekly limit · Fable', 0, false]]);
+  const odd = usage.normalizeReport({ rate_limits: { limits: [
+    { kind: 'monthly_all_models', percent: 133.6, resets_at: null, severity: 'critical' },
+    { kind: 'weekly_scoped', percent: 5, scope: { surface: { display_name: 'Web' } } },
+    { kind: 'weekly_scoped', percent: 6, scope: {} },
+    { kind: 'x', percent: 'NaN' }, { percent: 4 }, null, 'row', { kind: 'session', percent: -1 },
+  ] } });
+  assert.deepEqual(odd.limits.map((l) => view.limitName(l)), ['Monthly all models', 'Weekly limit · Web', 'Weekly limit']);
+  const rows = view.limitRows({ limits: odd.limits, extra: null }, 0);
+  assert.deepEqual([rows[0].value, rows[0].meter, rows[0].hint], ['134%', { used: 133.6, limit: 100, level: 'error' }, undefined]);
+});
+
+test('no rows to read is no report; an empty list of meters is one', () => {
+  for (const report of [undefined, null, {}, { rate_limits: null }, { rate_limits: { limits: null } }]) assert.equal(usage.normalizeReport(report), undefined);
+  assert.deepEqual(usage.normalizeReport({ rate_limits: { limits: [] } }), { limits: [], extra: null });
+});
+
+test('extra usage is shown when there is any, in the currency\'s own units', () => {
+  const extra = (o) => view.extraRow({ enabled: true, used: 320, limit: 2000, percent: 16, currency: 'USD', ...o });
+  assert.deepEqual([extra({}).value, extra({}).meter], ['$3.20 of $20.00', { used: 320, limit: 2000 }]);
+  assert.equal(extra({ limit: null }).value, '$3.20', 'no cap is not shown as unlimited');
+  assert.equal(extra({ enabled: false }).hint, 'Not available for requests now');
+  assert.equal(extra({ used: 500, currency: 'JPY', limit: 1000 }).value, '¥500 of ¥1,000');
+  assert.equal(view.extraRow({ enabled: false, used: null, limit: null, currency: 'USD' }), undefined);
+  assert.equal(view.extraRow(null), undefined);
+});
+
+test('a reset is named in local time with its day; a week away gets the date; a time that has passed says so', () => {
+  const zone = process.env.TZ;
+  try {
+    const now = Date.parse('2027-01-01T05:00:00Z');
+    process.env.TZ = 'Asia/Jakarta';
+    assert.equal(view.resetText(Date.parse('2027-01-04T06:00:00Z'), now), 'Resets Mon 13:00');
+    assert.equal(view.resetText(Date.parse('2027-01-01T04:00:00Z'), now), 'Was due to reset Fri 11:00');
+    assert.equal(view.resetText(Date.parse('2027-01-20T06:00:00Z'), now), 'Resets Wed 20 Jan 13:00');
+    process.env.TZ = 'America/Los_Angeles';
+    assert.equal(view.resetText(Date.parse('2027-01-04T06:00:00Z'), now), 'Resets Sun 22:00');
+    assert.equal(view.resetText(null, now), '');
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});
+
+test('the menu figure names the window of the active row, and is empty without one', () => {
+  const figure = (kind, scope = '') => view.figureText({ kind, percent: 16.8, scope });
+  assert.deepEqual([figure('weekly_all'), figure('session'), figure('weekly_scoped', 'Fable'), figure('other_kind'), view.figureText(undefined)],
+    ['17% of the week', '17% of 5 hours', '17% of the Fable week', '17% used', '']);
+});
+
+test('why a login has no plan limits', () => {
+  const why = (name, version = '2.1.357') => usage.noLimitsReason(parsed(name), version);
+  assert.deepEqual(['claude', 'gateway', 'token', 'longToken', 'apiKey', 'helper', 'bedrock', 'signedOut'].map((n) => why(n)),
+    ['', 'gateway', 'token', 'longToken', 'apiKey', 'helper', 'cloud', 'signedOut']);
+  assert.equal(why('claude', '2.1.272'), 'old');
+  assert.equal(why('claude', undefined), '', 'an unknown version is asked: the command list still guards the question');
+  assert.equal(view.whyText('gateway', parsed('gateway')), 'Plan limits come with a subscription login. This session uses a gateway token');
+  assert.equal(view.whyText('cloud', parsed('bedrock')), 'Plan limits come with a subscription login. This session uses Amazon Bedrock');
+});
+
+test('the account rows leave out what the CLI did not say, and say how a gateway signs in', () => {
+  const rows = (name, now) => view.accountRows(parsed(name), now).map((r) => [r.label, r.value]);
+  assert.deepEqual(rows('claude', Date.parse('2027-01-01T00:00:00Z')), [['Signed in as', 'person@example.test'], ['Organization', 'Example Org'], ['Plan', 'Team'], ['Signs in with', 'Subscription login'], ['Login ends', '29 Jan 2027']]);
+  assert.deepEqual(rows('gateway'), [['Signs in with', 'Gateway token · gw.example.test:8443']]);
+  assert.deepEqual(rows('signedOut'), [['Signs in with', 'Not signed in']]);
+  assert.match(rows('claude', Date.parse('2027-03-01T00:00:00Z'))[4][1], /\(ended\)$/);
+});
+
+// ---------- the question to the CLI ----------
+
+/** A fake headless CLI: answers each stdin line with `answer(line, send, child)`. */
+function fakeCli(answer) {
+  const seen = { lines: [], killed: [], spawns: [] };
+  const spawner = (file, args, options) => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    const send = (message) => child.stdout.write(`${JSON.stringify(message)}\n`);
+    child.stdin = new Writable({ write(chunk, encoding, done) { for (const line of String(chunk).split('\n').filter(Boolean)) { const message = JSON.parse(line); seen.lines.push(message); setImmediate(() => answer(message, send, child)); } done(); } });
+    child.kill = (signal) => { seen.killed.push(signal); };
+    seen.spawns.push({ file, args, env: options.env, cwd: options.cwd });
+    return child;
+  };
+  return { spawner, seen };
+}
+const init = (commands) => ({ type: 'control_response', response: { request_id: 'init', subtype: 'success', response: { commands: commands.map((name) => ({ name })) } } });
+const answers = (commands, report) => (message, send) => {
+  if (message.type === 'control_request') send(init(commands));
+  else {
+    send({ type: 'assistant', message: { content: [] }, ...(report ? { usage_report: report } : {}) });
+    send({ type: 'result', subtype: 'success' });
+  }
+};
+const probe = (spawner, more = {}) => {
+  const home = tempDir('test-usage-');
+  return usage.probeUsage({ claudePath: CLAUDE, cwd: path.join(home, 'cli-account'), env: { MARK: '1' }, spawner, home, ...more });
+};
+
+test('the question is an inert process: initialize, then /usage only when the command is listed', async () => {
+  const cli = fakeCli(answers(['help', 'usage'], REPORT));
+  const found = await probe(cli.spawner);
+  assert.equal(found.report.limits.length, 3);
+  assert.deepEqual(cli.seen.lines.map((l) => (l.type === 'user' ? l.message.content : l.request.subtype)), ['initialize', '/usage']);
+  const [spawned] = cli.seen.spawns;
+  for (const flag of ['--safe-mode', '--no-session-persistence', '--strict-mcp-config']) assert.ok(spawned.args.includes(flag), flag);
+  assert.equal(spawned.env.MARK, '1');
+  assert.deepEqual(cli.seen.killed, ['SIGTERM']);
+});
+
+test('a CLI that does not list /usage is never sent the words: no model turn', async () => {
+  const cli = fakeCli(answers(['help'], REPORT));
+  assert.deepEqual(await probe(cli.spawner), { old: true });
+  assert.equal(cli.seen.lines.length, 1);
+});
+
+test('an answer without a report, a call that hangs, one that ends early and a stop', async () => {
+  assert.deepEqual(await probe(fakeCli(answers(['usage'])).spawner), { report: undefined });
+  const hanging = fakeCli(() => undefined);
+  await assert.rejects(probe(hanging.spawner, { timeoutMs: 30 }), { code: 'ETIMEOUT' });
+  assert.deepEqual(hanging.seen.killed, ['SIGTERM'], 'a hung process is stopped');
+  await assert.rejects(probe(fakeCli((message, send, child) => child.emit('close', 1)).spawner), { code: 'EEND' });
+  const controller = new AbortController();
+  const stopped = fakeCli(() => controller.abort());
+  await assert.rejects(probe(stopped.spawner, { signal: controller.signal }), { code: 'EABORT' });
+  await assert.rejects(usage.probeUsage({ claudePath: 'claude', cwd: '/x', env: {} }), { code: 'EPROGRAM' });
+});
+
+// ---------- the service ----------
+
+function service({ probeWith, accounts = ['claude'], clock = { t: 1000000 }, stamp = async () => 'one', lock, cliVersion = () => '2.1.357' } = {}) {
+  const dir = tempDir('test-usage-service-');
+  const calls = { probe: 0, account: 0 };
+  let n = 0;
+  const made = new usage.PlanUsage({
+    claudePath: () => CLAUDE, dir: path.join(dir, 'cli-account'), file: path.join(dir, 'plan-usage.json'), configDir: dir, cliVersion, clock: () => clock.t, stamp,
+    account: async () => { calls.account += 1; return parsed(accounts[Math.min(n++, accounts.length - 1)]); },
+    prepare: async (folder) => folder,
+    probe: async () => { calls.probe += 1; return probeWith ? probeWith(calls.probe) : { report: usage.normalizeReport(REPORT) }; },
+    ...(lock ? { lock } : {}),
+  });
+  return { made, calls, clock, dir };
+}
+const ask = async (made) => made.refresh(await made.account());
+
+test('one question at a time, and at most one a minute', async () => {
+  const { made, calls, clock } = service();
+  const who = await made.account();
+  await Promise.all([made.refresh(who), made.refresh(who), made.refresh(who)]);
+  assert.equal(calls.probe, 1);
+  clock.t += usage.MIN_INTERVAL_MS - 1;
+  await made.refresh(who);
+  assert.equal(calls.probe, 1);
+  clock.t += 1;
+  await made.refresh(who);
+  assert.equal(calls.probe, 2);
+  assert.equal(made.active().kind, 'weekly_all');
+});
+
+test('a login without plan limits asks nothing', async () => {
+  for (const name of ['gateway', 'apiKey', 'bedrock', 'signedOut']) {
+    const { made, calls } = service({ accounts: [name] });
+    const found = await ask(made);
+    assert.deepEqual([found.none, calls.probe], [true, 0], name);
+  }
+});
+
+test('a failed question says why, keeps the last answer and is not repeated at once', async () => {
+  const fail = (code) => () => { throw Object.assign(new Error('x'), { code }); };
+  const { made, calls, clock } = service({ probeWith: (n) => (n === 1 ? { report: usage.normalizeReport(REPORT) } : fail('ETIMEOUT')()) });
+  await ask(made);
+  clock.t += usage.MIN_INTERVAL_MS;
+  assert.deepEqual(await ask(made), { why: 'timeout' });
+  assert.equal(made.cached().limits.length, 3);
+  assert.deepEqual(await ask(made), { why: 'timeout' });
+  assert.equal(calls.probe, 2);
+  assert.deepEqual(await ask(service({ probeWith: () => ({ report: undefined }) }).made), { why: 'server' });
+  assert.deepEqual(await ask(service({ probeWith: () => ({ old: true }) }).made), { why: 'old' });
+  assert.deepEqual(await ask(service({ probeWith: fail('ENOENT') }).made), { why: 'failed' });
+});
+
+test('the stored answer carries no name, is read by another window, and is dropped when the login on disk differs', async () => {
+  const first = service();
+  await ask(first.made);
+  const file = path.join(first.dir, 'plan-usage.json');
+  const stored = fs.readFileSync(file, 'utf8');
+  assert.ok(!/person|example|Org/i.test(stored), stored);
+  assert.deepEqual(Object.keys(JSON.parse(stored)), ['v', 'stamp', 'takenAt', 'limits', 'extra']);
+  const other = new usage.PlanUsage({ file, configDir: first.dir, stamp: async () => 'one' });
+  await other.load();
+  assert.equal(other.active().percent, 17);
+  const changed = new usage.PlanUsage({ file, configDir: first.dir, stamp: async () => 'two' });
+  await changed.load();
+  assert.equal(changed.cached(), undefined);
+  fs.writeFileSync(file, '{"v":1,');
+  const broken = new usage.PlanUsage({ file, configDir: first.dir, stamp: async () => 'one' });
+  await broken.load();
+  assert.equal(broken.cached(), undefined);
+});
+
+test('another account drops the limits of the one before; a change while the CLI answers is not adopted', async () => {
+  const { made, clock } = service({ accounts: ['claude', 'gateway'] });
+  await ask(made);
+  assert.ok(made.cached());
+  let told = 0;
+  made.onChange(() => { told += 1; });
+  await made.account();
+  assert.deepEqual([made.cached(), told], [undefined, 1]);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const slow = service({ probeWith: async () => { await held; return { report: usage.normalizeReport(REPORT) }; } });
+  const pending = ask(slow.made);
+  await new Promise((resolve) => setImmediate(resolve));
+  while (!slow.calls.probe) await new Promise((resolve) => setImmediate(resolve));
+  await slow.made.reset();
+  release();
+  assert.deepEqual(await pending, { why: 'changed' });
+  assert.equal(slow.made.cached(), undefined);
+  assert.equal(clock.t, 1000000);
+});
+
+test('while another window holds the lock nothing is asked', async () => {
+  const { made, calls } = service({ lock: async () => undefined });
+  assert.deepEqual(await ask(made), { why: 'busy' });
+  assert.equal(calls.probe, 0);
+});
+
+// ---------- what is on disk ----------
+
+test('the login stamp holds the time of the stored login and the NAMES of the credential variables, never a value', async () => {
+  const dir = tempDir('test-login-source-');
+  assert.equal(await source.loginStamp(dir), '0|');
+  fs.writeFileSync(path.join(dir, source.CREDENTIALS_FILE), 'never read');
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'https://gw.example.test', ANTHROPIC_AUTH_TOKEN: 'fake-value', OTHER: '1' } }));
+  const stamp = await source.loginStamp(dir);
+  assert.match(stamp, /^\d+\|ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL$/);
+  assert.ok(!stamp.includes('fake-value'));
+  fs.writeFileSync(path.join(dir, 'settings.json'), '{ broken');
+  assert.match(await source.loginStamp(dir), /^\d+\|$/);
+});

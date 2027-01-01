@@ -28,6 +28,7 @@ const { permissionsView } = require('./command-views/permissions');
 const { mcpView } = require('./command-views/mcp');
 const { configView } = require('./command-views/config');
 const { hooksView } = require('./command-views/hooks');
+const { usageView, accountSection } = require('./command-views/usage');
 
 /** Views that are a control of the page itself. `/autocompact` opens the window choice of the context popover, which saves the size as the CLI does. */
 const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', focus: 'focus', context: 'context', compactWindow: 'window' });
@@ -60,9 +61,10 @@ class PanelCommands {
    * `post(entry, message)`; `composer` (PanelComposer), `rewind` (PanelRewind), `configDir`, `pickFolder(entry)` (the Add directory dialog) and
    * `canPickFolder(entry)` (whether it opens now), `openChanges(entry)`. `input` answers `agentRow(sessionId)` where it can. `claudePath()` is the CLI
    * the editable views run (`run` a seam for host.run). `openCli(folder)` opens a new terminal that runs the plain CLI in `folder`: no prompt, no flag.
+   * `planUsage` (core/plan-usage.js) answers who is signed in and the plan limits, for /usage and /status.
    */
-  constructor({ post, composer, rewind, input, configDir = host.configDir(), pickFolder = () => undefined, canPickFolder = () => true, openChanges = () => undefined, claudePath = () => undefined, openCli, run, git, platform }) {
-    Object.assign(this, { post, composer, rewinder: rewind, input, configDir, pickFolder, canPickFolder, openChanges, openCli });
+  constructor({ post, composer, rewind, input, configDir = host.configDir(), pickFolder = () => undefined, canPickFolder = () => true, openChanges = () => undefined, claudePath = () => undefined, openCli, run, git, platform, planUsage }) {
+    Object.assign(this, { post, composer, rewinder: rewind, input, configDir, pickFolder, canPickFolder, openChanges, openCli, planUsage });
     this.edits = new CommandEdits({ commands: this, claudePath, ...(run ? { run } : {}), ...(git ? { git } : {}), ...(platform ? { platform } : {}) });
     this.views = new WeakMap();
     this.seq = 0;
@@ -138,7 +140,7 @@ class PanelCommands {
    * action that closes the view) or a `go(text)` (the next step, drawn in the open view: it resolves the next body), both kept by the host.
    * `seq` is the number a loading frame of the same view already showed.
    */
-  show(entry, name, { note, sections = [], buttons = [], heading, icon, tone, input }, seq) {
+  show(entry, name, { note, sections = [], buttons = [], heading, icon, tone, input, more, later }, seq) {
     const actions = [];
     const keep = (thing) => {
       const { run, go, ...shown } = thing;
@@ -150,10 +152,19 @@ class PanelCommands {
     const id = seq === undefined ? this.seq : seq;
     const message = {
       seq: id, title: `/${name}`, sections: sections.filter((s) => s.rows.length).map((s) => ({ ...s, rows: s.rows.map(keep) })), buttons: buttons.filter(Boolean).map(keep),
-      ...(note ? { note } : {}), ...(heading ? { heading } : {}), ...(icon ? { icon } : {}), ...(tone ? { tone } : {}), ...(input ? { input } : {}),
+      ...(note ? { note } : {}), ...(heading ? { heading } : {}), ...(icon ? { icon } : {}), ...(tone ? { tone } : {}), ...(input ? { input } : {}), ...(more ? { more } : {}),
     };
     this.views.set(entry, { seq: id, actions, name, meta: { heading, icon } });
     this.post(entry, protocol.message('command.view', message));
+    if (later) this.follow(entry, id, later);
+  }
+
+  /** Draw what `later` resolves in the view `id`, while that is still the view of the tab; a view the user closed stays closed (the page knows). */
+  follow(entry, id, later) {
+    later().then((body) => {
+      const view = this.views.get(entry);
+      if (view && view.seq === id) this.show(entry, view.name, { ...view.meta, ...body }, id);
+    }).catch(() => undefined);
   }
 
   /**
@@ -295,10 +306,12 @@ class PanelCommands {
     return { sections: [{ rows }], buttons: ['on', 'off'].map((v) => ({ label: copy(`cmd.fast.${v}`), short: copy(`cmd.${v}`), group, current: typeof state === 'boolean' && state === (v === 'on'), run: () => this.composer.runCommand(entry, `fast ${v}`) })) };
   }
 
-  async usage(entry) {
-    const { tokens: usage, model } = this.facts(entry);
-    const rows = [{ label: copy('cmd.model'), value: model || copy('cmd.unknown') }, contextRow(usage)];
-    return { note: copy('cmd.usage.note'), sections: [{ rows }], buttons: [this.inTerminal(entry, 'usage', 'cmd.usage.open')] };
+  usage(entry) {
+    const session = () => {
+      const { tokens: usage, model } = this.facts(entry);
+      return [{ label: copy('cmd.model'), value: model || copy('cmd.unknown') }, contextRow(usage)];
+    };
+    return usageView(this.planUsage, { session, terminal: () => this.inTerminal(entry, 'usage', 'cmd.usage.open') });
   }
 
   async status(entry) {
@@ -311,7 +324,9 @@ class PanelCommands {
     ].map(row).concat([contextRow(facts.tokens)], [
       ['cmd.folder', cwd && short(cwd), { monoValue: true }], ['cmd.session', entry.state.sessionId, { monoValue: true }], ['cmd.cli', facts.agentVersion, { monoValue: true }], ['cmd.extension', facts.version, { monoValue: true }],
     ].map(row));
-    return { note: copy('cmd.status.note'), sections: [{ rows }], buttons: [this.inTerminal(entry, 'status', 'cmd.status.open')] };
+    const account = await accountSection(this.planUsage);
+    const sections = account ? [account, { heading: copy('usage.section.session'), rows }] : [{ rows }];
+    return { sections, buttons: [this.inTerminal(entry, 'status', 'cmd.status.open')] };
   }
 
   async help() {

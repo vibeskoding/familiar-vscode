@@ -1,0 +1,45 @@
+
+ ▐▛███▛█   Claude Code v2.1.357
+▝▜██████▀  Haiku 5.5 · API Usage Billing
+ ▝▝   ▝▝   ~/demo
+
+  ⎿  SessionStart:startup says: claude-crew agent-decision: auto (global). Standing approvals: none.
+     claude-crew settings: profile balanced (global); delete permanent (global); delete mode changed
+     2026-12-21T19:48:56Z: unset -> permanent (global).
+
+❯ /model
+  ⎿  Kept model as Haiku 5.5
+
+
+
+
+
+
+
+
+
+
+
+
+
+┌─────┬──────────────────────────┬──────────┬─────────┬────────┐                                          [-]
+│  #  │         Langkah          │   Sisa   │ Selesai │ Status │
+├─────┼──────────────────────────┼──────────┼─────────┼────────┤
+│ 1   │ Read the config          │ 0m/2m    │ 12:49   │ ✅     │
+├─────┼──────────────────────────┼──────────┼─────────┼────────┤
+│ 2   │ Write the parser         │ ~5m/6m   │ 12:55   │ 🔄     │
+├─────┼──────────────────────────┼──────────┼─────────┼────────┤
+│ 3   │ Update the docs          │ ~3m/4m   │ 12:53   │ 🔄     │
+├─────┼──────────────────────────┼──────────┼─────────┼────────┤
+│ 4   │ Run the tests            │ ~3m/3m   │ 12:58   │ ⏳     │
+├─────┼──────────────────────────┼──────────┼─────────┼────────┤
+│ 5-6 │ Review, Release (2)      │ ~7m/7m   │ 13:05   │ ⏳     │
+├─────┼──────────────────────────┼──────────┼─────────┼────────┤
+│     │ ✅ 1 · 🔄 2 · ⏳ 3 · 16% │ ~15m/16m │ 13:05   │ 🔄     │
+└─────┴──────────────────────────┴──────────┴─────────┴────────┘
+        tmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and reattach for focus tracking
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Haiku 5.5 medium │ user@example.com
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 2 agents

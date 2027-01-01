@@ -62,6 +62,8 @@ To find your own hook, see [No approval or plan card](troubleshooting.md#no-appr
 
 **Why does Usage take a few seconds?** Claude Code reads your local transcripts to answer `/usage`. Familiar shows the last answer at once meanwhile.
 
+**I switched from a gateway token back to my subscription. Why does a session still use the token?** Claude Code keeps a token you removed from the settings in the sessions that already run. New sessions use your subscription at once; a running one does after it is stopped and continued, or after you take a **Fork** of it.
+
 **Can I use it over Remote-SSH or WSL?** Yes. It runs where the workspace is, so the CLI and `~/.claude` must be on that machine.
 
 **Does it work in virtual workspaces?** No.

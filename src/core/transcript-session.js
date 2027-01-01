@@ -625,11 +625,11 @@ class TranscriptSession {
   }
 
   /**
-   * `[record, viewedBlocks]` of `recs`, each record parsed once for an index: a group that grows is asked again and again. `test` tells
+   * `[record, viewedBlocks]` of `recs`, each record parsed once in an epoch: a group that grows is asked again and again. `test` tells
    * from the raw line which records are worth parsing. O(bytes of the records not seen before).
    */
   async viewedRecords(recs, test) {
-    if (!this.viewed || this.viewed.index !== this.index) this.viewed = { index: this.index, blocks: new Map() };
+    if (!this.viewed || this.viewed.epoch !== this.epoch) this.viewed = { epoch: this.epoch, blocks: new Map() };
     const { blocks } = this.viewed;
     const unseen = recs.filter((r) => !blocks.has(r));
     const docs = await this.readDocs(unseen, test);

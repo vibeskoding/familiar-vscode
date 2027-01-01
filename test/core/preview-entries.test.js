@@ -159,3 +159,23 @@ test('a result is parsed once, however often its group is read again', async () 
   assert.equal(parsed.length, once);
   assert.equal(first.facts[0].rows[0].pics.length, 1);
 });
+
+test('a transcript that was rewritten in place shows its own pictures, not those read before', async () => {
+  const written = (content) => {
+    const tr = new Transcript();
+    tr.add('user', { message: { role: 'user', content: 'go' } });
+    tr.result(tr.tool('mcp__browser__shot', {}).id, content);
+    return tr.text_();
+  };
+  const picture = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from('one').toString('base64') } };
+  const file = path.join(tempDir('preview-rewrite-'), 's.jsonl');
+  fs.writeFileSync(file, written('no picture, and a text that is a good deal longer than the picture of the transcript written after it'.repeat(3)));
+  const session = new TranscriptSession({ file });
+  const pictures = async () => {
+    await session.refresh();
+    return (await session.previewBatch(1)).facts[0].rows[0].pics.length;
+  };
+  assert.equal(await pictures(), 0);
+  fs.writeFileSync(file, written([picture]));
+  assert.equal(await pictures(), 1);
+});

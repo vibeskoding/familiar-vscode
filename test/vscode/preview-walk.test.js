@@ -412,7 +412,7 @@ test('presses made while a step is being read are all answered, and a block clic
     };
     preview.ahead.clear();
     view.panel.send({ type: 'step', by: -1 });
-    preview.showBlock('b', { lang: 'mermaid', source: 'flowchart LR\n  A --> B' }, 'x');
+    preview.showBlock('b', { lang: 'mermaid', source: 'flowchart LR\n  A --> B' }, 'x', walk);
     release();
     await new Promise((r) => setTimeout(r, 100));
     assert.equal(view.shown().lang, 'mermaid');

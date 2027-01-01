@@ -810,3 +810,20 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 **Measured.** What the CLI asks in each mode and what each answer does: [requests-by-mode](chat-panel/spikes/requests-by-mode.md).
 
 **Undo.** `git revert` the commits of `feat/plan-flow`.
+
+## D-plugin-panel. What plugins draw above the CLI's input box is shown, and never guessed at (2027-01-01, owner)
+
+**Decision.** The panel shows the rows between the CLI's `[-]` mark and its input box in a tray behind the message box (`src/core/plugin-panel.js`, `src/webview/plugin-panel.js`, `plugin-blocks.js`, `plugin-icons.js`). Nothing knows any one plugin. The rows are read with their colours and weights, understood block by block (table, progress bar, list, columns, key and value, heading, paragraph), and then checked: the words of what will be shown must be the words of the rows, in order, with no run of blanks in a proportional font. Every table, check list and aligned list is one model; the kind of a column (number, state, measure, words) comes from its cells alone, never from a plugin's name or a head word. A block that fails, has no known shape, or says something by colour or style alone (● beside ○, struck through, inverse) is shown as drawn in the mono font: in doubt, drawn. The figure of a bar never overrides the bar, and a column is row numbers, which may go out of sight, only when they run on from 0 or 1 beside a column of words.
+
+**Why.** Owner, 2027-01-01: the band of a plugin was visible in the console only, and which plugins a user runs cannot be known, so a wrong guess must never hide words.
+
+**Form** (owner, 2027-01-01: the boxed panel's layout was not good enough; then: use icons instead of text, the text wastes room).
+
+- A tray narrower than the message box, with no title, header or button of its own, at most a third of the panel.
+- A table with states shows marks in place of the state column, and neither column names nor row numbers; the summary is the share, a segment per step and the measures. What is not drawn is a title or an accessible name, so every word of the plugin stays findable; a page test checks this for each shape.
+- A closed list of button and key words is drawn as icons (`plugin-icons.js`); every other word stays text.
+- One button at the corner of the message box shows and hides the tray for every chat; hidden with a share done it is a ring of it. A request card takes the tray away until it is answered.
+
+**Source.** The screen the live reply reader already holds, one read when a turn ends, and one when a tab of a session at rest is opened or shown (the one-time read the mode menu uses, at most once a minute per session). Nothing is typed into the session and nothing is stored, also not in the saved copy of the chat. It is taken away when two reads of the reader, or one single read, show none, and with the session, its process, the login or the switch of the live reply.
+
+**Limits.** Linux and macOS, tested CLI versions. A band that takes more than 20 ms to understand is shown as drawn, whole. A change in the terminal while no reader runs shows at the next read. Buttons of a plugin only open the terminal; inputs are text. Done, running and failed marks differ by colour alone outside forced colours (the glyph is their name). The band is found up to 60 rows above the box and not above a prompt the CLI highlights; a plugin whose first row starts like a prompt or a reply is not found. Of the CLI's own notices under the band only the two seen are left out (the claude.ai connectors warning and the tmux focus notice); others show in the panel.

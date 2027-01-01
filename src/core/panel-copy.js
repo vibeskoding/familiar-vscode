@@ -466,6 +466,17 @@ const COPY = Object.freeze({
   'tool.kind.other': 'Tool',
   'tool.kind.todo': 'Task list',
   'tool.todo': 'Task list',
+  'plugin.title': 'Plugin panel',
+  'plugin.show': 'Show plugin panel',
+  'plugin.hide': 'Hide plugin panel',
+  'plugin.button': 'Use this button in the terminal',
+  'plugin.drawn': 'Drawn by a plugin. Use it in the terminal',
+  'plugin.state.done': 'done',
+  'plugin.state.running': 'running',
+  'plugin.state.waiting': 'waiting',
+  'plugin.state.failed': 'failed',
+  'plugin.state.warning': 'warning',
+  'plugin.state.paused': 'paused',
   'todo.progress': '{done} of {total}',
   'todo.tip.all': 'Task list: all {total} done',
   'todo.tip': 'Task list: {done} of {total} done',
@@ -536,11 +547,13 @@ const WORKING_VERBS = Object.freeze([
 
 /** The keys the webview needs (it never reads the whole table). */
 const WEBVIEW_KEYS = Object.freeze([
+
   ...Object.keys(composerCopy.COPY),
   'hdr.todo', 'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon',
   ...Object.keys(COPY).filter((key) => key.startsWith('smn.') || key.startsWith('dirs.')),
   'hist.aria', 'hist.search', 'hist.empty', 'hist.noMatch', 'hist.loading', 'hist.searching', 'hist.error', 'hist.count', 'hist.count.one', 'hist.count.more', 'hist.you', 'hist.ai', 'hist.pics', 'hist.pics.n',
   'bm.title', 'bm.close', 'agt.title', 'agt.close',
+  ...Object.keys(COPY).filter((key) => key.startsWith('plugin.')),
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',
   // ---- opening ----

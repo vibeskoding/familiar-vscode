@@ -1,0 +1,25 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+1/6 · 16% · ~3m → 15:02                                                        [-]
+✅ Read the config
+🔄 Write the parser     ~10s  15:00
+🔄 Update the docs      +20s
+⏳ Run the tests        ~45s  15:00
+⏳ Review, Release (2)   ~2m  15:02
+
+───────────────────────────────────────────────────────────────────────────────────
+❯ 
+───────────────────────────────────────────────────────────────────────────────────
+  Haiku 5.5 medium │ user@example.com
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 2 agents

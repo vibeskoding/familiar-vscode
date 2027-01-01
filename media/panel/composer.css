@@ -2266,7 +2266,13 @@ body.vscode-high-contrast .plg-mark[data-state="waiting"] {
 
 .plg-pairs dt {
   display: inline-flex;
+  align-items: center;
   color: var(--familiar-muted);
+}
+
+/* The icon of a key stands in the middle of the line, not on its baseline. */
+.plg-pairs dt > [role="img"] {
+  display: flex;
 }
 
 .plg-pairs dd {

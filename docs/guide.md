@@ -202,12 +202,12 @@ The **⋯** button at the end of the panel header opens the session's menu: **Op
 
 ### Plugin panel
 
-What plugins of Claude Code draw above the terminal's input box shows above the message box, under **Plugin panel**.
+What plugins of Claude Code draw above the terminal's input box shows in a tray behind the message box. There is no title and no frame of its own: only what the plugin drew.
 
-- **What you see.** A drawn table is a table, a bar of block characters is a progress bar with its text, check lists and lists stay lists, and rows in columns stay in columns. A block Familiar does not recognise is shown as the terminal draws it, with its colours, scrolling sideways. Every word is there, in the plugin's order.
+- **What you see.** A table with states (done, running, waiting, failed) has a mark for each row, a summary on one line (the share done, a segment for each step) and no column names or row numbers: point at a value to read its name, at a step to read its number. Check lists are tiles, a table of words has equal columns, and a bar of block characters is a progress bar. A few words show as icons (prev, pause, next, branch, ahead and so on): the word is the icon's tooltip. A block Familiar does not recognise is shown as the terminal draws it, with its colours, scrolling sideways. Every word is there, as text or as a tooltip.
+- **Show and hide.** The button at the top right corner of the message box is there while a plugin draws something. It hides and shows the tray, for every chat. Hidden, it is a ring of the share done, if the plugin says one. While a request waits for your answer the tray is away; the button still shows it.
 - **When.** While the session works and the tab is visible, once more when the turn ends, and once when you open or show the tab of a session at rest (at most once a minute). It goes when the screen shows none, also after you hide it in the terminal (Ctrl+X Ctrl+A).
-- **Fold.** The header folds it to one line, the last row with words; the choice holds for every chat. While a request waits for your answer it is folded, and you can still open it.
-- **Buttons and inputs** of a plugin work in the terminal only: they show as text here. The terminal button in the header opens the session there.
+- **Buttons and inputs** of a plugin work in the terminal only: a click on a drawn button opens the session there.
 - It needs a screen Familiar can read (Linux and macOS, tested CLI versions) and follows `familiar.streaming.enabled`. Nothing of it is stored.
 
 ### Context and auto-compact

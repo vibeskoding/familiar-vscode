@@ -245,6 +245,8 @@ test('well-known words are icons named by the word, every other word stays text'
   assert.deepEqual(buttons, [icon('prev'), icon('pause'), icon('next'), text('Rewind'), icon('STOP'), text('constructor')]);
   const keys = await page.evaluate("[...document.querySelectorAll('.plg-pairs dt')].map((dt) => [dt.textContent, dt.querySelector('[role=img]')?.getAttribute('aria-label') ?? null])");
   assert.deepEqual(keys, [['', 'Title'], ['', 'Artist'], ['', 'Branch'], ['toString', null]]);
+  const off = await page.evaluate("[...document.querySelectorAll('.plg-pairs > div')].filter((pair) => pair.querySelector('svg')).map((pair) => { const [icon, text] = [pair.querySelector('svg'), pair.querySelector('dd')].map((n) => n.getBoundingClientRect()); return Math.abs(icon.top + icon.height / 2 - text.top - text.height / 2); })");
+  assert.ok(off.length === 3 && off.every((px) => px <= 0.5), JSON.stringify(off));
   // Every icon of the sprite that a word stands for has its symbol on the page.
   assert.equal(await page.evaluate("[...document.querySelectorAll('.plg-in use')].every((use) => document.querySelector(use.getAttribute('href')))"), true);
   await page.close();

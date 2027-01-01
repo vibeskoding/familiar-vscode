@@ -70,7 +70,8 @@ Run heavy jobs (vsce, browsers) at `nice -n 10`.
   release the newest published `v*` release (`gate` job). Everything runs when the dependencies, the lockfile, the build or
   the test runner change, when the base is unknown, and on a manual dispatch of `ci.yml`.
 - `.github/workflows/release.yml`: a pushed `v*` tag runs a `gate` job (`actions: read`, `contents: read`; waits up to
-  30 min for CI), a `package` job (tests, one `.vsix`, notes from CHANGELOG), a `publish` job (`id-token: write`,
+  30 min for CI), a `package` job (unit tests, one `.vsix`, notes from CHANGELOG) next to the page tests in three
+  parts (`page-tests`), a `publish` job that needs all of them (`id-token: write`,
   environment `marketplace`) that publishes tokenless with trusted publishing (`vsce publish --oidc`,
   `ovsx publish --trusted-publishing`), falls back to the `OVSX_PAT` secret only when the Open VSX step fails and the
   secret exists, and a `release` job that creates the GitHub Release. The decisions live in `tools/release/` (Node, no
@@ -95,7 +96,7 @@ Run heavy jobs (vsce, browsers) at `nice -n 10`.
     a new soak. The guard ends only when a regular tag `v1.x.y` or higher is a strict ancestor AND has a published GitHub Release
     that is neither a draft nor a pre-release (`gh release view`, token of the gate job); a tag whose release run was refused
     does not end it, and a release that cannot be looked up counts as not published. Versions below `1.0.0` are not checked.
-  - Dry run: a manual dispatch of `release.yml` (Actions, Run workflow, a branch) runs `gate` and `package` with no
+  - Dry run: a manual dispatch of `release.yml` (Actions, Run workflow, a branch) runs `gate`, `package` and `page-tests` with no
     tag and never `publish` or `release` (no environment, no `id-token`); the CI verdict is reported, not enforced.
   - Stages (owner, 2026-12-21): `0.7.x` alpha, `0.8.x` beta, `0.9.x` release candidate, all pre-release; `1.0.0` regular.
 - One-time setup (owner): Marketplace publisher `vibeskoding` → Trusted Publishing → policy for owner `vibeskoding`,

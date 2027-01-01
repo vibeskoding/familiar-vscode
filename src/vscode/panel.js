@@ -399,9 +399,18 @@ class ChatPanels {
       configDir: this.configDir, removedSince: (since) => this.login.removedSince(since), agents: input.agents, claudePath: () => input.claudePath(), jobs: () => jobs,
       holder: (sessionId) => input.holder(sessionId), release: (sessionId) => input.release(sessionId), records: (sessionId) => input.recordsOnDisk(sessionId),
       sleep: (ms) => this.life.sleep(ms), say: (sessionId, key, tone, action) => this.sayTo(sessionId, key, tone, action),
+      trusted: isTrusted, screenMode: (sessionId) => input.screenMode(sessionId), keepName: (sessionId, name) => input.keepName(sessionId, name),
+      ownSettings: (file) => this.settingsKeyOf(file), settingsArgs: async (key) => (await this.cards.sessionSettings(key)).args,
     });
     input.useLoginGate(gate);
     return gate;
+  }
+
+  /** The key of a settings file Familiar wrote for one session (panel-cards.js `sessionSettings`), else undefined. */
+  settingsKeyOf(file) {
+    if (!this.cards || !this.cards.storageDir) return undefined;
+    const key = path.basename(file, '.json');
+    return /^[\w-]+$/.test(key) && file === path.join(this.cards.settingsRoot, `${key}.json`) ? key : undefined;
   }
 
   /** A note in the chat of the session, where one is open. */

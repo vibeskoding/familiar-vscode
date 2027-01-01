@@ -35,6 +35,7 @@ const { locateTranscript } = require('../core/panel-follow');
 const lock = require('../core/lock');
 const { readLines } = require('../core/util');
 const { isTrusted, requireTrust } = require('./cli');
+const { writeTitle, currentTitle } = require('./renaming');
 
 const TERMINAL_NAME = 'Familiar input';
 const TAIL_BYTES = 262144;
@@ -204,6 +205,15 @@ class PanelInput {
 
   release(sessionId) {
     this.channel.drop(sessionId);
+  }
+
+  /** Put the name of a stopped session into its transcript, unless it ends with it already. Rejects when it cannot: the job's record is then kept. */
+  async keepName(sessionId, name) {
+    const clean = model.cleanName(name);
+    if (!clean) return;
+    const file = await locateTranscript(sessionId, { configDir: this.configDir });
+    if (!file) throw new Error('the conversation file was not found');
+    if (await currentTitle(file) !== clean) await writeTitle(file, sessionId, clean);
   }
 
   /** The records of the session's transcript, read without a listing: a restart under way waits for nothing of itself. */

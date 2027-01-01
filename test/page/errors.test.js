@@ -152,3 +152,52 @@ for (const width of [320, 400, 600, 900]) {
     }
   });
 }
+
+test('a line about the login has one button that stays until it is used: a copy to continue in, or Retry; at 320 px', { skip }, async () => {
+  const page = await browser.openPage(chrome, withComposer, { width: 320, height: 300, theme: 'vscode-dark' });
+  const posted = [];
+  page.onMessage = (msg) => posted.push([msg.type, msg.item]);
+  await browser.load(page);
+  await page.waitFor("document.getElementById('cmp-box') && window.familiarComposerLogic", { what: 'the composer' });
+  try {
+    for (const [action, label, sent] of [['fork', 'Continue in a copy', ['menu.run', 'fork']], ['retry', 'Retry', ['login.retry', undefined]]]) {
+      await page.post({ type: 'composer.notice', text: 'This session still uses the old login', tone: 'info', action });
+      await page.frames();
+      const button = "document.querySelector('#cmp-notice .link-button')";
+      assert.equal(await page.evaluate(`${button}.textContent`), label);
+      assert.equal(await page.evaluate("document.querySelectorAll('#cmp-notice button').length"), 1);
+      assert.ok(await page.evaluate(`${button}.getBoundingClientRect().right <= innerWidth`), 'the button is in view');
+      await page.evaluate(`${button}.click(), true`);
+      await page.frames();
+      assert.ok(posted.some(([type, item]) => type === sent[0] && item === sent[1]), `${label} asks the host: ${JSON.stringify(posted)}`);
+      assert.equal(await page.evaluate("document.getElementById('cmp-notice').textContent"), '', 'used, the line goes');
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test('a turn refused for the login has Sign in on its row; another API error does not', { skip }, async () => {
+  const t = new Transcript();
+  t.user('go');
+  t.raw({ type: 'assistant', isApiErrorMessage: true, error: 'invalid_request', message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'API Error: 400' }] } });
+  t.user('again');
+  t.raw({ type: 'assistant', isApiErrorMessage: true, error: 'authentication_failed', message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'Not logged in. Please run /login' }] } });
+  const file = path.join(tempDir('test-sign-in-'), 's.jsonl');
+  fs.writeFileSync(file, t.text_());
+  const page = await browser.openPage(chrome, plain, { width: 320, height: 500, theme: 'vscode-dark' });
+  const posted = [];
+  const host = new StandIn({ file }).attach(page);
+  page.onMessage = (msg) => { posted.push(msg.type); host(msg); };
+  await browser.load(page);
+  try {
+    await page.waitFor("document.querySelector('[data-act=\"sign-in\"]')", { what: 'the button' });
+    assert.equal(await page.evaluate("document.querySelectorAll('[data-act=\"sign-in\"]').length"), 1);
+    assert.equal(await page.evaluate("document.querySelector('[data-act=\"sign-in\"]').textContent"), 'Sign in');
+    await page.evaluate("document.querySelector('[data-act=\"sign-in\"]').click(), true");
+    await page.frames();
+    assert.ok(posted.includes('login.signIn'), JSON.stringify(posted));
+  } finally {
+    await page.close();
+  }
+});

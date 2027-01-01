@@ -2,7 +2,7 @@
 // Which sessions still sign in with a removed login, whether one may be started again, and with what. Made-up values only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { holdsOldLogin, restartPlan, keptFlags, lastMode, lastModel, restartArgs } = require('../../src/core/login-restart');
+const { holdsOldLogin, restartPlan, readFlags, flagsNow, lastMode, lastModel, restartArgs } = require('../../src/core/login-restart');
 const { findRefused } = require('../../src/core/login-failure');
 const { hasAttach } = require('../../src/core/attach-scan');
 
@@ -37,12 +37,33 @@ test('only an idle session with nothing running, held by nobody, with no worktre
   for (const sharesFolder of [false, undefined, null]) assert.equal(plan({ sharesFolder }), 'worktree', String(sharesFolder));
 });
 
-test('the flags a session keeps: its own, with the model and mode of now; settings and junk are left out', () => {
-  const given = ['--model', 'sonnet', '--effort=high', '--add-dir', '/a b', '--add-dir', '/c', '--settings', '{"env":{}}', '--dangerously-skip-permissions', '--name', 'x', '--model', 7, '--agent', '--other'];
-  assert.deepEqual(keptFlags(given), ['--model', 'sonnet', '--effort', 'high', '--add-dir', '/a b', '--add-dir', '/c', '--dangerously-skip-permissions']);
-  assert.deepEqual(keptFlags(['--model', 'sonnet', '--permission-mode', 'plan'], { model: 'claude-opus-5-5', permissionMode: 'acceptEdits' }), ['--model', 'claude-opus-5-5', '--permission-mode', 'acceptEdits']);
-  assert.deepEqual(keptFlags(undefined, { model: '<synthetic>', effort: '-x' }), []);
-  assert.deepEqual(restartArgs({ sessionId: SID, name: 'My work', job: { respawnFlags: ['--model', 'opus'] }, current: {} }), ['--resume', SID, '--bg', '--name=My work', '--model', 'opus']);
+const flagsOf = (given, current) => flagsNow(readFlags(given), current);
+
+test('the flags a session keeps are its own, with the model and mode of now', () => {
+  const given = ['--model', 'sonnet', '--effort=high', '--add-dir', '/a b', '/c', '--agent', 'writer', '--name', 'x', '--resume=y', '--bg', '--', '--not-a-flag'];
+  assert.deepEqual(flagsOf(given), ['--model', 'sonnet', '--effort', 'high', '--add-dir', '/a b', '--add-dir', '/c', '--agent', 'writer']);
+  assert.deepEqual(flagsOf(['--model', 'sonnet', '--permission-mode', 'plan'], { model: 'claude-opus-5-5', permissionMode: 'acceptEdits' }), ['--model', 'claude-opus-5-5', '--permission-mode', 'acceptEdits']);
+  assert.deepEqual(flagsOf(undefined, { model: '<synthetic>', effort: '-x' }), []);
+  assert.deepEqual(restartArgs({ sessionId: SID, name: 'My work', flags: ['--model', 'opus'] }), ['--resume', SID, '--bg', '--name=My work', '--model', 'opus']);
+});
+
+test('a flag that is neither kept nor safe to leave out, or a value that cannot be read, gives no flags at all', () => {
+  for (const name of ['--disallowedTools', '--allowedTools', '--tools', '--permission-prompt-tool', '--strict-mcp-config', '--mcp-config', '--setting-sources', '--append-system-prompt', '--settings', '--unheard-of']) {
+    assert.equal(readFlags(['--model', 'sonnet', name, 'value']), undefined, name);
+  }
+  for (const given of [['--model', 7], ['--model'], ['--model', '--effort'], ['a stray word']]) assert.equal(readFlags(given), undefined, JSON.stringify(given));
+  assert.equal(readFlags(['--settings', '/own/k.json'], (file) => (file === '/own/k.json' ? 'k' : undefined)).settings, 'k');
+});
+
+test('skipping permissions comes back only in the Bypass mode; in another it stays a choice, and with no mode known there is no start', () => {
+  const skip = '--dangerously-skip-permissions';
+  const allow = '--allow-dangerously-skip-permissions';
+  assert.deepEqual(flagsOf([skip], { permissionMode: 'plan' }), [allow, '--permission-mode', 'plan']);
+  assert.deepEqual(flagsOf([allow, skip], { permissionMode: 'default' }), [allow, '--permission-mode', 'default']);
+  assert.deepEqual(flagsOf([skip], { permissionMode: 'bypassPermissions' }), [skip, '--permission-mode', 'bypassPermissions']);
+  assert.equal(flagsOf([skip], {}), undefined);
+  assert.equal(flagsOf(['--permission-mode=bypassPermissions'], { permissionMode: '-x' }), undefined);
+  assert.deepEqual(flagsOf([allow], {}), [allow]);
 });
 
 const user = (text, over = {}) => ({ type: 'user', uuid: `u-${text}`, message: { role: 'user', content: text }, ...over });
@@ -53,6 +74,11 @@ test('the model and mode of now are the last ones the records name', () => {
   const records = [user('a', { permissionMode: 'default' }), reply('claude-sonnet-5-6'), { type: 'permission-mode', permissionMode: 'plan' }, refused];
   assert.deepEqual([lastMode(records), lastModel(records)], ['plan', 'claude-sonnet-5-6']);
   assert.deepEqual([lastMode([]), lastModel([])], [undefined, undefined]);
+  // Neither a subagent's record nor one copied from another conversation says the mode of this one.
+  const others = [{ type: 'permission-mode', permissionMode: 'bypassPermissions', isSidechain: true }, user('b', { permissionMode: 'bypassPermissions', forkedFrom: { sessionId: 'x' } }),
+    user('c', { permissionMode: 'bypassPermissions', sessionId: 'another' }), { type: 'system', permissionMode: 'bypassPermissions' }];
+  assert.equal(lastMode([...records, ...others], SID), 'plan');
+  assert.equal(lastMode(others, SID), undefined);
 });
 
 test('a refused turn is found while it is the last word, with the message to send again', () => {

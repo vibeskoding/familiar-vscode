@@ -47,7 +47,15 @@ No public command clears the stored gateway (`claude respawn --help` offers only
 - After a removal, a session is started again (`stop`, `rm`, `--resume --bg` with `--name` and the launch flags, its scratch files kept) right before its
   next message, only when it is idle, runs no background work, no other window or terminal has it, and its job is known to have no worktree
   (`bgIsolation: "none"`, the rule of `core/sources.js` `jobSharesFolder`).
+- The flags come back as follows. `--model`, `--effort`, `--permission-mode`, `--add-dir`, `--agent` and the two skip-permissions flags are kept, with
+  the model and mode of now. The mode of a running session is read from its screen (a Shift+Tab is in no record until the next prompt). In any mode but
+  Bypass, `--dangerously-skip-permissions` becomes `--allow-dangerously-skip-permissions`; when a job may skip permissions and its mode cannot be read,
+  it is not started again. Familiar's own `--settings` file is written anew. A job with any other flag (tool lists, MCP configuration, setting sources, a
+  system prompt, someone else's `--settings`) is left alone, so no restriction is lost.
+- Restricted Mode: nothing of the session is looked at, stopped or started.
 - Any other such session is left as it is, with a line that says it still uses the old login and one button that continues the conversation in a copy.
+- The name is put into the transcript (`custom-title`) before the job is removed. When the start after `rm` fails or times out, the conversation is listed
+  as saved under its name, the message shows as not sent, and sending it again starts the session.
 - A working or waiting session goes on, and is started again before the first message after that.
 
 ## Decided: what counts as left over in Visual Studio Code's environment

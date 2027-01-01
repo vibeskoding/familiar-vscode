@@ -13,10 +13,16 @@ const TOKEN_VARIABLE = Object.freeze({ 'env-token': 'ANTHROPIC_AUTH_TOKEN', 'env
  * belongs to a login, such as headers that carry the authorization, also when another login is set now (login-env.js).
  */
 const ALWAYS_HELD = Object.freeze(LOGIN_VARIABLES.filter((name) => !Object.values(TOKEN_VARIABLE).includes(name)));
-/** The launch flags a session keeps over a restart. `--settings` is left out: it can carry the old variables back in. */
+const BYPASS = 'bypassPermissions';
+const SKIP = '--dangerously-skip-permissions';
+const ALLOW_SKIP = '--allow-dangerously-skip-permissions';
+/** The launch flags a session keeps over a restart. */
 const KEPT_WITH_VALUE = Object.freeze(['--model', '--effort', '--permission-mode', '--add-dir', '--agent']);
-const KEPT_ALONE = Object.freeze(['--dangerously-skip-permissions', '--allow-dangerously-skip-permissions']);
-
+const KEPT_ALONE = Object.freeze([SKIP, ALLOW_SKIP]);
+/** Flags that the new start says itself, or that choose which conversation was started: safe to leave out. */
+const DROPPED_WITH_VALUE = Object.freeze(['--name', '-n', '--resume', '-r', '--session-id']);
+const DROPPED_ALONE = Object.freeze(['--bg', '--background', '--continue', '-c', '--fork-session']);
+const FLAG_VALUE = /^[\w.[\]:/-]{1,100}$/;
 /**
  * Whether the job still signs in with what the settings no longer hold. `job` is its state record; `removedSince(time)` the credential variables removed
  * from the user settings after `time` (login-state.js). O(names).
@@ -43,45 +49,82 @@ function restartPlan({ row, held, pending, sharesFolder }) {
   return sharesFolder === true ? 'restart' : 'worktree';
 }
 
-/** The flags of `given` (a job's `respawnFlags`) that are kept, with `current` (`{ model, effort, permissionMode }` of now) in place of what it started with. O(flags). */
-function keptFlags(given, current = {}) {
-  const flags = [];
-  const list = Array.isArray(given) ? given.filter((item) => typeof item === 'string') : [];
-  for (let i = 0; i < list.length; i += 1) {
+/**
+ * What a job's `respawnFlags` say, for a start again: `{ kept, skips, settings }`, or undefined when one of them is neither kept nor known to be safe to
+ * leave out. Everything that restricts a session (tools, MCP servers, setting sources, a system prompt) is of that kind, so none is ever lost silently.
+ * `ownSettings(value)` names the key of a settings file Familiar wrote itself, which it writes anew; any other `--settings` stays with the session.
+ * O(flags).
+ */
+function readFlags(given, ownSettings = () => undefined) {
+  const list = Array.isArray(given) ? given : [];
+  if (!list.every((item) => typeof item === 'string')) return undefined;
+  const read = { kept: [], skips: false, settings: undefined };
+  // What follows `--` is the first prompt, not a flag.
+  for (let i = 0; i < list.length && list[i] !== '--'; i += 1) {
     const [name, joined] = list[i].split(/=(.*)/s);
-    if (KEPT_ALONE.includes(name)) flags.push([name]);
-    if (!KEPT_WITH_VALUE.includes(name)) continue;
+    if (joined === undefined && (KEPT_ALONE.includes(name) || DROPPED_ALONE.includes(name))) {
+      if (KEPT_ALONE.includes(name)) read.kept.push([name]);
+      read.skips = read.skips || name === SKIP;
+      continue;
+    }
+    if (name !== '--settings' && !KEPT_WITH_VALUE.includes(name) && !DROPPED_WITH_VALUE.includes(name)) return undefined;
     const value = joined === undefined ? list[i += 1] : joined;
-    if (value !== undefined && value !== '' && !value.startsWith('-')) flags.push([name, value]);
+    if (value === undefined || value === '' || value.startsWith('-')) return undefined;
+    if (name === '--settings') {
+      read.settings = ownSettings(value);
+      if (!read.settings) return undefined;
+    } else if (KEPT_WITH_VALUE.includes(name)) {
+      read.kept.push([name, value]);
+      read.skips = read.skips || (name === '--permission-mode' && value === BYPASS);
+      // `--add-dir` takes more than one folder.
+      while (name === '--add-dir' && joined === undefined && i + 1 < list.length && !list[i + 1].startsWith('-')) read.kept.push([name, list[i += 1]]);
+    }
   }
-  const now = [['--model', current.model], ['--effort', current.effort], ['--permission-mode', current.permissionMode]].filter(([, value]) => typeof value === 'string' && /^[\w.[\]:/-]{1,100}$/.test(value) && !value.startsWith('-'));
-  const replaced = new Set(now.map(([name]) => name));
-  return [...flags.filter(([name]) => !replaced.has(name)), ...now].flat();
+  return read;
 }
 
-/** The mode the conversation is in: the last one its records name. O(records). */
-function lastMode(records) {
+/**
+ * The flags of a start again with `current` (`{ model, effort, permissionMode }` of now) in place of what the session started with, or undefined when it
+ * may skip permissions and the mode it is in now is not known. In any other known mode it never starts skipping them: Bypass only stays a choice. O(flags).
+ */
+function flagsNow(read, current = {}) {
+  const valid = (value) => typeof value === 'string' && FLAG_VALUE.test(value) && !value.startsWith('-');
+  const mode = valid(current.permissionMode) ? current.permissionMode : undefined;
+  if (!mode && read.skips) return undefined;
+  const strict = mode !== undefined && mode !== BYPASS;
+  const kept = read.kept.map((flag) => (strict && flag[0] === SKIP ? [ALLOW_SKIP] : flag))
+    .filter((flag, at, all) => flag[0] !== ALLOW_SKIP || all.findIndex((other) => other[0] === ALLOW_SKIP) === at);
+  const now = [['--model', current.model], ['--effort', current.effort], ['--permission-mode', mode]].filter(([, value]) => valid(value));
+  const replaced = new Set(now.map(([name]) => name));
+  return [...kept.filter(([name]) => !replaced.has(name)), ...now].flat();
+}
+
+/** A record of this conversation's own main line: not of a subagent, not copied from the conversation it was forked from. */
+const isOwn = (record, sessionId) => Boolean(record) && record.isSidechain !== true && !record.forkedFrom && (!record.sessionId || record.sessionId === sessionId);
+
+/** The mode the conversation is in, as far as its records say: the last one they name. A Shift+Tab with no prompt after it is not in them. O(records). */
+function lastMode(records, sessionId) {
   for (let i = records.length - 1; i >= 0; i -= 1) {
-    const mode = records[i] && records[i].permissionMode;
-    if (typeof mode === 'string') return mode;
+    const record = records[i];
+    if (isOwn(record, sessionId) && (record.type === 'permission-mode' || record.type === 'user') && typeof record.permissionMode === 'string') return record.permissionMode;
   }
   return undefined;
 }
 
 /** The model of the last reply of the main conversation. O(records). */
-function lastModel(records) {
+function lastModel(records, sessionId) {
   for (let i = records.length - 1; i >= 0; i -= 1) {
     const record = records[i];
-    if (!record || record.type !== 'assistant' || record.isSidechain === true || record.isApiErrorMessage === true) continue;
+    if (!isOwn(record, sessionId) || record.type !== 'assistant' || record.isApiErrorMessage === true) continue;
     const id = record.message && record.message.model;
     if (typeof id === 'string' && id !== '<synthetic>') return id;
   }
   return undefined;
 }
 
-/** argv that starts the conversation again in the background under its id, name and flags. */
-function restartArgs({ sessionId, name, job, current }) {
-  return [...model.moveToBackgroundArgs({ sessionId, name }), ...keptFlags(job && job.respawnFlags, current)];
+/** argv that starts the conversation again in the background under its id and name, with `flags`. */
+function restartArgs({ sessionId, name, flags = [] }) {
+  return [...model.moveToBackgroundArgs({ sessionId, name }), ...flags];
 }
 
-module.exports = { TOKEN_VARIABLE, ALWAYS_HELD, holdsOldLogin, restartPlan, keptFlags, lastMode, lastModel, restartArgs };
+module.exports = { TOKEN_VARIABLE, ALWAYS_HELD, holdsOldLogin, restartPlan, readFlags, flagsNow, lastMode, lastModel, restartArgs };

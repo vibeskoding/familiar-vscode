@@ -14,7 +14,8 @@ const JOB = 'aa000001';
 const REMOVED_AT = Date.parse('2027-01-01T11:00:00Z');
 
 /** A gate on a scratch config folder with one background job of the session; `calls` is what was done to it, in order. */
-function world({ state = {}, row = {}, removed = ['ANTHROPIC_AUTH_TOKEN'], pending = 0, holder = null, attached = false, fail, locked = false } = {}) {
+function world({ state = {}, row = {}, removed = ['ANTHROPIC_AUTH_TOKEN'], pending = 0, holder = null, attached = false, fail, locked = false, trusted = true, screen = 'plan',
+  records = [{ type: 'user', permissionMode: 'plan', message: { content: 'x' } }], ownSettings } = {}) {
   const configDir = tempDir('test-login-gate-');
   const dir = path.join(configDir, 'jobs', JOB);
   fs.mkdirSync(dir, { recursive: true });
@@ -45,7 +46,10 @@ function world({ state = {}, row = {}, removed = ['ANTHROPIC_AUTH_TOKEN'], pendi
     release: () => calls.push('release'),
     attached: async () => (attached === 'unknown' ? undefined : attached),
     pending: async () => pending,
-    records: async () => [{ type: 'user', permissionMode: 'plan', message: { content: 'x' } }],
+    records: async () => records,
+    trusted: () => trusted, screenMode: async () => screen, ownSettings,
+    settingsArgs: async (key) => { if (fail === 'settings') throw new Error('no key'); return ['--settings', `/own/${key}.json`]; },
+    keepName: async (sessionId, name) => { if (fail === 'name') throw new Error('read only'); calls.push(`name ${name}`); },
     say: (sessionId, key, tone, action) => said.push([key, tone, action]),
     lock: async () => (locked ? undefined : async () => { calls.push('unlock'); }),
     sleep: async (ms) => { clock += ms; },
@@ -54,7 +58,7 @@ function world({ state = {}, row = {}, removed = ['ANTHROPIC_AUTH_TOKEN'], pendi
   return { gate, calls, said, configDir };
 }
 
-const RESTARTED = ['release', 'stop', 'rm', `--resume ${SID} --bg --name=My work --model opus --permission-mode plan`, 'unlock'];
+const RESTARTED = ['release', 'stop', 'name My work', 'rm', `--resume ${SID} --bg --name=My work --model opus --permission-mode plan`, 'unlock'];
 
 test('nothing was ever removed: nothing is looked at', async () => {
   const w = world({ removed: [] });
@@ -129,4 +133,52 @@ test('an account of nothing readable lets the message through', async () => {
   fs.writeFileSync(path.join(w.configDir, 'jobs', JOB, 'state.json'), '{ not json');
   assert.equal(await w.gate.before(SID), true);
   assert.deepEqual(w.calls, []);
+});
+
+const resumeOf = (calls) => calls.find((call) => call.startsWith('--resume'));
+
+test('a session that skipped permissions and is stricter now is not started skipping them; Bypass stays a choice', async () => {
+  // The records still say Bypass: a Shift+Tab with no prompt after it is on the screen only.
+  const w = world({ state: { respawnFlags: ['--dangerously-skip-permissions'] }, records: [{ type: 'user', permissionMode: 'bypassPermissions', message: { content: 'x' } }], screen: 'plan' });
+  assert.equal(await w.gate.before(SID), true);
+  assert.equal(resumeOf(w.calls), `--resume ${SID} --bg --name=My work --allow-dangerously-skip-permissions --permission-mode plan`);
+});
+
+test('a session that may skip permissions and whose mode cannot be read is left running', async () => {
+  for (const flags of [['--dangerously-skip-permissions'], ['--permission-mode', 'bypassPermissions']]) {
+    const w = world({ state: { respawnFlags: flags }, screen: null });
+    assert.equal(await w.gate.before(SID), true);
+    assert.deepEqual([w.calls, w.said], [['release', 'unlock'], [['login.old.mode', 'info', 'fork']]], flags.join(' '));
+  }
+});
+
+test('a flag that a new start would lose leaves the session running, also Familiar\'s settings file that cannot be written again', async () => {
+  const cases = [{ state: { respawnFlags: ['--model', 'opus', '--disallowedTools', 'Bash'] } }, { state: { respawnFlags: ['--settings', '/someone/else.json'] } },
+    { state: { respawnFlags: ['--settings', '/own/abc.json'] }, ownSettings: () => 'abc', fail: 'settings' }];
+  for (const given of cases) {
+    const w = world(given);
+    assert.equal(await w.gate.before(SID), true);
+    assert.deepEqual([w.calls.filter((call) => !['release', 'unlock'].includes(call)), w.said], [[], [['login.old.flags', 'info', 'fork']]], JSON.stringify(given.state));
+  }
+  const own = world({ state: { respawnFlags: ['--settings', '/own/abc.json'] }, ownSettings: () => 'abc' });
+  assert.equal(await own.gate.before(SID), true);
+  assert.equal(resumeOf(own.calls), `--resume ${SID} --bg --name=My work --permission-mode plan --settings /own/abc.json`);
+});
+
+test('in Restricted Mode nothing is looked at, stopped, removed or started', async () => {
+  const w = world({ trusted: false });
+  assert.equal(await w.gate.before(SID), true);
+  await w.gate.peek(SID);
+  assert.deepEqual([w.calls, w.said], [[], []]);
+});
+
+test('the name is in the conversation before the job is removed; a start that fails keeps the message back and says so', async () => {
+  const lost = world({ fail: 'resume' });
+  assert.equal(await lost.gate.before(SID), false);
+  assert.deepEqual([lost.calls.indexOf('name My work') < lost.calls.indexOf('rm'), lost.said], [true, [['login.restart.failed', 'error', 'fork']]]);
+  // Nothing to start again now: the next send takes the way of a saved conversation.
+  assert.equal(await lost.gate.before(SID), true);
+  const unnamed = world({ fail: 'name' });
+  assert.equal(await unnamed.gate.before(SID), false);
+  assert.ok(!unnamed.calls.includes('rm'), 'without the name in the conversation the job stays');
 });

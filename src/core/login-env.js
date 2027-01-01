@@ -30,8 +30,10 @@ const SECRET_VARIABLES = Object.freeze([
   'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_REFRESH_TOKEN', 'ANTHROPIC_AWS_API_KEY', 'ANTHROPIC_FOUNDRY_API_KEY',
   'ANTHROPIC_FOUNDRY_AUTH_TOKEN', 'AWS_BEARER_TOKEN_BEDROCK',
 ]);
-/** The credential variables that say where requests go: a secret of unknown origin is never sent to an address the settings set. */
-const ADDRESS_VARIABLES = Object.freeze(CREDENTIAL_VARIABLES.filter((name) => name.endsWith('_BASE_URL')));
+/** The credential variables that say where requests go (a Foundry resource names the host): a secret of unknown origin is never sent there. */
+const ADDRESS_VARIABLES = Object.freeze([...CREDENTIAL_VARIABLES.filter((name) => name.endsWith('_BASE_URL')), 'ANTHROPIC_FOUNDRY_RESOURCE']);
+/** One of these set in the settings displaces what was passed on. Custom headers can carry an authorization, which must not go to a passed-on address. */
+const DISPLACING_VARIABLES = Object.freeze([...SECRET_VARIABLES, ...ADDRESS_VARIABLES, 'ANTHROPIC_CUSTOM_HEADERS']);
 /** Set in the shell of a command a session runs: what such a shell passed on is the session's, not the user's. */
 const SESSION_MARKERS = Object.freeze(['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID']);
 
@@ -60,7 +62,7 @@ function staleNames({ env, configured = [], removed = [] }) {
   if (!SESSION_MARKERS.some((marker) => env[marker] !== undefined)) return [];
   const inherited = LOGIN_VARIABLES.filter((name) => env[name] !== undefined);
   const gone = inherited.some((name) => CREDENTIAL_VARIABLES.includes(name) && removed.includes(name));
-  if (!gone && !configured.some((name) => SECRET_VARIABLES.includes(name) || ADDRESS_VARIABLES.includes(name))) return [];
+  if (!gone && !configured.some((name) => DISPLACING_VARIABLES.includes(name))) return [];
   return inherited.filter((name) => !configured.includes(name));
 }
 
@@ -82,4 +84,4 @@ function terminalEnv(given) {
   return { ...given, ...Object.fromEntries(stale.map((name) => [name, null])) };
 }
 
-module.exports = { CREDENTIAL_VARIABLES, COMPANION_VARIABLES, SECRET_VARIABLES, ADDRESS_VARIABLES, LOGIN_VARIABLES, SESSION_MARKERS, startNames, staleNames, setStale, current, terminalEnv };
+module.exports = { CREDENTIAL_VARIABLES, COMPANION_VARIABLES, SECRET_VARIABLES, ADDRESS_VARIABLES, DISPLACING_VARIABLES, LOGIN_VARIABLES, SESSION_MARKERS, startNames, staleNames, setStale, current, terminalEnv };

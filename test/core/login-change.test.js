@@ -33,8 +33,11 @@ test('only a login the user settings hold or held is taken out of what a session
     assert.deepEqual(staleNames({ env: passedOn, configured: [address] }), ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS'], address);
     assert.deepEqual(staleNames({ env: { ...passedOn, CLAUDECODE: undefined }, configured: [address] }), [], `${address}: no session marker, the user's own token`);
   }
+  // Headers in the settings can carry an authorization: it never goes to an address that was passed on.
+  assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ANTHROPIC_BASE_URL: 'http://other.invalid' }, configured: ['ANTHROPIC_CUSTOM_HEADERS'] }), ['ANTHROPIC_BASE_URL']);
   // Only a provider flag or a profile in the settings: the token the user exports for it stays.
-  for (const configured of [['CLAUDE_CODE_USE_BEDROCK'], ['ANTHROPIC_PROFILE', 'ANTHROPIC_CUSTOM_HEADERS']]) {
+  assert.ok(ADDRESS_VARIABLES.includes('ANTHROPIC_FOUNDRY_RESOURCE'), 'a resource name is a host');
+  for (const configured of [['CLAUDE_CODE_USE_BEDROCK'], ['ANTHROPIC_PROFILE', 'ANTHROPIC_ORGANIZATION_ID']]) {
     assert.deepEqual(staleNames({ env: { CLAUDECODE: '1', ANTHROPIC_AUTH_TOKEN: 'made-up', AWS_BEARER_TOKEN_BEDROCK: 'made-up' }, configured }), [], configured.join());
   }
   // A secret in the settings: an inherited address or header of another login never gets it.

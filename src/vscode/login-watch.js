@@ -7,14 +7,24 @@ const { CREDENTIALS_FILE } = require('../core/login-source');
 
 const NOOP = () => undefined;
 
-/** Where a linked `file` leads, else undefined (also when it leads nowhere). */
-function linkTarget(file) {
-  try {
-    const target = fs.realpathSync(file);
-    return target === file ? undefined : target;
-  } catch {
-    return undefined;
-  }
+/** Where a linked `file` leads, else undefined (also when it leads nowhere). Never on the host's own thread: a link to a dead share answers after minutes. */
+const linkTarget = (file) => fs.promises.realpath(file).then((target) => (target === file ? undefined : target), NOOP);
+
+/** Disposables that come later: `add` closes them at once when the holder was disposed meanwhile. */
+function laterDisposables() {
+  const held = [];
+  let disposed = false;
+  const close = (items) => items.forEach((item) => item.dispose());
+  return {
+    add(items) {
+      if (disposed) close(items);
+      else held.push(...items);
+    },
+    dispose() {
+      disposed = true;
+      close(held.splice(0));
+    },
+  };
 }
 
 /**
@@ -29,10 +39,11 @@ function watchLogin(login, configDir, { platform = process.platform } = {}) {
   };
   const folder = path.resolve(configDir);
   // A linked settings.json (dotfiles) is written where it lies, and no event comes from the folder that holds the link.
-  const target = linkTarget(path.join(folder, 'settings.json'));
+  const linked = laterDisposables();
+  linkTarget(path.join(folder, 'settings.json')).then((target) => { if (target) linked.add(watch(path.dirname(target), path.basename(target))); }).catch(NOOP);
   setImmediate(look);
   const focus = platform === 'darwin' ? [vscode.window.onDidChangeWindowState(({ focused }) => { if (focused) login.focused(); })] : [];
-  return [...watch(folder, `{settings.json,${CREDENTIALS_FILE}}`), ...(target ? watch(path.dirname(target), path.basename(target)) : []), ...focus];
+  return [...watch(folder, `{settings.json,${CREDENTIALS_FILE}}`), linked, ...focus];
 }
 
 module.exports = { watchLogin };

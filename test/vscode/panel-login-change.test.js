@@ -68,7 +68,7 @@ test('what Familiar starts gets no left-over credential; a terminal is told to d
   }
 });
 
-test('the file a linked settings.json leads to is watched too', () => {
+test('the file a linked settings.json leads to is watched too, and no watcher outlives the end of the watch', async () => {
   const dir = fs.realpathSync(tempDir('test-login-linked-'));
   const target = path.join(fs.realpathSync(tempDir('test-login-target-')), 'dotfiles.json');
   fs.writeFileSync(target, '{}');
@@ -78,11 +78,20 @@ test('the file a linked settings.json leads to is watched too', () => {
     const { watchLogin } = require('../../src/vscode/login-watch');
     let looks = 0;
     const before = t.fake.state.watchers.length;
-    watchLogin({ check: async () => { looks += 1; } }, dir, { platform: 'linux' });
+    const login = { check: async () => { looks += 1; } };
+    const held = watchLogin(login, dir, { platform: 'linux' });
+    await waitFor(() => t.fake.state.watchers.length === before + 2, 'the watcher of the target');
     const [, own] = t.fake.state.watchers.slice(before);
+    looks = 0;
     assert.deepEqual([own.pattern.base.fsPath, own.pattern.pattern], [path.dirname(target), 'dotfiles.json']);
     own.changed.fire();
     assert.equal(looks, 1);
+    held.forEach((item) => item.dispose());
+    assert.equal(own.disposed, true);
+    // Ended before the link was followed: the watcher that comes late is closed at once.
+    watchLogin(login, dir, { platform: 'linux' }).forEach((item) => item.dispose());
+    await waitFor(() => t.fake.state.watchers.length === before + 4, 'the late watcher');
+    assert.equal(t.fake.state.watchers.at(-1).disposed, true);
   } finally {
     t.cleanup();
   }

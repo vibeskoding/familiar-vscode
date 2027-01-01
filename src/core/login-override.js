@@ -15,6 +15,8 @@ const { TRUSTED, WINDOW_UNTRUSTED } = require('./panel-trust');
 const compactWindow = require('./compact-window');
 const { writeAtomic } = require('./approval-plugin');
 
+/** What is sent to `ANTHROPIC_BASE_URL` in place of the login stored on this computer; the secret of another provider is not, without its flag. */
+const TOKENS_FOR_BASE_URL = Object.freeze(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']);
 /** Names a folder: an empty value would not mean unset. */
 const NEVER_EMPTIED = Object.freeze(['ANTHROPIC_CONFIG_DIR']);
 
@@ -28,41 +30,48 @@ function emptyEnv(names) {
   return names.length ? Object.fromEntries(names.map((name) => [name, ''])) : undefined;
 }
 
-/**
- * The login names the settings `doc` holds: those with a text that is not empty. `null` or `""` holds nothing, and must not bring a removed login back
- * beside the folder's own address. O(names).
- */
-function heldBy(doc) {
+/** True when the settings `doc` gives `name` a text that is not empty. `null` or `""` holds nothing, and must not bring a removed login back. */
+function holds(doc, name) {
   const env = doc && doc.env;
-  return env ? LOGIN_VARIABLES.filter((name) => typeof env[name] === 'string' && env[name] !== '') : [];
+  return Boolean(env) && typeof env[name] === 'string' && env[name] !== '';
 }
 
-/** The names `file` holds. One that cannot be read holds nothing it is not known to hold; one behind a network share is not gone to. */
-async function namesIn(file, trusted) {
+/** True when `doc` names `name` and gives it nothing: in a file that wins over another it takes the name of that one away. */
+function empties(doc, name) {
+  return Boolean(doc && doc.env && name in Object(doc.env)) && !holds(doc, name);
+}
+
+/** The settings of `file`. One that cannot be read holds nothing it is not known to hold; one behind a network share is not gone to. */
+async function settingsOf(file, trusted) {
   try {
     const real = await realpathNoShare(file, trusted);
-    return real ? heldBy(JSON.parse(await boundedText(real))) : [];
+    return real ? JSON.parse(await boundedText(real)) : undefined;
   } catch {
-    return [];
+    return undefined;
   }
 }
 
 /**
  * The names `.claude/settings.json` and `settings.local.json` of `cwd` hold (also the local file of the repository's root, where the CLI reads it), by
  * `trust`, a verdict of panel-trust.js on the folder. None in Restricted Mode. A folder no trust decision covers counts only with a secret of its own:
- * beside it an emptied token would leave the folder's address with the login stored on this computer, and so would an address that comes alone. O(files).
+ * beside it an emptied token would leave the folder's address with the login stored on this computer, and so would an address that comes without a token
+ * that is sent there. O(files).
  */
 async function projectNames(cwd, trust, home) {
   if (!cwd || trust === WINDOW_UNTRUSTED) return [];
   const root = await localRoot(cwd, { home }).catch(() => cwd);
   const files = new Set([path.join(cwd, '.claude', 'settings.json'), path.join(cwd, '.claude', 'settings.local.json'), path.join(root, '.claude', 'settings.local.json')]);
-  const names = (await Promise.all([...files].map((file) => namesIn(file, [cwd, home])))).flat();
-  return trust === TRUSTED || names.some((name) => SECRET_VARIABLES.includes(name)) ? names : [];
+  const docs = await Promise.all([...files].map((file) => settingsOf(file, [cwd, home])));
+  // The local files win over the first one.
+  const names = LOGIN_VARIABLES.filter((name) => docs.some((doc) => holds(doc, name)) && !docs.slice(1).some((doc) => empties(doc, name)));
+  const holdsOneOf = (secrets) => names.some((name) => secrets.includes(name));
+  if (trust === TRUSTED || holdsOneOf(TOKENS_FOR_BASE_URL)) return names;
+  return holdsOneOf(SECRET_VARIABLES) ? names.filter((name) => name !== 'ANTHROPIC_BASE_URL') : [];
 }
 
 /** The login names that settings a session in `cwd` reads besides the user's own hold: the managed ones and the folder's (`projectNames`). O(files). */
 async function folderNames(cwd, { trust = WINDOW_UNTRUSTED, managedDir = compactWindow.MANAGED_DIRS[process.platform], home = os.homedir() } = {}) {
-  const managed = compactWindow.managedDocs(managedDir).then((docs) => docs.flatMap(heldBy), () => []);
+  const managed = compactWindow.managedDocs(managedDir).then((docs) => LOGIN_VARIABLES.filter((name) => docs.some((doc) => holds(doc, name))), () => []);
   return (await Promise.all([managed, projectNames(cwd, trust, home)])).flat();
 }
 

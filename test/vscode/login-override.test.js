@@ -128,9 +128,19 @@ test('a folder that is not open in the window counts only with a secret of its o
   }
   put(settings, holding(TOKEN));
   assert.deepEqual(read(await w.start()).env, { [ADDRESS]: '' });
+  const other = 'AWS_BEARER_TOKEN_BEDROCK';
+  w.removed = [TOKEN, ADDRESS, other];
+  put(settings, holding(ADDRESS, other));
+  assert.deepEqual(read(await w.start()).env, BOTH, 'the secret of another provider is kept, and brings no address with it');
+  w.removed = [TOKEN, ADDRESS];
   put(settings, holding(ADDRESS));
   put(path.join(w.project, '.claude', 'settings.local.json'), holding(TOKEN));
   assert.equal(await w.start(), undefined, 'both stay');
+  put(settings, holding(ADDRESS, TOKEN));
+  for (const token of ['', null]) {
+    put(path.join(w.project, '.claude', 'settings.local.json'), { env: { [TOKEN]: token } });
+    assert.deepEqual(read(await w.start()).env, BOTH, `the local file takes the token away with ${token}, and the address must not stay`);
+  }
 });
 
 test('in a folder below a repository the local file of its root counts too', { skip: process.platform === 'win32' }, async () => {
@@ -190,6 +200,18 @@ test('a name that is back is taken out by a wake also before the change was told
   w.records = { aa000001: { cwd: w.project, respawnFlags: ['--settings', w.hook] } };
   await w.override.apply();
   await w.override.prepare(['--bg', '--settings', w.hook], w.project);
+  w.removed = [];
+  await w.override.prepare(['respawn', 'aa000001'], w.project);
+  assert.deepEqual(read(w.hook), HOOKS);
+});
+
+test('a name put in while the files are gone through is known to stand in one', async () => {
+  const w = world();
+  w.records = { aa000001: { cwd: w.project, respawnFlags: ['--settings', w.hook] } };
+  w.removed = [];
+  const applied = w.override.apply();
+  w.removed = [TOKEN];
+  await Promise.all([applied, w.override.prepare(['--bg', '--settings', w.hook], w.project)]);
   w.removed = [];
   await w.override.prepare(['respawn', 'aa000001'], w.project);
   assert.deepEqual(read(w.hook), HOOKS);

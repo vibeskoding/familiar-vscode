@@ -27,6 +27,8 @@ class LoginOverride {
     this.told = new Set();
     /** The names that may stand empty in a file of Familiar; undefined until `apply` went through every file once. */
     this.standing = undefined;
+    /** The names put into a file since the last `apply` began. */
+    this.added = new Set();
     this.applied = 0;
   }
 
@@ -60,7 +62,10 @@ class LoginOverride {
 
   /** `write` for the start or wake of a session: a file that could not be brought up to date is told to the user, once for `job`. True when it holds `env`. */
   async put(file, env, { job, ...options } = {}) {
-    if (this.standing) for (const name of Object.keys(env || {})) this.standing.add(name);
+    for (const name of Object.keys(env || {})) {
+      this.added.add(name);
+      if (this.standing) this.standing.add(name);
+    }
     const done = await this.write(file, () => env, options);
     if (done === undefined) this.tell(job);
     return done === true;
@@ -76,6 +81,7 @@ class LoginOverride {
   async apply() {
     this.applied += 1;
     const turn = this.applied;
+    this.added = new Set();
     const keep = this.names(await this.login.removedNow());
     let whole = true;
     const takeOut = (held) => emptyEnv(Object.keys(held || {}).filter((name) => keep.includes(name)));
@@ -83,7 +89,7 @@ class LoginOverride {
       const names = folder ? await fs.promises.readdir(folder).catch(() => []) : [];
       for (const name of names.filter((each) => each.endsWith('.json'))) whole = await this.write(path.join(folder, name), takeOut) !== undefined && whole;
     }
-    if (whole && turn === this.applied) this.standing = new Set(keep);
+    if (whole && turn === this.applied) this.standing = new Set([...keep, ...this.added]);
   }
 
   /** Bring the file a recorded job starts with, when it is Familiar's, up to `names` in its folder (`cwd` when the record names none). */

@@ -10,8 +10,11 @@
 // Layout (CLI 2.1.348): a reply block starts with a `●` in column 0 drawn in the text colour (a tool row's `●` is grey or coloured) and
 // its other rows are indented by two; the input box is two full-width rules around a `❯` row; the status row starts in column 0.
 // The screen is as large as the session's terminal at that moment, so it can be short: see stitch.
+//
+// A mod of the CLI may draw a band of rows between the spinner and the box (seen 2.1.357): see aboveBand.
 
 const { restoreTables } = require('./screen-tables');
+const { columnsOf } = require('./cell-widths');
 
 const RULE = /^─{20,}/;
 const MARKER = '●';
@@ -36,6 +39,18 @@ const TOOL_TIMED = / · \d+(?:m \d+)?s$/;
 const WARNING = /^\s*⚠/;
 /** The CLI draws its notices below a stretch of empty rows; rendered Markdown never has this many in a row. */
 const MAX_BLANK_ROWS = 2;
+/** The mark the CLI puts at the right end of the first row of a mod's band. */
+const BAND_MARK = /\[-\]$/;
+/** That row ends this near the right edge at least: the emulator counts an emoji one column narrower than the CLI. */
+const BAND_EDGE = 4;
+/** The empty columns before the mark at least, on a row that could be one of a reply. */
+const BAND_GAP = 2;
+/** The highest band looked for above the input box. */
+const MAX_BAND_ROWS = 60;
+/** The rows of the conversation begin with a marker in column 0 or stand this far in. */
+const REPLY_INDENT = 2;
+/** The row the CLI draws under a reply, while it works and after it. No band has the conversation under it. */
+const STATUS_ROW = /^[·✢✳✶✻✽*] /;
 const DIALOG = /Do you want to |Esc to cancel|Enter to select|❯ \d\. /;
 /** Rows of the same block that are not words of the reply: a list item, a quote, a fence, a table. A wrapped line is not joined onto them. */
 const NO_JOIN = /^\s*(?:[-*+] |\d{1,3}[.)] |[│┌├└╭╰|>])/;
@@ -142,14 +157,22 @@ function sidePane(term, share) {
   return best;
 }
 
-/** Row `y` as `{ text, indent, tone, bg }` of its first `end` columns, `tone` of the first drawn cell. */
+/** True when the CLI drew the mark that ends `line`, whose last drawn cell is before `end`: in its secondary colour, apart from the words. O(columns). */
+function markedByCli(line, end) {
+  let x = end - 1;
+  while (x >= 0 && !(line.getCell(x) || { getChars: () => '' }).getChars().trim()) x -= 1;
+  const cells = Array.from({ length: BAND_GAP + 3 }, (_, k) => line.getCell(x - k));
+  return cells.every((cell, k) => cell && (k < 3 ? toneOf(cell) === 'grey' : !cell.getChars().trim()));
+}
+
+/** Row `y` as `{ text, indent, tone, bg }` of its first `end` columns, `tone` of the first drawn cell; `marked` when the CLI's band mark ends it. */
 function readRow(term, y, end) {
   const line = lineAt(term, y);
   const text = line ? line.translateToString(true, 0, end).trimEnd() : '';
   if (!text) return { text: '', indent: 0, tone: 'text', bg: false };
   const indent = text.length - text.trimStart().length;
   const cell = line.getCell(indent);
-  return { text, indent, tone: toneOf(cell), bg: Boolean(cell && !cell.isBgDefault()) };
+  return { text, indent, tone: toneOf(cell), bg: Boolean(cell && !cell.isBgDefault()), ...(BAND_MARK.test(text) && markedByCli(line, end) ? { marked: true } : {}) };
 }
 
 /**
@@ -189,6 +212,27 @@ function inputBoxTop(rows, width) {
     else return rows[i + 1].text.startsWith(PROMPT) ? i : -1;
   }
   return -1;
+}
+
+/** A row the CLI starts itself in column 0 (a prompt, a shell line, a reply or tool row, the spinner): never the first row of a band. */
+const ofTheCli = (text) => text.startsWith(PROMPT) || text.startsWith(MARKER) || text.startsWith('!') || SPINNER_ROW.test(text);
+
+/**
+ * Where the conversation ends above the input box whose upper rule is row `box`: at the first row of a mod's band, else at the box. The band is
+ * told by its place and the CLI's mark, never by what its rows say: they can be anything a reply can be. So the search is bounded: it goes
+ * MAX_BAND_ROWS up at most, and no further than a prompt the CLI highlights. A mod may set its first row in. Where a reply's rows stand, the mark
+ * must be the CLI's own (`marked`), with no status row of the conversation under it. -1 stays -1. O(MAX_BAND_ROWS).
+ */
+function aboveBand(rows, box) {
+  let underReply = false;
+  for (let i = box - 1; i >= Math.max(0, box - MAX_BAND_ROWS); i -= 1) {
+    const { indent, text, bg, marked } = rows[i];
+    if (bg && text.startsWith(PROMPT)) break;
+    const atTheEdge = BAND_MARK.test(text) && columnsOf(text) >= rows[box].text.length - BAND_EDGE && !ofTheCli(text);
+    if (atTheEdge && (indent < REPLY_INDENT || (marked && !underReply))) return i;
+    underReply = underReply || STATUS_ROW.test(text);
+  }
+  return box;
 }
 
 /** True where the reply block ends: the status row, a right-aligned notice, the CLI's secondary text. */
@@ -263,7 +307,7 @@ const SPINNER_ROW = /^[·✢✳✶✻✽*] .*…\s*\((?:[^)]*· )?↓ (\d[\d.,]*
  * hides the line while reply text streams (seen on 2.1.357). Only rows after the last reply block and prompt are looked at. O(rows).
  */
 function parseStatus(rows, width) {
-  for (let i = inputBoxTop(rows, width) - 1; i >= 0; i -= 1) {
+  for (let i = aboveBand(rows, inputBoxTop(rows, width)) - 1; i >= 0; i -= 1) {
     const row = rows[i];
     if (row.indent !== 0) continue;
     if (row.text.startsWith(MARKER) || row.text.startsWith(PROMPT)) return null;
@@ -289,7 +333,7 @@ const isChrome = (line) => TOOL_SUMMARY.test(line) || TOOL_TIMED.test(line);
  * that it stops before a drawing that could not be read back. `textWidth` is narrower than `width` while a side pane is open (readScreen).
  */
 function parseReply(rows, width, previous, textWidth = width) {
-  const end = inputBoxTop(rows, width);
+  const end = aboveBand(rows, inputBoxTop(rows, width));
   if (end < 0) return null;
   const marker = markerOf(rows, end);
   if (marker.kind === 'none') return null;
@@ -305,4 +349,4 @@ function parseReply(rows, width, previous, textWidth = width) {
   return text ? { lines, text, held: restored.held } : null;
 }
 
-module.exports = { readScreen, PANE_ROWS, parseReply, parseStatus, tokenCount };
+module.exports = { readScreen, PANE_ROWS, REPLY_INDENT, inputBoxTop, aboveBand, MAX_BAND_ROWS, parseReply, parseStatus, tokenCount };

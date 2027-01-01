@@ -1,7 +1,7 @@
 'use strict';
 // Bundles src/vscode/extension.js and src/core into dist/extension.js (CommonJS, Node), `vscode` external, and the chat panel's page
 // into dist/webview/: shared.js (marked, highlight.js core and the modules with no page side effect), transcript.js (the page script), lang/<name>.js (one highlight.js language
-// each, loaded on demand), preview.js, image-viewer.js and plan-review.js (the page scripts of the preview, image and plan review tabs), what each format under src/webview/renderers/ asks for in its build.js (mermaid.js, loaded on the first diagram only),
+// each, loaded on demand), preview.js and plan-review.js (the page scripts of the viewer and plan review tabs), what each format under src/webview/renderers/ asks for in its build.js (mermaid.js, loaded on the first diagram only),
 // renderers.css and LICENSES.txt.
 // Usage: node esbuild.js [--production] [--watch]
 const fs = require('fs');
@@ -122,9 +122,6 @@ async function main() {
     },
     {
       entryPoints: ['src/webview/report-page.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'report.js'), ...common,
-    },
-    {
-      entryPoints: ['src/webview/image-viewer.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'image-viewer.js'), ...common,
     },
     {
       entryPoints: ['src/webview/plan-review.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'plan-review.js'), ...common,

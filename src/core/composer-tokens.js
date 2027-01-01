@@ -111,6 +111,47 @@ const SIZES = Object.freeze({
   'cmp-agent-dot-gap': '1.5px',
   'cmp-agent-label-gap': '3px',
   'cmp-model-gap': '5px',
+  // The plugin tray behind the box and its button (design 2027-01-01). The tray is narrower than the box by the inset on each side; its padding is the
+  // inset less the 5 px gutter a scrollbar takes on both sides, so 14 at rest. It takes a third of the panel at most and keeps two lines at least.
+  'cmp-plg-inset': '14px',
+  'cmp-plg-radius': '10px',
+  'cmp-plg-pad-x': '9px',
+  'cmp-plg-pad-top': '9px',
+  'cmp-plg-pad-bottom': '10px',
+  'cmp-plg-max': '33vh',
+  'cmp-plg-min': '48px',
+  'cmp-plg-gap': '6px',
+  'cmp-plg-pair-inner': '8px',
+  'cmp-plg-icon': '14px',
+  'cmp-plg-icon-btn': '24px',
+  'cmp-plg-col-gap': '10px',
+  'cmp-plg-measure-gap': '18px',
+  'cmp-plg-row-gap': '2px',
+  'cmp-plg-tile-gap': '28px',
+  'cmp-plg-pair-gap': '24px',
+  'cmp-plg-sum-gap': '12px',
+  'cmp-plg-mark': '8px',
+  'cmp-plg-mark-top': '6px',
+  'cmp-plg-ring': '1.5px',
+  'cmp-plg-count-gap': '5px',
+  'cmp-plg-step-gap': '3px',
+  'cmp-plg-bar-least': '24px',
+  'cmp-plg-track': '4px',
+  'cmp-plg-track-radius': '2px',
+  'cmp-plg-level': '1.5em',
+  'cmp-plg-chip-height': '22px',
+  'cmp-plg-chip-radius': '5px',
+  'cmp-plg-chip-pad': '10px',
+  'cmp-plg-chip-gap': '6px',
+  'cmp-plg-toggle-inset': '6px',
+  // The room the text of the box keeps for the button.
+  'cmp-plg-room': '40px',
+  // How much of the foreground each part of the tray takes: its surface and edge a step off the page, the quiet track, the ring of a waiting step.
+  'cmp-plg-surface-share': '4%',
+  'cmp-plg-edge-share': '11%',
+  'cmp-plg-quiet-share': '14%',
+  'cmp-plg-ring-share': '38%',
+  'cmp-plg-fill-opacity': '0.55',
 });
 
 const COLOURS = Object.freeze({
@@ -159,6 +200,9 @@ const COLOURS = Object.freeze({
   'cmp-title-checked': 'var(--vscode-foreground)',
   'cmp-level-ink': 'var(--vscode-descriptionForeground)',
   'cmp-separator': 'var(--vscode-menu-separatorBackground, var(--vscode-widget-border))',
+  'cmp-plg-bar': 'var(--vscode-progressBar-background, var(--familiar-activity))',
+  'cmp-plg-contrast': 'var(--vscode-contrastBorder, var(--vscode-widget-border))',
+  'cmp-plg-hover': 'var(--vscode-toolbar-hoverBackground)',
 });
 
 module.exports = { SIZES, COLOURS };

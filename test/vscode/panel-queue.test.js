@@ -38,8 +38,9 @@ async function open(options = {}) {
   const input = options.input || makeInput();
   const t = setup({ input });
   const panel = await t.open(1);
-  await waitFor(() => panel.got('composer.session').length > 0, 'the footer facts');
   const entry = t.panels.entries.get(sid(1));
+  // Not the first footer: on a busy machine that is the one drawn before the session was looked at, which says nothing of a turn.
+  await waitFor(() => t.panels.composer.state(entry).facts, 'the footer facts');
   const queue = t.panels.composer.queue;
   let now = Date.now();
   queue.clock = () => now;

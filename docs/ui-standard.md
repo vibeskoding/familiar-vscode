@@ -139,7 +139,7 @@ Mermaid, draw.io, Excalidraw, notebooks), Report Issue diagnostics and preview, 
 | Tool rows (Edit, Write diffs) | Diff lines fill edge to edge with no box, radius or border; mono 12.5 / 16 | Code box of section 7 | Done f1aaed7d |
 | Tool rows (Bash, Read output) | Box radius 5, padding 6 11, sans 13 / 20 around mono 12.5 / 16 | Code box of section 7 | Done f1aaed7d |
 | Plan review tab | Code 12.25 / 19; message box mono 14 / normal; comment buttons 24 high; footer textarea radius 6 | Section 4 and 7 values | Done 19f1de2b, daa59aea |
-| Preview and image viewer tabs | Toolbar buttons 24 high with 14 px text at line-height normal | Buttons of section 4 | Done daa59aea |
+| Preview and image viewer tabs | Toolbar buttons 24 high with 14 px text at line-height normal | Buttons of section 4 | Done daa59aea; since 2.5.3 one viewer tab with icon buttons in one row |
 | Composer chips and footer | Text 12 / normal; chips radius 5, 6 apart, opaque fill, 10.5 / 6.5 above and below; footer 5 left, 6 right; Send radius 6 | Small role on 16; chips of section 4 (24 high to hold the thumbnail); equal insets; radius 4 | Done fix/ui-rest |
 
 ## 10. Implementation

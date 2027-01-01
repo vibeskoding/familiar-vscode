@@ -4,10 +4,12 @@
 // A row or button with an action posts its number back and closes the view; the host owns what it does. One dialog, the panel's modal rules
 // (modal.js). Keyboard: the rows are one Tab stop (Up, Down, Home, End, Page Up and Page Down move, Enter runs a row that has an action); a long
 // list gets a filter field (Down enters the list, Enter runs the first row that matches, Esc clears it). A view that takes a moment shows its frame
-// with placeholder rows first (`command.loading`); a frame the user closed is not reopened by its view. An action marked `next` keeps the
+// with placeholder rows first (`command.loading`); a frame the user closed is not reopened by its view. A view sent with `more` is drawn again
+// when the value it waits for is read: closed meanwhile it stays closed, and open it keeps the focus on the same control. An action marked `next` keeps the
 // dialog open on placeholder rows until the host draws the next step in it (a detail, a confirmation, the list again). A view with `input`
 // shows one field in the filter's place: its text goes back with every action, and Enter runs the primary button.
 const { h, markup } = require('./dom');
+const { whenText } = require('../core/when-text');
 const { createModal } = require('./modal');
 const { closeButton } = require('./glyph');
 const { svg, ICONS } = require('../core/panel-icons');
@@ -106,7 +108,8 @@ function mountCommandView({ root, post, t }) {
     const share = Math.min(Math.max(meter.used / meter.limit, 0), 1);
     const fill = h('i', { class: 'cv-meter-fill' });
     fill.style.width = `${(share * PERCENT).toFixed(1)}%`;
-    return h('span', { class: 'cv-meter', 'aria-hidden': 'true', 'data-level': share >= METER_WARN ? 'warn' : undefined }, fill);
+    const level = meter.level === 'error' ? 'error' : meter.level === 'warn' || share >= METER_WARN ? 'warn' : undefined;
+    return h('span', { class: 'cv-meter', 'aria-hidden': 'true', 'data-level': level }, fill);
   }
 
   function leadOf(row) {
@@ -123,12 +126,15 @@ function mountCommandView({ root, post, t }) {
   function rowOf(row) {
     if (!row || !isText(row.label)) return null;
     const label = h('span', { class: 'cv-label', text: String(row.label) });
+    // A time is written here, in the zone of the user's own machine.
+    const timed = (text) => (Number.isFinite(row.when) ? text.replace('{when}', whenText(row.when, { day: row.whenDay === true })) : text);
     if (Number.isInteger(row.n)) label.setAttribute('aria-label', `${t('cv.message', { n: row.n })}: ${row.label}`);
-    const hint = isText(row.hint) && String(row.hint) ? h('span', { class: 'cv-hint', text: String(row.hint), title: String(row.hint) }) : null;
+    const said = isText(row.hint) ? timed(String(row.hint)) : '';
+    const hint = said ? h('span', { class: 'cv-hint', text: said, title: said }) : null;
     const chips = Array.isArray(row.chips) ? row.chips.map(chipOf).filter(Boolean) : [];
     const trail = [
       ...(chips.length ? [h('span', { class: 'cv-chips' }, chips)] : []),
-      ...(isText(row.value) ? [h('span', { class: 'cv-value', text: String(row.value), title: String(row.value) })] : []),
+      ...(isText(row.value) ? [h('span', { class: 'cv-value', text: timed(String(row.value)), title: timed(String(row.value)) })] : []),
       ...(isText(row.time) && row.time ? [h('span', { class: 'cv-time', text: String(row.time), title: isText(row.tip) ? String(row.tip) : undefined })] : []),
     ];
     const parts = [leadOf(row), h('span', { class: 'cv-main' }, label, hint), trail.length ? h('span', { class: 'cv-trail' }, trail) : null, meterOf(row.meter)];
@@ -317,8 +323,11 @@ function mountCommandView({ root, post, t }) {
     },
     show(msg) {
       if (msg.seq === dismissed) return;
+      // The same view drawn again while it is open: the control that had the focus keeps it.
+      const held = dialog && msg.seq === seq && dialog.modal.isOpen() && dialog.box.contains(document.activeElement) && document.activeElement !== dialog.box
+        ? document.activeElement.textContent : null;
       const icon = frame(msg);
-      shown = msg.seq;
+      shown = msg.more === true ? -1 : msg.seq;
       dialog.body.removeAttribute('aria-busy');
       dialog.body.id = 'cv-body';
       const sections = (Array.isArray(msg.sections) ? msg.sections : []).map(sectionOf).filter(Boolean);
@@ -352,7 +361,9 @@ function mountCommandView({ root, post, t }) {
       if (first) first.tabIndex = 0;
       dialog.modal.show();
       edge(dialog.body);
-      if (search) search.focus();
+      const again = held === null ? undefined : [...dialog.box.querySelectorAll('button')].find((node) => node.textContent === held);
+      if (again) again.focus();
+      else if (search) search.focus();
       else if (first) first.focus();
       else dialog.box.focus();
     },

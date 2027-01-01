@@ -47,7 +47,7 @@
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;
 
-  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, compacting: false, compactQueued: false, compactWindow: null, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
+  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, model: null, effort: null, tokens: null, compacting: false, compactQueued: false, compactWindow: null, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
   let chips = [];
   /** The editor context the host last described: `{ file, selection, key }` or null; `dropped` holds the parts of it the user left out (cleared when the key changes). */
   let context = null;
@@ -189,10 +189,16 @@
     el.text.style.height = `${Math.min(el.text.scrollHeight, cap)}px`;
   }
 
+  /** A button that is only a cross, named `label`. */
+  function crossButton(label, onClick) {
+    const button = h('button', { cls: 'cmp-btn', attrs: { type: 'button', 'aria-label': label, title: label } }, [icon('close')]);
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
   /** One chip: the leading `visual` node, a label, and a cross that calls `onRemove` (shown on hover or focus). */
   function chipItem(visual, label, removeLabel, onRemove) {
-    const remove = h('button', { cls: 'cmp-btn', attrs: { type: 'button', 'aria-label': removeLabel, title: removeLabel } }, [icon('close')]);
-    remove.addEventListener('click', () => {
+    const remove = crossButton(removeLabel, () => {
       onRemove();
       renderAll();
       el.text.focus();
@@ -664,6 +670,8 @@
 
   /** The reason the session waits as the host last said it (a command's screen in the terminal), shown instead of the general one while it waits. */
   let waitText = '';
+  /** The line about a removed login: it comes back after any other note until it is answered or closed. */
+  let loginLine = '';
 
   /** The notice line. A waiting strip (FC-SND-10) is muted with an info glyph and the terminal step as a link (G-12); other tones are plain text. */
   function notice(text, tone, action) {
@@ -674,7 +682,12 @@
       text = waitText || t('cmp.note.waiting');
       tone = 'wait';
       action = 'terminal';
+    } else if (!text && loginLine) {
+      text = loginLine;
+      tone = 'info';
+      action = 'fork';
     }
+    el.notice.dataset.login = String(action === 'fork' && Boolean(text));
     el.notice.hidden = !text;
     el.notice.dataset.tone = tone || 'info';
     if (tone === 'wait' && text) {
@@ -696,10 +709,40 @@
       });
       el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), retry);
       return;
+    } else if (action === 'fork' && text) {
+      // The line stays until it is answered or closed; the copy loses nothing.
+      const answered = () => {
+        loginLine = '';
+        post('login.seen');
+        notice('', 'info');
+      };
+      const copy = h('button', { cls: 'link-button', text: t('cmp.login.copy'), attrs: { type: 'button' } });
+      copy.addEventListener('click', () => {
+        post('menu.run', { item: 'fork' });
+        answered();
+      });
+      el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), copy, crossButton(t('cmp.login.close'), answered));
+      return;
+    } else if (action === 'retry' && text) {
+      // It stays until it is answered or the next note.
+      const button = h('button', { cls: 'link-button', text: t('cmp.login.retry'), attrs: { type: 'button' } });
+      button.addEventListener('click', () => {
+        post('login.retry');
+        notice('', 'info');
+      });
+      el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), button);
+      return;
     } else if (tone === 'error' && text && document.body && document.body.dataset && document.body.dataset.report === 'on') {
       el.notice.replaceChildren(h('span', { cls: 'cmp-notice-text', text }), h('button', { cls: 'mini-button report-link', attrs: { type: 'button', 'data-report': 'composer', 'aria-label': 'Report this problem' } }));
     } else el.notice.textContent = text;
     if (text && (tone !== 'wait' || !session.waiting)) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
+  }
+
+  /** The host's line about a removed login; an empty one takes it away. The reason a session waits stays in front of it. */
+  function loginNotice(text) {
+    const shown = el.notice.dataset.login === 'true';
+    loginLine = text;
+    if (session.waiting !== true && (text || shown)) notice('', 'info');
   }
 
   // ---------- popovers ----------
@@ -1139,10 +1182,18 @@
   const MODE_ICONS = Object.freeze({ default: 'question', acceptEdits: 'edit', plan: 'checklist', auto: 'play', bypassPermissions: 'shield-off' });
   const BYPASS = 'bypassPermissions';
 
+  /** Why no mode of this session can be changed now, or '': it is open elsewhere, or it does not run (a chat not started yet does not either). */
+  function modesOff() {
+    if (session.readOnly) return t('cmp.readonly', { client: session.holder || t('cmp.readonly.unknown') });
+    return session.live ? '' : t('cmp.mode.off');
+  }
+
   /** Why `mode` cannot be picked now, or ''. Where the host reads the screen (`modeAny`) every mode the session has can be picked; else only the next one. */
   function modeBlocked(mode) {
     if (mode === session.mode) return '';
     if (!session.modes.includes(mode)) return t('cmp.mode.bypass.off');
+    const off = modesOff();
+    if (off) return off;
     if (session.waiting === true) return t('cmp.mode.waiting');
     if (session.modeAny) return '';
     if (session.modePending) return t('mode.locked');
@@ -1171,26 +1222,31 @@
     return node;
   }
 
-  /** Every mode; Bypass is listed where the session has it, else it says why not. */
-  const allModes = () => (session.modes.includes(BYPASS) ? session.modes : [...session.modes, BYPASS]);
+  /** Every mode in the menu's order: the session's, then Bypass, always last; where the session does not have it, its row says why not. */
+  const allModes = () => [...session.modes.filter((mode) => mode !== BYPASS), BYPASS];
   const modeRows = () => allModes().map(modeRow);
+
+  /** The modes in which the user expects to be asked: there, and only there, a hook of their own that answers is worth a line. */
+  const ASKING = ['default', 'acceptEdits', 'auto'];
 
   /** The mode menu, above its footer button. `keep` redraws in place and keeps the highlighted row. */
   function openModeMenu(keep) {
     const before = keep ? activeId() : undefined;
     openPop('mode', true);
-    const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.mode.menu.aria') } });
+    const note = session.hookAnswers && ASKING.includes(session.mode) ? h('p', { cls: 'cmp-mode-note', text: t('cmp.mode.hook'), attrs: { id: 'cmp-mode-note' } }) : undefined;
+    const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.mode.menu.aria'), ...(note ? { 'aria-describedby': note.id } : {}) } });
     list.append(...modeRows());
-    el.pop.replaceChildren(list);
+    el.pop.replaceChildren(list, ...(note ? [note] : []));
+    // The menu opens with what is known; the host then reads the screen and corrects it.
+    if (!keep) post('composer.modeOpen');
     placeAbove(el.mode);
     focusList(list);
     const at = allModes().indexOf(session.mode);
     keepActive(before, at >= 0 ? at : firstShown());
   }
 
-  /** One step to the next mode. The extension asks the user to confirm every step; the page sends no confirmation. */
+  /** A change of the permission mode. The page only names the mode: where a question is due (Bypass) the extension asks it. */
   function stepMode(mode) {
-    // The host asks the user, every time; the page only names the step.
     post('composer.mode', { mode });
     closePop(true);
   }
@@ -2076,7 +2132,7 @@
       if (action === 'arm') leaveNext = true;
       // While the turn runs a held or composing Esc does nothing else in the box either.
       else if (session.working) event.preventDefault();
-    } else if (event.key === 'Tab' && event.shiftKey && !leave && session.modeNext && !session.modePending) {
+    } else if (event.key === 'Tab' && event.shiftKey && !leave && session.modeNext && !session.modePending && !modesOff()) {
       // Only when one step is possible, and not right after Esc (which hands the key back to the browser): otherwise the key keeps its usual job of moving focus back.
       event.preventDefault();
       stepMode(session.modeNext);
@@ -2294,6 +2350,8 @@
     'transcript.items': delivered,
     init(msg) {
       saveDraft();
+      // Another session, or a new page: the host says the line again where it holds.
+      if (loginLine) loginNotice('');
       if (isObject(msg.state) && !msg.state.sessionId) el.text.focus();
     },
     'composer.session': (msg) => {
@@ -2401,7 +2459,8 @@
         // A picture the host refused never gets a name: its chip and token go.
         for (const chip of allChips().filter((c) => c.ref && !c.id)) dropUnnamed(chip.ref);
       }
-      notice(String(msg.text || ''), msg.tone, msg.action);
+      if (msg.action === 'fork') loginNotice(String(msg.text || ''));
+      else notice(String(msg.text || ''), msg.tone, msg.action);
     },
     // The host's held queue: a message it holds is no waiting bubble (its item is drawn above the box), and a bubble drawn for one that was held after all goes.
     'queue.items': (msg) => {

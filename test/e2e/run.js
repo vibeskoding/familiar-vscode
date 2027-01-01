@@ -5,13 +5,12 @@
 // Usage: node test/e2e/run.js            (the npm script builds dist/extension.js first)
 // Env: FAMILIAR_E2E_VSCODE  VS Code version to download (default: the pinned one in ./version.js; `stable` is accepted)
 //      FAMILIAR_E2E_ONLY    run only the test files whose name contains this text, or one of several separated by commas (for example `states` or `panel-diffs,panel-flags`); the reload
-//                           check and the dialog suite then run only when `reload` or `dialog` is one of them
+//                           check then runs only when `reload` is one of them
 //      FAMILIAR_E2E_FEATURES  chat panel suites: `all` runs every epic-tagged suite (the final run), `none` skips them, `e3,e4` runs those;
 //                           unset, a suite runs when its epic is in the build and is skipped with the reason when not (lib/features.js)
 //      FAMILIAR_E2E_HEADED  set to 1 to draw on the X display instead of Chromium's headless platform (Linux; CI uses it under xvfb-run)
 // The run folder `.cache/e2e/run-*` holds the fake machine, the VS Code logs and failure screenshots; it is removed when
 // every test passes and kept when one fails. Every window is guarded (../support/instance-guard.js): a killed run leaves none behind.
-const cp = require('child_process');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
@@ -29,8 +28,6 @@ const { guardInstance } = require('../support/instance-guard');
 const REPO = path.resolve(__dirname, '..', '..');
 // Test double with the chat panel extension's public id: Familiar offers its "open in the chat panel" routes only when it exists.
 const CHAT_PANEL_STUB = path.join(__dirname, 'fixtures', 'chat-panel-stub');
-// Runs test/e2e/dialog-suite in a window without --extensionTestsPath: VS Code refuses modal dialogs in a window that has it (skipDialogs).
-const DIALOG_RUNNER = path.join(__dirname, 'fixtures', 'dialog-runner');
 const RESTORE_WINDOW_MS = 3000;
 const E2E_CACHE = path.join(REPO, '.cache', 'e2e');
 // Linux: software rendering and no sandbox (the sandbox helper needs root-owned permissions the unpacked build lacks).
@@ -45,14 +42,11 @@ const HEADLESS_ARG = '--ozone-platform=headless';
 // macOS: the fake home folder has no login keychain, and a runner has no one to answer a keychain prompt ("Code Safe Storage"),
 // so the mock keychain and the basic password store are used; no GPU, and no throttling of a window nobody looks at.
 const MACOS_ARGS = ['--use-mock-keychain', '--password-store=basic', '--disable-gpu', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
-// Bounds, so that a hang fails in minutes with its logs instead of ending in the CI job timeout. A normal run takes about
-// 7 min in all with the chat panel suites (the suite about 6 min, 2026-12-23).
+// Bounds, so that a hang fails in minutes with its logs instead of ending in the CI job timeout. The suite takes 6 to 8 min on Linux and
+// Windows, and passed 10 min on a hosted macOS runner with every test green (2027-01-01).
 // FAMILIAR_E2E_SUITE_WATCHDOG_MS shortens the suite bound, to see the hung-window report without a real hang.
-const SUITE_WATCHDOG_MS = Number(process.env.FAMILIAR_E2E_SUITE_WATCHDOG_MS) || 10 * 60 * 1000;
+const SUITE_WATCHDOG_MS = Number(process.env.FAMILIAR_E2E_SUITE_WATCHDOG_MS) || 13 * 60 * 1000;
 const RELOAD_WATCHDOG_MS = 3 * 60 * 1000;
-const DIALOG_WATCHDOG_MS = Number(process.env.FAMILIAR_E2E_DIALOG_WATCHDOG_MS) || 4 * 60 * 1000;
-const DIALOG_POLL_MS = 500;
-const DIALOG_EXIT_MS = 10000;
 const RUN_WATCHDOG_MS = 20 * 60 * 1000;
 const DOWNLOAD_WATCHDOG_MS = 8 * 60 * 1000;
 const ABORT_STEP_MS = 10000;
@@ -191,76 +185,11 @@ async function runReloadCheck(vscodeExecutablePath, root) {
   }
 }
 
-/**
- * The dialog suite, in a window started like a user's (no test runner flag, so VS Code shows real modal dialogs) with fixtures/dialog-runner,
- * which runs test/e2e/dialog-suite and writes dialog-done.json. Resolves true when every test passed; prints the suite's report lines.
- */
-async function runDialogSuite(vscodeExecutablePath, root) {
-  const dir = path.join(root, 'dialog');
-  fs.mkdirSync(dir, { recursive: true });
-  // As in the suite window: an attach is made only at the size of the job's terminal, so the running jobs need one.
-  const jobs = process.platform === 'win32' ? undefined : spawnTerminalProcess(path.dirname(dir));
-  const fixture = buildFixture(dir, jobs ? { livePid: jobs.pid } : undefined);
-  const port = await freePort();
-  const logsPath = path.join(fixture.userData, 'logs');
-  const logFile = path.join(dir, 'dialog-report.txt');
-  const args = [
-    ...launchArgs(fixture, port, logsPath),
-    `--extensionDevelopmentPath=${REPO}`,
-    `--extensionDevelopmentPath=${CHAT_PANEL_STUB}`,
-    `--extensionDevelopmentPath=${DIALOG_RUNNER}`,
-  ];
-  const env = {
-    ...process.env,
-    ...windowEnv(fixture),
-    FAMILIAR_E2E_DIALOG_RUN: '1',
-    FAMILIAR_E2E_SUITE_DIR: path.join(__dirname, 'dialog-suite'),
-    FAMILIAR_E2E_REPORT: 'results-dialog.txt',
-    FAMILIAR_E2E_LOG_FILE: logFile,
-    FAMILIAR_E2E_ONLY: '',
-    FAMILIAR_E2E_FEATURES: process.env.FAMILIAR_E2E_FEATURES || '',
-    FAMILIAR_E2E_FIXTURE: JSON.stringify({ ...fixture, debugPort: port, logsPath }),
-  };
-  trace(root, 'launcher: starting the dialog-suite window');
-  // The window's own output (renderer and main process errors) is kept next to its logs: a hung window says why there.
-  const output = fs.openSync(path.join(dir, 'window-output.txt'), 'a');
-  const guard = guardInstance(fixture.userData, { keepOnExit: true });
-  const child = cp.spawn(vscodeExecutablePath, args, { env, stdio: ['ignore', output, output] });
-  const stop = () => new Promise((resolve) => {
-    if (child.exitCode !== null || child.signalCode !== null) return resolve();
-    const force = setTimeout(() => child.kill('SIGKILL'), DIALOG_EXIT_MS);
-    child.once('exit', () => { clearTimeout(force); resolve(); });
-    return child.kill('SIGTERM');
-  });
-  const marker = path.join(dir, 'dialog-done.json');
-  try {
-    const end = Date.now() + DIALOG_WATCHDOG_MS;
-    while (!fs.existsSync(marker)) {
-      if (Date.now() > end) throw new Error(`the dialog suite did not finish within ${DIALOG_WATCHDOG_MS / 1000} s`);
-      if (child.exitCode !== null) throw new Error(`the dialog-suite window exited (${child.exitCode}) before the suite finished`);
-      await new Promise((resolve) => setTimeout(resolve, DIALOG_POLL_MS));
-    }
-    const result = JSON.parse(fs.readFileSync(marker, 'utf8'));
-    if (fs.existsSync(logFile)) console.log(fs.readFileSync(logFile, 'utf8').trimEnd());
-    if (!result.ok) console.error(`The dialog suite failed: ${result.error}`);
-    return result.ok;
-  } catch (e) {
-    console.error(`not ok dialog suite: ${e.message}`);
-    // A hung window: its progress log and a screenshot over DevTools say where it stopped (as for the main suite window).
-    if (/did not finish/.test(e.message)) await abortWindow(dir, port, e.message);
-    return false;
-  } finally {
-    if (jobs) jobs.kill();
-    await stop();
-    await guard.release({ keep: true });
-  }
-}
-
-/** Which windows a `FAMILIAR_E2E_ONLY` value opens: parts name suite files, `reload` the reload check, `dialog` the dialog suite. */
+/** Which windows a `FAMILIAR_E2E_ONLY` value opens: parts name suite files, `reload` the reload check. */
 function windowsOf(only) {
-  if (!only) return { suite: true, reload: true, dialog: true };
+  if (!only) return { suite: true, reload: true };
   const parts = only.split(',');
-  return { suite: parts.some((p) => p !== 'reload' && p !== 'dialog'), reload: parts.includes('reload'), dialog: parts.includes('dialog') };
+  return { suite: parts.some((p) => p !== 'reload'), reload: parts.includes('reload') };
 }
 
 async function main() {
@@ -287,9 +216,7 @@ async function main() {
     process.exit(1);
   }
   const reloadPassed = windows.reload ? await runReloadCheck(vscodeExecutablePath, path.join(root, 'reload')) : true;
-  // The dialog suite runs on a full run, or when `dialog` is named in FAMILIAR_E2E_ONLY.
-  const dialogPassed = windows.dialog ? await runDialogSuite(vscodeExecutablePath, root) : true;
-  if (!suitePassed || !reloadPassed || !dialogPassed) {
+  if (!suitePassed || !reloadPassed) {
     console.error(`End-to-end run failed; kept ${root} (results.txt, logs, screenshots).`);
     process.exit(1);
   }

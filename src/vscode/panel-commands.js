@@ -28,6 +28,7 @@ const { permissionsView } = require('./command-views/permissions');
 const { mcpView } = require('./command-views/mcp');
 const { configView } = require('./command-views/config');
 const { hooksView } = require('./command-views/hooks');
+const { usageView, accountSection } = require('./command-views/usage');
 
 /** Views that are a control of the page itself. `/autocompact` opens the window choice of the context popover, which saves the size as the CLI does. */
 const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', focus: 'focus', context: 'context', compactWindow: 'window' });
@@ -60,11 +61,16 @@ class PanelCommands {
    * `post(entry, message)`; `composer` (PanelComposer), `rewind` (PanelRewind), `configDir`, `pickFolder(entry)` (the Add directory dialog) and
    * `canPickFolder(entry)` (whether it opens now), `openChanges(entry)`. `input` answers `agentRow(sessionId)` where it can. `claudePath()` is the CLI
    * the editable views run (`run` a seam for host.run). `openCli(folder)` opens a new terminal that runs the plain CLI in `folder`: no prompt, no flag.
+   * `planUsage` (core/plan-usage.js) answers who is signed in and the plan limits, for /usage and /status.
    */
-  constructor({ post, composer, rewind, input, configDir = host.configDir(), pickFolder = () => undefined, canPickFolder = () => true, openChanges = () => undefined, claudePath = () => undefined, openCli, run, git, platform }) {
-    Object.assign(this, { post, composer, rewinder: rewind, input, configDir, pickFolder, canPickFolder, openChanges, openCli });
+  constructor({ post, composer, rewind, input, configDir = host.configDir(), pickFolder = () => undefined, canPickFolder = () => true, openChanges = () => undefined, claudePath = () => undefined, openCli, run, git, platform, planUsage }) {
+    Object.assign(this, { post, composer, rewinder: rewind, input, configDir, pickFolder, canPickFolder, openChanges, openCli, planUsage });
     this.edits = new CommandEdits({ commands: this, claudePath, ...(run ? { run } : {}), ...(git ? { git } : {}), ...(platform ? { platform } : {}) });
     this.views = new WeakMap();
+    /** What each tab's view was read as, for redraw(): `{ seq, view }`. */
+    this.kinds = new WeakMap();
+    /** The first number that no action of the tab's view `seq` has had yet: `{ seq, next }`. */
+    this.numbers = new WeakMap();
     this.seq = 0;
   }
 
@@ -130,30 +136,54 @@ class PanelCommands {
     }
     // A newer command was shown meanwhile: this one is not drawn over it.
     if (this.seq !== seq) return undefined;
+    this.kinds.set(entry, { seq, view });
     return this.show(entry, name, { ...meta, ...body }, seq);
   }
 
   /**
    * Post the view of `/name`: `{ note?, sections?, buttons?, heading?, icon?, tone?, input? }`, where a row or a button may carry a `run` (an
    * action that closes the view) or a `go(text)` (the next step, drawn in the open view: it resolves the next body), both kept by the host.
-   * `seq` is the number a loading frame of the same view already showed.
+   * `seq` is the number a loading frame of the same view already showed. A view drawn again gives its actions new numbers and keeps the earlier
+   * ones while it waits for a click: a click that was on its way when it was drawn again does what the user saw, never what now stands there.
    */
-  show(entry, name, { note, sections = [], buttons = [], heading, icon, tone, input }, seq) {
-    const actions = [];
+  show(entry, name, { note, sections = [], buttons = [], heading, icon, tone, input, more, later }, seq) {
+    if (seq === undefined) this.seq += 1;
+    const id = seq === undefined ? this.seq : seq;
+    const [waiting, numbered] = [this.views.get(entry), this.numbers.get(entry)];
+    const actions = new Map(waiting && waiting.seq === id ? waiting.actions : []);
+    let next = numbered && numbered.seq === id ? numbered.next : 0;
     const keep = (thing) => {
       const { run, go, ...shown } = thing;
       if (!run && !go) return shown;
-      actions.push(go ? { go } : { run });
-      return { ...shown, action: actions.length - 1, ...(go ? { next: true } : {}) };
+      const action = next;
+      next += 1;
+      actions.set(action, go ? { go } : { run });
+      return { ...shown, action, ...(go ? { next: true } : {}) };
     };
-    if (seq === undefined) this.seq += 1;
-    const id = seq === undefined ? this.seq : seq;
     const message = {
       seq: id, title: `/${name}`, sections: sections.filter((s) => s.rows.length).map((s) => ({ ...s, rows: s.rows.map(keep) })), buttons: buttons.filter(Boolean).map(keep),
-      ...(note ? { note } : {}), ...(heading ? { heading } : {}), ...(icon ? { icon } : {}), ...(tone ? { tone } : {}), ...(input ? { input } : {}),
+      ...(note ? { note } : {}), ...(heading ? { heading } : {}), ...(icon ? { icon } : {}), ...(tone ? { tone } : {}), ...(input ? { input } : {}), ...(more ? { more } : {}),
     };
     this.views.set(entry, { seq: id, actions, name, meta: { heading, icon } });
+    this.numbers.set(entry, { seq: id, next });
     this.post(entry, protocol.message('command.view', message));
+    if (later) this.follow(entry, id, later);
+  }
+
+  /** Draw what `later` resolves in the view `id`, while that is still the view of the tab; a view the user closed stays closed (the page knows). */
+  follow(entry, id, later) {
+    later().then((body) => {
+      const view = this.views.get(entry);
+      if (view && view.seq === id) this.show(entry, view.name, { ...view.meta, ...body }, id);
+    }).catch(() => undefined);
+  }
+
+  /** Read an open /status or /usage view of the tab again: after a change of login it shows the one before. */
+  redraw(entry) {
+    const shown = this.views.get(entry);
+    const kind = this.kinds.get(entry);
+    if (!shown || !kind || kind.seq !== shown.seq || !['status', 'usage'].includes(kind.view)) return;
+    this.follow(entry, shown.seq, async () => this[kind.view](entry));
   }
 
   /**
@@ -162,9 +192,9 @@ class PanelCommands {
    */
   async act(entry, { seq, id, text }) {
     const view = this.views.get(entry);
-    if (!view || view.seq !== seq || !view.actions[id]) return;
+    if (!view || view.seq !== seq || !view.actions.has(id)) return;
     this.views.delete(entry);
-    const { run, go } = view.actions[id];
+    const { run, go } = view.actions.get(id);
     if (run) {
       await run();
       return;
@@ -295,10 +325,12 @@ class PanelCommands {
     return { sections: [{ rows }], buttons: ['on', 'off'].map((v) => ({ label: copy(`cmd.fast.${v}`), short: copy(`cmd.${v}`), group, current: typeof state === 'boolean' && state === (v === 'on'), run: () => this.composer.runCommand(entry, `fast ${v}`) })) };
   }
 
-  async usage(entry) {
-    const { tokens: usage, model } = this.facts(entry);
-    const rows = [{ label: copy('cmd.model'), value: model || copy('cmd.unknown') }, contextRow(usage)];
-    return { note: copy('cmd.usage.note'), sections: [{ rows }], buttons: [this.inTerminal(entry, 'usage', 'cmd.usage.open')] };
+  usage(entry) {
+    const session = () => {
+      const { tokens: usage, model } = this.facts(entry);
+      return [{ label: copy('cmd.model'), value: model || copy('cmd.unknown') }, contextRow(usage)];
+    };
+    return usageView(this.planUsage, { session, terminal: () => this.inTerminal(entry, 'usage', 'cmd.usage.open') });
   }
 
   async status(entry) {
@@ -311,7 +343,9 @@ class PanelCommands {
     ].map(row).concat([contextRow(facts.tokens)], [
       ['cmd.folder', cwd && short(cwd), { monoValue: true }], ['cmd.session', entry.state.sessionId, { monoValue: true }], ['cmd.cli', facts.agentVersion, { monoValue: true }], ['cmd.extension', facts.version, { monoValue: true }],
     ].map(row));
-    return { note: copy('cmd.status.note'), sections: [{ rows }], buttons: [this.inTerminal(entry, 'status', 'cmd.status.open')] };
+    const account = await accountSection(this.planUsage);
+    const sections = account ? [account, { heading: copy('usage.section.session'), rows }] : [{ rows }];
+    return { sections, buttons: [this.inTerminal(entry, 'status', 'cmd.status.open')] };
   }
 
   async help() {

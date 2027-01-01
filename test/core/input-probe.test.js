@@ -52,6 +52,8 @@ test('a command that runs locally is a command through its system local_command 
 test('a shell command is a command through its bash-input record; its stdout record is nothing (observed with "! echo famspike")', () => {
   assert.equal(probe.inputKind(user('<bash-input> echo famspike</bash-input>', 0)), 'command');
   assert.equal(probe.inputKind(user('<bash-stdout>famspike</bash-stdout><bash-stderr></bash-stderr>', 0)), undefined);
+  assert.equal(probe.inputKind(user('<bash-stderr>Command failed: it was not run</bash-stderr>', 0)), undefined, 'a command the CLI did not run');
+  assert.equal(probe.inputKind(user('<local-command-stderr>no</local-command-stderr>', 0)), undefined);
   assert.equal(probe.inputsSince([user('<bash-input> echo famspike</bash-input>', 1)], T0), 1);
   assert.equal(probe.draftMayRemain([user('essay', 0), user('<bash-input> ls</bash-input>', 1)]), false);
 });

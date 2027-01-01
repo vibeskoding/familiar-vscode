@@ -142,4 +142,4 @@ function step(state, { records, working, enabled, now, delayMs = DEFAULT_DELAY_M
   };
 }
 
-module.exports = { DEFAULT_DELAY_MS, initial, step, compactionSent, findTooLong, boundaryAfterError, lastBoundaryKey, plainText };
+module.exports = { failedPrompt, movesOn, keyOf, DEFAULT_DELAY_MS, initial, step, compactionSent, findTooLong, boundaryAfterError, lastBoundaryKey, plainText };

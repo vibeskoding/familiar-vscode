@@ -6,7 +6,8 @@
 // "waiting", waitingFor: "permission prompt", name }`), so every field is read defensively: a file that does not fit says nothing, and an
 // unknown shape never raises an error. The answer to what is asked comes from the transcript (src/core/pending-call.js), never from this file.
 // Cost: the folder is listed and its files stat-ed at most every SCAN_MS (5 s), shared by every tab; between scans a tab stats only the files already
-// known for its own session; a file is read again only when its time or size changed; at most MAX_FILES files are followed.
+// known for its own session; a file is read again only when its time or size changed, or when it was just written (RACY_MS); at most MAX_FILES
+// files are followed.
 const fs = require('fs');
 const path = require('path');
 const hint = require('./waiting-hint');
@@ -54,6 +55,11 @@ const SCAN_MS = 5000;
  * 50 to 600 ms). So a wait counts only once it is this old; a file that does not say when its status changed counts at once.
  */
 const STEADY_MS = 800;
+/**
+ * File times move in steps (about 16 ms on Windows, up to 2 s on some file systems) and `busy` and `idle` are equally long, so two writes close
+ * together can leave the same time and size. What was read this soon after the file's own time is therefore read again at the next look.
+ */
+const RACY_MS = 2000;
 /** A session whose requests are answered one after the other says `waiting` anew each time: after this many looks it counts as waiting. */
 const STEADY_LOOKS = 3;
 
@@ -66,7 +72,7 @@ class SessionFiles {
     this.fs = fsImpl;
     this.now = now;
     this.scanMs = scanMs;
-    /** name -> { mtimeMs, size, file } : a file is re-read only when its time or size changed. */
+    /** name -> { mtimeMs, size, settled, file } : a `settled` file is re-read only when its time or size changed. */
     this.cache = new Map();
     /** session id (lower case) -> the names of the files that name it: the files a tab looks at between two scans. */
     this.index = new Map();
@@ -102,6 +108,7 @@ class SessionFiles {
   /** The parsed file `name`, from the cache when it did not change. A file that cannot be read or parsed is `undefined`. */
   async read(name) {
     const target = path.join(this.dir, name);
+    const lookedAt = this.now();
     let st;
     try {
       st = await this.fs.promises.stat(target);
@@ -114,7 +121,7 @@ class SessionFiles {
       return undefined;
     }
     const hit = this.cache.get(name);
-    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.file;
+    if (hit && hit.settled && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.file;
     let file;
     try {
       file = parseSessionFile(await this.fs.promises.readFile(target, 'utf8'), name);
@@ -122,7 +129,7 @@ class SessionFiles {
       file = undefined;
     }
     this.reindex(name, hit, file);
-    this.cache.set(name, { mtimeMs: st.mtimeMs, size: st.size, file });
+    this.cache.set(name, { mtimeMs: st.mtimeMs, size: st.size, settled: Math.abs(lookedAt - st.mtimeMs) >= RACY_MS, file });
     return file;
   }
 
@@ -205,4 +212,4 @@ class SessionFiles {
   }
 }
 
-module.exports = { SCAN_MS, STEADY_MS, MAX_FILES, MAX_FILE_BYTES, parseSessionFile, situationOf, SessionFiles };
+module.exports = { SCAN_MS, STEADY_MS, RACY_MS, MAX_FILES, MAX_FILE_BYTES, parseSessionFile, situationOf, SessionFiles };

@@ -48,7 +48,7 @@ async function framesPerSecond() {
   return drawn / SECONDS;
 }
 
-const FACTS = { type: 'composer.session', live: true, readOnly: false, holder: null, mode: 'default', modes: ['default', 'plan'], modePending: false, modeNext: 'plan', modeNeedsConfirm: false, model: 'claude-opus-5-5', effort: 'medium', tokens: { used: 90000, limit: 200000 }, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' };
+const FACTS = { type: 'composer.session', live: true, readOnly: false, holder: null, mode: 'default', modes: ['default', 'plan'], modePending: false, modeNext: 'plan', model: 'claude-opus-5-5', effort: 'medium', tokens: { used: 90000, limit: 200000 }, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' };
 
 async function open({ working }) {
   const file = path.join(tempDir('test-redraw-'), 's.jsonl');

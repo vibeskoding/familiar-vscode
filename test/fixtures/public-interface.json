@@ -55,6 +55,7 @@
     "familiar.panel.escape",
     "familiar.panel.focusComposer",
     "familiar.panel.history",
+    "familiar.panel.terminal",
     "familiar.refresh",
     "familiar.remove",
     "familiar.rename",

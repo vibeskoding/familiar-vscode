@@ -11,7 +11,7 @@ const addedDirs = require('../core/added-dirs');
 const panelProtocol = require('../core/panel-protocol');
 const panelCopy = require('../core/panel-copy');
 const panelFollow = require('../core/panel-follow');
-const { cliMessage, isTrusted } = require('./cli');
+const { cliMessage, isTrusted, requireTrust } = require('./cli');
 const notify = require('./notify');
 const { REASONS, queuedLine } = require('../core/session-events');
 const switches = require('./switches');
@@ -71,11 +71,42 @@ class PanelMenu {
     return {
       session: row ? 'enabled' : 'none',
       dismiss: job && !elsewhere ? 'enabled' : 'notBackground',
-      terminal: !switches.isAttachOn() ? 'off' : row && !elsewhere && isTrusted() ? 'enabled' : 'none',
+      // No row is no reason: a saved session of a folder that is not open here has none, and is found by its id when asked for.
+      terminal: !switches.isAttachOn() ? 'off' : entry.state.sessionId && !elsewhere && isTrusted() ? 'enabled' : 'none',
       move: row && row.cwd && !elsewhere ? 'enabled' : 'none',
       compact: this.compactable(entry) ? 'enabled' : 'none',
       fork: this.fork.stateOf(entry, this.panels.sessionRows(entry.state.sessionId)),
     };
+  }
+
+  /** The keyboard's Open in Terminal: what the menu item does, under the same `controls` state, with the reason said when it is off. */
+  async openTerminal(entry) {
+    if (this.controls(entry).terminal === 'enabled') return this.run(entry, 'terminal');
+    this.sayNoTerminal(entry);
+    return undefined;
+  }
+
+  /** One notice for why `controls(entry).terminal` is not `enabled`, in the order `controls` decides it. O(rows). */
+  sayNoTerminal(entry) {
+    if (switches.refuseIfOff(switches.ATTACH)) return;
+    const row = this.rowOf(entry);
+    if (!entry.state.sessionId) notify.info(panelCopy.copy('cmd.starting'));
+    else if (row && (row.inPanel || row.inOtherWindow)) notify.info(panelCopy.copy('smn.off.elsewhere'));
+    else requireTrust('Opening a session in a terminal');
+  }
+
+  /**
+   * Open in Terminal for the tab's session: its listed row, else the saved conversation of whatever folder. The command's own checks follow
+   * (trust, a folder that is gone, open elsewhere, one start at a time).
+   */
+  async openInTerminal(entry) {
+    const row = this.rowOf(entry) || await this.panels.sessions.savedSession(entry.state.sessionId);
+    if (entry.disposed) return undefined;
+    if (!row) {
+      notify.info(panelCopy.copy('smn.off.transcript'));
+      return undefined;
+    }
+    return vscode.commands.executeCommand('familiar.attach', { session: row });
   }
 
   /** Whether `/compact` can be typed into this session: the composer's own rule (a running job that is not read only). O(1). */
@@ -88,13 +119,13 @@ class PanelMenu {
     if (item === 'compact') return this.panels.composer.compact(entry);
     if (item === 'fork') return this.fork.run(entry.state, entry);
     if (item === 'copyTitle' || item === 'copyId' || item === 'copyDir') return this.copy(entry, item);
+    if (item === 'terminal') return this.openInTerminal(entry);
     const row = this.rowOf(entry);
     if (!row) {
       notify.info(panelCopy.copy('smn.gone'));
       return undefined;
     }
     if (item === 'rename') return vscode.commands.executeCommand('familiar.rename', { session: row });
-    if (item === 'terminal') return vscode.commands.executeCommand('familiar.attach', { session: row });
     if (item === 'changeDir') return vscode.commands.executeCommand('familiar.moveToFolder', { session: row });
     if (item === 'dismiss') return this.dismiss(entry, row);
     // The sidebar's own command: it asks, and the session-change event closes this tab once the session is gone.

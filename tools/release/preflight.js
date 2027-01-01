@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { channelFor, checkChannel } = require('./channel');
 const { checkInterfacePinned } = require('./interface-pinned');
+const { checkDocsCurrent } = require('./docs-current');
 const { checkKeyRouteApproval, defaultsToTrue } = require('./key-route-approval');
 const { recordProblems } = require('./dialog-contract-record');
 const { checkRemoteImage } = require('./readme-image');
@@ -66,6 +67,13 @@ function checkChangelog() {
   }
 }
 
+/** The README and the guide follow the features of this version (docs-current.js). */
+function checkDocs() {
+  const result = checkDocsCurrent(MANIFEST.version, { release: RELEASE });
+  result.problems.forEach(fail);
+  warnings.push(...result.warnings);
+}
+
 /** Public ids that the snapshot does not pin yet: a problem in release mode, a warning otherwise. */
 function checkInterface() {
   const result = checkInterfacePinned(MANIFEST, { release: RELEASE });
@@ -108,6 +116,7 @@ async function checkReadme() {
 (async () => {
   checkWindowsPaths().forEach(fail);
   checkChangelog();
+  checkDocs();
   checkInterface();
   checkKeyRoute();
   await checkReadme();

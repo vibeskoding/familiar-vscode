@@ -1862,6 +1862,96 @@ test('a process that never starts is bounded by the open timeout, and the termin
   channel.dispose();
 });
 
+// ---------- the plugin panel ----------
+
+const SHUT = { blocks: [], shut: 'keys' };
+const SHOWN = { blocks: [{ kind: 'text', text: 'a mod' }] };
+/** A session at rest, as the CLI lists it: the only one in which anything is clicked. */
+function resting(options) {
+  const t = setup(options);
+  t.world.row.row = { status: 'idle' };
+  return t;
+}
+
+test('show panel: the two keys once, in one write, where the CLI says it is hidden; also while a turn runs', async () => {
+  for (const state of ['idle', 'working']) {
+    const { channel, log } = setup({ state });
+    const look = async () => (log.writes.length ? SHOWN : SHUT);
+    assert.deepEqual(await channel.showPanel(SID, look), { result: 'shown', panel: SHOWN });
+    assert.deepEqual(log.writes, ['\u0018\u0001']);
+    channel.dispose();
+  }
+});
+
+test('show panel: nothing is written where it shows, where other keys are named, where the screen cannot be read or an answer is waited for', async () => {
+  const cases = [
+    ['shown', SHOWN], ['shown', null], ['working', { blocks: [], shut: 'other' }], ['failed', { blocks: [], shut: 'other' }, { row: { status: 'idle' } }], ['failed', undefined],
+    ['waiting', SHUT, { waitingFor: 'permission prompt' }], ['waiting', SHUT, { waitingFor: 'dialog open' }], ['waiting', SHUT, { needs: 'approve Bash: ls' }], ['failed', SHUT, { needs: new Error('gone') }],
+  ];
+  for (const [want, panel, { needs, ...row } = {}] of cases) {
+    const { channel, world, log } = setup();
+    Object.assign(world.row, row);
+    world.needs = needs;
+    assert.equal((await channel.showPanel(SID, async () => panel)).result, want, JSON.stringify([panel, row]));
+    assert.deepEqual(log.writes, []);
+    channel.dispose();
+  }
+  const gone = setup();
+  gone.world.row = undefined;
+  assert.deepEqual(await gone.channel.showPanel(SID, async () => SHUT), { result: 'noLive' });
+  gone.channel.dispose();
+});
+
+test('show panel: a row that names other keys is clicked, its keys are never written', async () => {
+  const { channel, log } = resting();
+  const look = async () => (log.writes.length ? SHOWN : { blocks: [], shut: 'other', at: { col: 5, row: 20 } });
+  assert.equal((await channel.showPanel(SID, look)).result, 'shown');
+  assert.deepEqual(log.writes, ['\u001b[<0;5;20M\u001b[<0;5;20m']);
+  channel.dispose();
+  const busy = resting();
+  busy.world.row.row.status = 'busy';
+  assert.equal((await busy.channel.showPanel(SID, async () => ({ blocks: [], shut: 'other', at: { col: 5, row: 20 } }))).result, 'working');
+  assert.deepEqual(busy.log.writes, []);
+  busy.channel.dispose();
+});
+
+test('press a plugin button: one click where it is found right before, then the panel as the plugin left it', async () => {
+  const { channel, log } = resting();
+  const after = { blocks: [{ kind: 'text', text: 'pressed' }] };
+  const look = async () => (log.writes.length ? { panel: after } : { panel: SHOWN, button: { col: 7, row: 9 } });
+  assert.deepEqual(await channel.pressPanel(SID, look), { result: 'pressed', panel: after });
+  assert.deepEqual(log.writes, ['\u001b[<0;7;9M\u001b[<0;7;9m']);
+  channel.dispose();
+});
+
+test('press a plugin button: a second press while one is on its way writes nothing, a later one does', async () => {
+  const { channel, log } = resting();
+  const look = async () => ({ panel: SHOWN, button: { col: 7, row: 9 } });
+  const both = await Promise.all([channel.pressPanel(SID, look), channel.pressPanel(SID, look)]);
+  assert.deepEqual([both.map((one) => one.result), log.writes.length], [['pressed', 'busy'], 1]);
+  assert.equal((await channel.pressPanel(SID, look)).result, 'pressed');
+  assert.equal(log.writes.length, 2);
+  channel.dispose();
+});
+
+test('press a plugin button: nothing is written when it is gone, the screen cannot be read or an answer is waited for', async () => {
+  const there = { panel: SHOWN, button: { col: 7, row: 9 } };
+  for (const [want, seen, row = {}] of [['gone', { panel: SHOWN }], ['working', there, { row: { status: 'busy' } }], ['working', there, { state: 'working', row: undefined }], ['failed', { panel: SHOWN, button: null }], ['failed', undefined], ['waiting', there, { waitingFor: 'permission prompt' }]]) {
+    const { channel, world, log } = resting();
+    Object.assign(world.row, row);
+    assert.equal((await channel.pressPanel(SID, async () => seen)).result, want);
+    assert.deepEqual(log.writes, []);
+    channel.dispose();
+  }
+});
+
+test('show panel: a panel that stays hidden is not pressed again', async () => {
+  const { channel, log } = setup();
+  assert.deepEqual(await channel.showPanel(SID, async () => SHUT), { result: 'unconfirmed' });
+  assert.equal(log.writes.length, 1);
+  channel.dispose();
+});
+
 // ---------- closing a screen ----------
 
 const openScreen = (world) => { world.row.waitingFor = 'dialog open'; };
@@ -2289,3 +2379,150 @@ test('leave: nothing is kept of a session that is gone; `/clear` leaves the old 
   assert.equal(channel.ledgerOf('next').isWaiting('n'), true);
   channel.dispose();
 });
+
+// ---------- the mode walk ----------
+
+/** A walk lock shared by two channels, as core/lock.js gives one to two windows. */
+function sharedLock() {
+  let held = false;
+  return async () => {
+    if (held) return undefined;
+    held = true;
+    return async () => { held = false; };
+  };
+}
+
+const gate = () => {
+  let open;
+  const closed = new Promise((resolve) => { open = resolve; });
+  return { open, closed };
+};
+const PRESS = frames.KEYS.cycleMode;
+const walkOf = (channel, wait) => channel.exclusive(SID, async () => {
+  await channel.pressMode(SID);
+  await wait;
+  await channel.pressMode(SID);
+  return { result: 'done' };
+}, 60000);
+
+test('a send waits for the walk that has the session: it is written after the last press', async () => {
+  const { channel, log } = setup();
+  const middle = gate();
+  const walk = walkOf(channel, middle.closed);
+  const sent = channel.send(SID, 'hello', { clientId: 'm1' });
+  for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(log.writes, [PRESS], 'nothing is written while the walk stands half-way');
+  middle.open();
+  assert.deepEqual([(await walk).result, (await sent).status], ['done', 'sent']);
+  assert.deepEqual(log.writes, [PRESS, PRESS, paste('hello')]);
+  channel.dispose();
+});
+
+test('a walk that does not end in its time is given up: it is told to press no more, and the next send goes', async () => {
+  const { channel, log, timers } = setup();
+  let job;
+  const walk = channel.exclusive(SID, (given) => { job = given; return new Promise(() => {}); }, 45000);
+  for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  for (const { fn, ms } of [...timers.handles.values()]) if (ms === 45000) fn();
+  assert.equal((await walk).status, 'failed');
+  assert.equal(job.cancelled, true);
+  assert.equal((await channel.send(SID, 'hello', { clientId: 'm1' })).status, 'sent');
+  assert.deepEqual(log.writes, [paste('hello')]);
+  channel.dispose();
+});
+
+for (const [what, outcome] of [['stops in a looser mode', async () => ({ result: 'stuck', mayBeLooser: true })], ['breaks', async () => { throw new Error('screen gone'); }]]) {
+  test(`a message that waits behind a walk that ${what} is not sent, once: the one sent after the walk is written`, async () => {
+    const { channel, log } = setup();
+    const middle = gate();
+    const walk = channel.exclusive(SID, async () => { await middle.closed; return outcome(); }, 60000);
+    const waiting = channel.send(SID, 'waits', { clientId: 'm1' });
+    for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    middle.open();
+    await walk;
+    assert.deepEqual(await waiting, { status: 'failed', reason: 'looser', wrote: false });
+    assert.deepEqual(log.writes, []);
+    assert.equal((await channel.send(SID, 'after', { clientId: 'm2' })).status, 'sent');
+    assert.deepEqual(log.writes, [paste('after')]);
+    channel.dispose();
+  });
+}
+
+test('a message that waits behind a walk that ends well is written', async () => {
+  const { channel, log } = setup();
+  const walk = channel.exclusive(SID, async () => ({ result: 'done', mayBeLooser: false }), 60000);
+  const waiting = channel.send(SID, 'waits', { clientId: 'm1' });
+  await walk;
+  assert.equal((await waiting).status, 'sent');
+  assert.deepEqual(log.writes, [paste('waits')]);
+  channel.dispose();
+});
+
+test('a press whose walk has run out of time is not written', async () => {
+  const { channel, log } = setup();
+  assert.equal(await channel.pressMode(SID, () => false), 'failed');
+  assert.deepEqual(log.writes, []);
+  channel.dispose();
+});
+
+test('two windows: a walk takes the walk lock once; while the other window walks it says locked and nothing runs, and no send asks for it', async () => {
+  const lock = sharedLock();
+  const here = setup();
+  const there = setup();
+  here.channel.deps.acquireWalkLock = lock;
+  there.channel.deps.acquireWalkLock = lock;
+  const middle = gate();
+  const walk = here.channel.exclusive(SID, async () => { await middle.closed; return { result: 'done' }; }, 60000);
+  for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(await there.channel.exclusive(SID, () => assert.fail('never run'), 45000), { status: 'locked' });
+  assert.equal((await there.channel.send(SID, 'hello', { clientId: 'm1' })).status, 'sent');
+  middle.open();
+  await walk;
+  assert.equal((await there.channel.exclusive(SID, async () => ({ result: 'done' }), 45000)).result, 'done', 'free again');
+  here.channel.dispose();
+  there.channel.dispose();
+});
+
+test('a message just typed counts as a turn starting until the end of its turn is on record, for a few seconds at most', async () => {
+  const { channel, clock, world } = setup();
+  const answered = (reason = 'end_turn') => world.records.push({ type: 'assistant', timestamp: iso(clock.t), message: { model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'ok' }], stop_reason: reason, usage: { input_tokens: 1 } } });
+  assert.equal(await channel.turnStarting(SID), false);
+  answered();
+  clock.t += 1;
+  await channel.send(SID, 'hello', { clientId: 'm1' });
+  assert.equal(await channel.turnStarting(SID), true, 'the reply before it does not count');
+  clock.t += 7999;
+  assert.equal(await channel.turnStarting(SID), true);
+  clock.t += 1;
+  assert.equal(await channel.turnStarting(SID), false);
+  await channel.send(SID, 'again', { clientId: 'm2' });
+  for (const reason of ['tool_use', null]) {
+    answered(reason);
+    assert.equal(await channel.turnStarting(SID), true, `the turn goes on after ${reason}`);
+  }
+  answered();
+  assert.equal(await channel.turnStarting(SID), false, 'answered');
+  await channel.send(SID, 'more', { clientId: 'm3' });
+  clock.t += 1;
+  world.records.push({ type: 'user', timestamp: iso(clock.t), message: { role: 'user', content: '[Request interrupted by user]' } });
+  assert.equal(await channel.turnStarting(SID), false, 'stopped');
+  channel.dispose();
+});
+
+test('a transcript that cannot be read keeps a message just typed counting as a turn', async () => {
+  const { channel } = setup();
+  await channel.send(SID, 'hello', { clientId: 'm1' });
+  channel.deps.probe = async () => { throw new Error('unreadable'); };
+  assert.equal(await channel.turnStarting(SID), true);
+  channel.dispose();
+});
+
+for (const [text, starts] of [['/model sonnet', false], ['/context', false], ['/compact', false], ['/review the diff', true], ['/goal fix the tests', true], ['!ls', true]]) {
+  test(`typing ${text} ${starts ? 'opens' : 'does not open'} the window of a turn starting`, async () => {
+    const { channel } = setup();
+    channel.deps.checkText = async (sessionId, typed) => cmd.check(typed);
+    await channel.send(SID, text);
+    assert.equal(channel.typedAt.has(SID), starts);
+    channel.dispose();
+  });
+}

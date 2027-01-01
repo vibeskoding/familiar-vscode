@@ -6,7 +6,7 @@ const { normalise, langOf, CONFIDENCE, HEAD_CHARS } = require('./detect-input');
 // drawio and excalidraw come before data: inside a container type they tie with it, and the earlier entry wins.
 const DETECTORS = [
   require('./diff/detect'), require('./mermaid/detect'), require('./math/detect'), require('./drawio/detect'), require('./excalidraw/detect'),
-  require('./images/detect'), require('./ansi/detect'), require('./data/detect'), require('./notebook/detect'), require('./graphviz/detect'),
+  require('./images/detect'), require('./ansi/detect'), require('./data/detect'), require('./notebook/detect'), require('./graphviz/detect'), require('./html/detect'),
 ];
 const SOURCE = Object.freeze({ kind: 'source', confidence: 0 });
 

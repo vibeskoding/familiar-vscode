@@ -1,0 +1,11 @@
+/* An HTML page in its frame. In a reply it follows the width of its box; the preview tab sizes and scales it (diagram-viewer.css). */
+
+.rnd-frame {
+  display: block;
+  width: 100%;
+  height: var(--familiar-dg-frame-height);
+  border: 0;
+  /* A page that paints no background is white, whatever the theme: the scheme must be the framed document's for it to show through. */
+  color-scheme: light;
+  background: Canvas;
+}

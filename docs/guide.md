@@ -1,6 +1,6 @@
 # Familiar guide
 
-The detailed reference for Familiar 2.1.2: every view, bullet, command, setting and limit. For a short introduction and the install steps, read the [README](../README.md); for a 10-minute walk-through, read [Getting started](getting-started.md).
+The detailed reference for Familiar 2.5.3: every view, bullet, command, setting and limit. For a short introduction and the install steps, read the [README](../README.md); for a 10-minute walk-through, read [Getting started](getting-started.md).
 
 > In folklore, a familiar is a spirit bound to its master that keeps working while the master sleeps.
 
@@ -43,6 +43,18 @@ The model button in the chat panel's footer shows the model of the session (for 
 Everything you click types one visible command into the session, such as `/model claude-sonnet-5-6` or `/effort high`; Familiar never types anything you did not choose. The effort slider offers exactly the levels the CLI reports for the current model (none: no slider). Ultracode, Fast mode and the "Switch models when a message is flagged" row appear only when the CLI offers them. The slash menu lists the CLI's own commands with their descriptions. If the CLI cannot be asked, Familiar falls back to a built-in list (`src/core/models.js`, a seed that is only used then) and shows nothing wrong.
 
 The CLI is started for this in a private folder of the extension (`cli-discovery` in its global storage), with its customizations off (`--safe-mode`, user settings only, no MCP servers, no tools), so a file planted in a shared folder cannot run. The folder stays empty and is refused, not repaired, if it is open to others or holds a `.claude` folder, `CLAUDE.md` or `.mcp.json`.
+
+### Permission mode
+
+The mode button in the chat panel's footer shows the session's permission mode. Its menu lists **Ask first**, **Edit freely**, **Plan only**, **Auto** and **Bypass**; Bypass can be picked only in a session that was started with it. **Shift+Tab** in the message box takes the next step of Claude Code's own cycle.
+
+A switch happens at once. Familiar asks first only where the switch can end in Bypass: a switch to Bypass, **Approve, bypass permissions** on a plan, and, where it cannot read the session's screen (always on Windows), every step, because the session may be further along than the button says and the next mode may be Bypass. The question is a VS Code notification; no answer within 60 seconds means no.
+
+On Linux and macOS any mode can be picked, and Familiar reads the session's screen before and after each Shift+Tab it presses; when the screen says no mode, it presses nothing and asks you to try again. Opening the menu reads the screen once, so the button follows a mode you changed in the terminal. While a turn runs, or agents or background commands still run, a switch that would pass through a looser mode is refused and says which; pick it again when they have ended. A message you send from the same window during a switch is written after it. If a switch stops half-way in a looser mode than both the one it started from and the one you picked, Familiar steps out of it; when it cannot, it warns you to pick a mode again, and a message that waited behind the switch comes back as **Not sent** with Retry.
+
+In Ask first, Edit freely and Auto you expect to be asked. A permission hook of your own can answer every request instead, and then no card appears; the menu says so with **A hook on this computer answers requests for you**.
+
+On Windows the mode changes one step at a time, and the footer reads "Mode unknown" until your next message shows it. In a session that is not running, or that is open elsewhere, the other modes are off and say why.
 
 ### Background
 
@@ -111,7 +123,7 @@ The tooltip of a row names the status, the location, the session it was forked f
 
 ## Actions
 
-Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 74 commands. The ones you will use most:
+Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 75 commands. The ones you will use most:
 
 | Action | What it does |
 |---|---|
@@ -122,7 +134,7 @@ Right-click a session, or open the Command Palette and type **Familiar**. Famili
 | Change Directory | Moves a session to a folder you pick with Claude Code's `/cd`; dragging session rows onto a folder does the same |
 | Add Directory, Manage Directory | On a session with a running process: add a working directory (`/add-dir`), or see the primary and added directories. Removing one is done in the CLI's own `/permissions` screen in a terminal |
 | Rename Alias…, Reset Alias | Give a folder group a label of your own, or take it away |
-| Open in Terminal | Opens the session in a terminal tab (turn `familiar.attachInTerminal.enabled` off to remove it) |
+| Open in Terminal, Open This Session in Terminal | Opens the session in a terminal tab (turn `familiar.attachInTerminal.enabled` off to remove it). In a Familiar chat, Ctrl+Shift+T (Cmd+Shift+T on a Mac) does it for the session of that chat |
 | Send to Background | Only with `familiar.officialPanel.enabled` on: moves a session from a Claude Code chat tab to Background |
 | New Session (This Project), New Session in Folder… | Opens a new chat tab in the Familiar panel of this window, for this project or any folder you pick. With `familiar.officialPanel.enabled` on they keep the older behaviour: this project starts in the Claude Code panel (a terminal without that extension), and another folder opens in its own window (a terminal in this window without the extension) |
 | Rename Session | Works in every state. A background job that is running (idle or working) gets `/rename` typed into it, nothing is stopped; a stopped job is woken with `/rename`; a saved conversation, or one open in a terminal or in another window's chat, gets the title appended to its transcript (a terminal shows it after it opens the session again). While a permission prompt, question or dialog waits, the new name is shown at once and applied after you answer, also after a window reload; a job that was stopped meanwhile is not started for it. In this window's Claude Code tab it opens that panel's own rename (when two chat tabs have the same title, Familiar asks for the name itself) |
@@ -149,6 +161,23 @@ A session you start from the Familiar panel gets an approval hook for that one s
 
 Both are user settings only; a workspace cannot set them.
 
+Cards need Linux or macOS. A `PreToolUse` or `PermissionRequest` hook of your own can answer a request, also the approval of a plan, before anyone is asked; then no card shows. Check `/hooks`; see [troubleshooting](troubleshooting.md#no-approval-or-plan-card).
+
+### Reviewing a plan
+
+A plan that waits for you is a card in the chat, drawn as Markdown; nothing is carried out before you answer. It comes in **Plan only**, and in every other mode when Claude goes into planning by itself. **Show more** opens a long one in place; **Open in a tab** opens the review tab, where you can select text and comment on it. Both offer the same answers.
+
+| You want to | Do |
+|---|---|
+| Approve | **Approve, ask before edits**, or the button beside it: **Approve, use auto mode**, **Approve, edit freely** or **Approve, bypass permissions**, by what the session offers. The button sets the mode the session goes on in. Only Bypass asks once more |
+| Have it changed | Write in **What should change?** and press **Enter** or **Send feedback** (**Shift+Enter** is a new line). Comments from the tab go along |
+| Keep planning without saying why | **Keep planning**, with the field empty |
+| Change it yourself | **Edit plan** opens the plan's file beside the chat. Save, and the card shows the new text with **Edited by you**; approving continues with that text |
+
+Familiar approves only the text on screen. It reads the plan file again before every approval; if the file changed meanwhile, the card shows the new text and asks again. **Edit plan** is offered for a plan file in Claude Code's own `plans` folder; a file elsewhere (the `plansDirectory` setting) is still read before an approval. A plan file that is a link or not an ordinary Markdown file cannot be approved from the card.
+
+Afterwards the plan stays in the chat, with what happened to it: approved and into which mode, sent back with your text, or **Approved by a hook on this computer, you were not asked**, when a hook of yours answered before Familiar could show the card. **Not presented, you were not asked** marks a call Claude Code refused itself, which happens when a plan is presented outside plan mode. Plan cards need the approval hook of a session started in the panel or, with the settings above, in a terminal; they are not available on Windows.
+
 ### The session menu of the Familiar panel
 
 The **⋯** button at the end of the panel header opens the session's menu: **Open in Terminal**, **Rename Session**, **Fork** (see below), **Dismiss Background** (asks first; runs `claude rm <id>`, which keeps the conversation and deletes the job's worktree only when Claude Code finds that safe; the job's `tmp/` files move to Familiar's trash first), **Change Directory**, **Add Directory**, **Manage Directory**, **Copy Title**, **Copy Session ID**, **Copy Directory** and **Delete Session** (the same question as in the sidebar). An item that cannot work now is dimmed and says why.
@@ -162,11 +191,27 @@ The **⋯** button at the end of the panel header opens the session's menu: **Op
 - **Esc.** It closes an open popover first, then stops the running turn, from anywhere in the tab. A turn the panel cannot stop says why. On an idle session, press **Esc** twice within 0.8 s: with an empty box it opens **/rewind**, otherwise it clears the draft (Ctrl+Z or Up brings it back).
 - **Auto-compact.** After a "Prompt is too long" error the CLI did not handle, Familiar sends `/compact` once and queues the message again (`familiar.autoCompact`).
 - **Enter** sends at once, also while a turn runs. The **Queue** button holds a message.
+- **Keys.** Ctrl+K (Cmd+K on a Mac) opens the command menu and Ctrl+F (Cmd+F) the chat's History. Ctrl+Enter (Cmd+Enter) sends the message at once, or the first queued one when the box is empty. Shift+Enter adds a line.
+- **Rewind in the terminal.** A conversation you restore in the terminal (Esc twice or `/rewind`) leaves the chat, History, the decision list and the saved copy within about a second, for a background session on Linux or macOS with a tested CLI version. Elsewhere it shows with your next message. The changes count keeps the edits, because your files stay as they are.
+- **Open in Terminal.** Ctrl+Shift+T (Cmd+Shift+T on a Mac) opens the session of the chat you are in in a terminal, on the session's own screen with the keyboard there; the chat tab stays open, and pressing it again shows the same terminal. It works for a session of any folder, also one that is not open in this window. A notice says why when it cannot: a new chat that has not started, a session open elsewhere, a folder or a saved conversation that is gone, an untrusted window. With `familiar.attachInTerminal.enabled` off, outside a Familiar chat, and inside a terminal, the key keeps its usual job in Visual Studio Code, Reopen Closed Editor.
 - **History** searches the messages of this chat and jumps to the one you pick. Up and Down arrow in the message box recall what you sent.
 - **Links.** Ctrl+click (Cmd+click on a Mac) opens a path or URL, also inside code blocks; with `editor.multiCursorModifier` set to Ctrl/Cmd, use Alt (Option) instead. A plain click only selects.
 - **Copy link.** Point at or Tab to a web address or file path and a small copy button appears at its end; it copies the real address, or the absolute path with its line, without opening it. Ctrl+C (Cmd+C on a Mac) on a focused link does the same. Right-click adds **Copy Link**, or **Copy Path** and **Copy Relative Path**. This also works in the plan review and preview tabs.
-- **Formats.** Mermaid, draw.io, Excalidraw, math, tables and images are drawn. A picture inside the session's folder shows at once and one elsewhere loads when you click; a remote image stays its alt text, and an `svg` block starts at its source. Graphviz, HTML and scripts are shown as source and never run.
+- **Plugin lines.** A line a plugin logs shows in the chat as one quiet line named by the plugin on hover; of one plugin's lines in a row only the latest shows.
+- **Formats.** Mermaid, draw.io, Excalidraw, math, tables and images are drawn. A picture inside the session's folder shows at once and one elsewhere loads when you click; a remote image stays its alt text, and an `svg` block starts at its source. Graphviz and scripts are shown as source and never run.
+- **Viewer.** A click on a picture, or full view of a drawn block, opens the viewer tab beside the chat. **Previous** and **Next** (or Left and Right) step through everything of the whole chat that can be shown, in order: your pictures, pictures tools returned, drawn blocks, and pictures and drawable files that were written or linked. **Show in chat** goes to the message. One file is listed once, at its newest mention; what arrives meanwhile raises the count. A file outside the project waits for **Show**; a file that is gone is passed over. Opened with **Open Preview** in the editor title (drawings, HTML and picture files), it steps through the folder by name; there, a link that leads out of the folder and a file whose name says it holds credentials wait for **Show** too. Zoom starts at fit for each entry; the percentage button shows actual size. Escape closes a tab opened from a chat. What subagents drew or wrote in their own transcripts is not in the list, and a viewer tab that Visual Studio Code restores after a reload shows its content without **Previous** and **Next** until something is opened from the chat again.
+- **HTML.** An `html` block starts at its source; **Show preview** draws it as a page, and full view (or **Open Preview** in the editor title of an `.html` file) opens it in the viewer tab. Nothing in it runs and nothing is loaded from the network or from other files: scripts, remote pictures, style sheets, fonts and frames are left out, and links go nowhere. The phone and monitor buttons in the viewer tab switch between a mobile (412 px) and a desktop (1280 px) layout and keeps a zoom you chose. Zoom such a page with the tool bar, or with the keys while the focus is beside the page: the wheel, dragging and the keys over or inside the page belong to the page itself. A file or block that changes is drawn again from its top. A shown page in a reply is marked **HTML page**. There is no limit on size; a page that takes the browser longer than a few seconds to read (such as tens of thousands of nested elements) is shown as source, with the reason.
 - **Report Issue** (Command Palette or a view's `…` menu) prepares a GitHub issue that you read and submit. Credentials, email and IP addresses, and user, host and home folder names are removed from the text; images are not redacted, so black out private areas before you attach them. Turn it off with `familiar.reportIssue.enabled`.
+
+### Plugin panel
+
+What plugins of Claude Code draw above the terminal's input box shows in a tray behind the message box. There is no title and no frame of its own: only what the plugin drew.
+
+- **What you see.** A table with states (done, running, waiting, failed) has a mark for each row, a summary on one line (the share done and a bar, with a segment for each step where they add up to the share) and no column names or row numbers: point at a value to read its name, at a step to read its number. Check lists are tiles, a table of words has equal columns, and a bar of block characters is a progress bar. A few words show as icons (prev, pause, next, branch, ahead and so on): the word is the icon's tooltip. A block Familiar does not recognise, or one that says something by colour or style alone (a ● in green or red, struck-through text), is shown as the terminal draws it, with its colours, scrolling sideways. Every word is there, as text or as a tooltip.
+- **Show and hide.** The button at the top right corner of the message box is there while a plugin draws something. It hides and shows the tray, for every chat. A panel you hid in the terminal has the button too: a click shows the panel there and here, also while a turn runs, so you never need the terminal for it. Hidden, it is a ring of the share done, if the plugin says one. While a request waits for your answer the tray is away; the button still shows it.
+- **When.** While the session works and the tab is visible, once more when the turn ends, and once when you open or show the tab of a session at rest (at most once a minute). It goes when the screen shows none. Shown with the button, it is read again at once.
+- **Buttons** of a plugin work here: a click presses the button in the session and the tray shows what the plugin made of it. If the panel says something else by then, nothing is pressed and the tray shows the new one. A plug before them says they are a plugin's, not Familiar's. While the session works or a request waits for your answer nothing is pressed, and Familiar says so: a press could answer a question that opens at that moment. Typing into a text field a plugin draws is not possible here yet.
+- It needs a screen Familiar can read (Linux and macOS, tested CLI versions) and follows `familiar.streaming.enabled`. Nothing of it is stored.
 
 ### Context and auto-compact
 
@@ -195,13 +240,29 @@ Typed alone in the Familiar panel, `/skills`, `/plugin`, `/sandbox`, `/permissio
 
 What stays in the terminal and why: [command-views.md](command-views.md). Secrets (server environment values and headers, tokens in a marketplace address or a rule) are never shown, and characters you cannot see are shown as `<U+XXXX>`. The local settings file is where the CLI keeps it: `.claude/settings.local.json` at the root of the git repository.
 
+### Plan limits and account
+
+- **Usage** (`/usage`, or **Usage** in the command menu) shows each limit of your plan with a meter, the percent used and when it resets, in your local time, extra usage when your plan has it, and the session's own figures. The last answer shows at once with its age and is then read again. The row in the menu shows the last known figure of the limit that applies now.
+- **Status** (`/status`) shows who you are signed in as: e-mail, organization, plan, how (subscription login, API key, gateway token with its host, cloud provider) and when the login ends if Claude Code says so.
+- Familiar asks Claude Code for both; it reads no token and starts no model turn. Limits are read only while you open the view or press **Refresh**, at most once a minute, never on a timer; one reading can take about 10 seconds.
+- Limits need a subscription login (claude.ai) (not an API key, gateway or cloud provider) and Claude Code 2.1.273 or later. Otherwise the view says which of these it is.
+
+### When you change your login
+
+- Familiar notices it when Claude Code's stored login or your user settings change, and reads the model list, the plan limits and the account again; an open **Usage** or **Status** view is drawn again. It reads no token: only the times of the files, the names of the login variables in the settings `env` block, and what `claude auth status` says. On a Mac, where the login is in the Keychain, it looks when you come back to the window, at most once a minute.
+- A running session takes a new or changed token, API key, address or account at its next request. It keeps a token, key or address you **removed** from the settings.
+- The chat of such a session says **This session still uses the old login**, once after the change or with your next message, which still goes to it, and stays until you press its button or close it. Press **Continue in a copy**: the copy uses the login you have now.
+- Claude Code's background service can hand a removed login to the sessions it starts. Familiar prevents that for the sessions it starts or wakes: its own settings files set each removed sign-in variable to an empty value, which Claude Code takes for not set, until you put the variable back. It leaves a variable alone that your organization's managed settings or a trusted session folder's settings set to a value, or that Visual Studio Code was started with. If it cannot write such a file, it says that the session may still use the old login. For sessions you start in a terminal, run `claude daemon stop --any --keep-workers` once. Familiar stops, restarts and removes nothing for this.
+- A turn refused for the login offers **Sign in** (`/login` in the session's terminal). When your settings or sign-in change after that, **Retry** sends that message once more.
+- What Familiar starts never mixes two logins: when Visual Studio Code was started from a session's shell, the login variables that shell passed on are left out where your settings hold a token, key or address of their own, or held one of those variables before. A token your own shell exports beside only a provider setting stays. To use an exported token with an address in the settings, put the token in the settings too, or start Visual Studio Code outside a session.
+
 ### More in the Familiar panel
 
 - **Attach.** Files and pictures; the file open in the editor and your selection show as chips.
 - **Choose.** Model and effort from the message box; the task list and the changes count in the header.
 - **Code in your messages.** Text between backticks and blocks between ` ``` ` or `~~~` lines show as code, as in a reply. Nothing else you type is formatted, and Copy gives exactly what you typed.
 - **Act on text.** Select it for **Copy**, **Quote** or **Side question**. Bookmark replies to find them later.
-- **Follow along.** The transcript updates as the session writes, file paths are clickable, and the tab shows a badge when the session needs you. A plan from a session started in the panel arrives as a card with **Approve plan** and **Keep planning**.
+- **Follow along.** The transcript updates as the session writes, file paths are clickable, and the tab shows a badge when the session needs you. A plan from a session started in the panel arrives as a card: see [Reviewing a plan](#reviewing-a-plan).
 
 ### The changes count in the Familiar panel
 
@@ -238,11 +299,13 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 | `familiar.sortBy` | `nameAsc` | `nameAsc`, `nameDesc`, `timeDesc`, `timeAsc`, `statusAsc`, `statusDesc` | Sort order in every section |
 | `familiar.reportIssue.enabled` | `true` | true / false; machine scope | Keeps a short local list of problems and offers **Report Issue**. Off records nothing, deletes the list and hides every report button and command |
 | `familiar.digest.enabled` | `true` | true / false | Shows the decision digest in the panel: answer buttons under a reply that ends with a `familiar-digest` block, and the Decisions chip and list; off, such a block is an ordinary code block and the chip is hidden |
-| `familiar.streaming.enabled` | `true` | true / false; machine scope | Shows the reply being written in the panel, line by line, while the session works and the panel is visible (Linux and macOS, tested CLI versions), and reads the live token count of the working line from the same screen (any version). It only reads the session's screen through one more `claude attach` (about 89 MB, at most two at once), at the size your terminal already has. A line is as long as that terminal is wide, a table is drawn as a table while it grows, and a finished block replaces the preview |
+| `familiar.streaming.enabled` | `true` | true / false; machine scope | Shows the reply being written in the panel, line by line, while the session works and the panel is visible (Linux and macOS, tested CLI versions), shows the plugin panel from it, and reads the live token count of the working line from the same screen (any version). It only reads the session's screen through one more `claude attach` (about 89 MB, at most two at once), at the size your terminal already has. A line is as long as that terminal is wide, a table is drawn as a table while it grows, and a finished block replaces the preview |
 | `familiar.digest.answerMode` | `send` | `send`, `draft`; machine scope | What a click on a digest answer does: `send` sends it at once as your own message with the text shown under the button, `draft` puts the text in the message box. Shift+Click does the other one for that click |
 | `familiar.cards.keyAnswers` | `true` | true / false; machine scope | A card answers a request the session is waiting on (no hook request) with one fixed key: allow once only for a one-line shell command, a file read or a web fetch whose request the session names exactly; every other request can only be denied. No key at all, not even Deny, is sent unless the session's screen, read at that moment, shows the dialog of that very request: a shell command, file read, web fetch, new file, plan or single question as drawn by CLI 2.1.348 or 2.1.357 on Linux or macOS. Anything else (another CLI version, Windows, another tool, a line too long for the screen) shows Open terminal. With sub-agents, a key is offered only while exactly one call of the whole session has no result; otherwise the card shows what is open, has no button and offers Open terminal. |
 | `familiar.cards.terminalSessions` | `true` | true / false; machine scope | Approval requests of Claude Code sessions started in a terminal of this editor are answered in the panel; one notice says so, once. **Familiar: Stop Approval Cards in Terminals** turns it off |
 | `familiar.cards.watchAll` | `false` | true / false; machine scope | Watch all sessions: adds a hook to your user-level Claude Code settings (all projects on this computer; with Remote-SSH, the remote one), so a permission request of any session can be answered in the panel while the session is open there. A copy of the file is saved first, your own hooks stay, project settings are not touched. **Watch all sessions** in the approvals popover adds it at once and says which file changed, with **Undo** and **Show file**; **Familiar: Watch All Sessions** (which other extensions and tasks can run too) and turning this setting on ask first. **Familiar: Stop Watching All Sessions** or turning the setting off removes exactly that hook. The hook does nothing when no Familiar window shows the request within 2 seconds, and after Familiar is uninstalled. Familiar refuses when the editor runs from an AppImage mount, a temporary folder, or a place another user can write. Running sessions normally pick a change up at once; restart one that does not. Not on Windows |
+| `familiar.composer.attachOpenFile` | `true` | true / false | Shows the open file as a chip above the message box and names it in the message when you send; the cross leaves it out of that message |
+| `familiar.composer.attachSelection` | `true` | true / false | The same for the text selected in the editor: the chip shows the number of lines and the message names that range |
 | `familiar.autoCompact` | `true` | `true`, `false` | After a "Prompt is too long" error the CLI did not handle, compact once and queue the failed message again |
 | `familiar.contextRing.threshold` | `0` | 0 to 100 | Share of the context window, in percent, from which the context ring shows in the session box |
 | `familiar.searchIndexMaxMB` | `64` | 8 to 1024 | Caps the memory the search index may use |

@@ -19,13 +19,13 @@ nice -n 10 npm run test:e2e  # builds dist/extension.js, runs the suite in one w
 | Item | Detail |
 |---|---|
 | Needs | Node 22 or newer, network on the first run (VS Code download, about 364 MB on Linux, kept in `.vscode-test/`, git-ignored) |
-| Display | Linux locally: none (except VS Code 1.94.0, see [The floor](#the-floor-vs-code-194)), the window runs with Chromium's headless Ozone platform (`--ozone-platform=headless`), so `xvfb-run` is not needed. `FAMILIAR_E2E_HEADED=1` draws on the X display instead (CI uses it under `xvfb-run`). macOS and Windows draw a real window |
-| VS Code build | Pinned in `test/e2e/version.js` (`1.151.1`); `FAMILIAR_E2E_VSCODE=<version or stable>` tries another one. The floor, `1.94.0`, needs an X server on Linux: see [The floor](#the-floor-vs-code-194) |
+| Display | Linux locally: none (except VS Code 1.94.0, see [The floor](#the-floor-vs-code-1940)), the window runs with Chromium's headless Ozone platform (`--ozone-platform=headless`), so `xvfb-run` is not needed. `FAMILIAR_E2E_HEADED=1` draws on the X display instead (CI uses it under `xvfb-run`). macOS and Windows draw a real window |
+| VS Code build | Pinned in `test/e2e/version.js` (`1.151.1`); `FAMILIAR_E2E_VSCODE=<version or stable>` tries another one. The floor, `1.94.0`, needs an X server on Linux: see [The floor](#the-floor-vs-code-1940) |
 | Windows | `familiar.claudePath` points at an npm-style `claude.cmd` shim that runs the fake with `node`, the path Familiar takes for a real npm install. **Not run on Windows or macOS by the author**: those legs are first run in CI |
 | One window at a time | The suite runs in one window; the reload check starts a second window after the first has ended |
 | Duration | About 120 s in total on a warm machine (30 tests in 6 files, 68 s of tests, plus two window starts and the reload check; measured 2026-12-21) plus the first-run download |
 | Result | Exit code 0 when every test passes. On a failure the run folder `.cache/e2e/run-*` is kept with `results.txt`, the VS Code logs, the calls the fake CLI received and a screenshot per failed test; on success it is removed |
-| Subset | `FAMILIAR_E2E_ONLY=states node test/e2e/run.js` runs only the files whose name contains `states`; `FAMILIAR_E2E_ONLY=reload` runs only the reload check; `FAMILIAR_E2E_ONLY=dialog` runs only the dialog suite |
+| Subset | `FAMILIAR_E2E_ONLY=states node test/e2e/run.js` runs only the files whose name contains `states`; `FAMILIAR_E2E_ONLY=reload` runs only the reload check |
 | Flake check | `FAMILIAR_E2E_REPEAT=10 FAMILIAR_E2E_ONLY=familiar node test/e2e/run.js` repeats the main journeys 10 times in one window; with `FAMILIAR_E2E_ONLY` set, `moving`, `inline-actions` and `remove-restore` repeat too (`FAMILIAR_E2E_ONLY=moving FAMILIAR_E2E_REPEAT=20`; `remove` takes about 35 s a round, so give it `FAMILIAR_E2E_SUITE_WATCHDOG_MS=1000000`). `npm run test:e2e` builds first; a direct `node test/e2e/run.js` does not |
 
 If the download is slow (the built-in downloader took more than 15 minutes for 347 MB on one machine, while `curl` of the
@@ -66,7 +66,6 @@ flowchart TD
 | Session | `test/e2e/lib/session.js` | Activates the extension and resets every test to the same start: fixture state, the synthetic Claude folder restored with its modification times, default settings, no search, no notice, no terminal, no leftover process, and the default sidebar drawn |
 | Tests | `test/e2e/suite/*.e2e.js` | Seven files, listed below. `suite/index.js` runs them with `node:test` inside the extension host |
 | Reload check | `test/e2e/reload-check.js` | Reload Window ends the extension host that runs the suite and the window quits with it, so it is checked in a second window without a test runner, driven from the launcher over DevTools: Show Familiar, open a node in each section, Developer: Reload Window from the command palette, read the three sections |
-| Dialog suite | `test/e2e/dialog-suite/`, `test/e2e/fixtures/dialog-runner/`, `runDialogSuite` in `run.js` | VS Code refuses every modal dialog in a window started with `--extensionTestsPath` (`skipDialogs()`: extension development and a tests location; log line "DialogService: refused to show dialog in tests", checked on 1.151.1 on 2026-12-22 by the effect: the host's question never appeared). The tests that need a real modal (the mode picker, FC-CMP-16) run in a third window without that flag: a manifest-only extension runs the same `suite/index.js` runner on startup and writes `dialog-done.json`; the dialog is read and answered over DevTools (`.monaco-dialog-box`, custom dialog style). A native OS dialog (macOS default style) cannot be read by any test |
 
 Why DevTools: the extension API cannot read what another extension's tree view shows, and Familiar exposes no test hook for
 rows, so rows are read from the rendered workbench. The selectors (`.part.sidebar .pane-header`, `.monaco-list-row`,
@@ -167,7 +166,7 @@ One test opens a session in the Familiar chat panel (`familiar.openPanel`) in th
 
 ### The chat panel suites (epics E2 to E8, `panel-*.e2e.js` and `open-flow.e2e.js`)
 
-Expected results come from the contract (`docs/chat-panel/contract/feature-contracts.md` 0.4) and `docs/chat-panel-decisions.md`, never from what the panel draws. A suite is tagged with the epics it needs (`lib/features.js`): it is skipped, with the reason, until its probe finds the epic in the build; `FAMILIAR_E2E_FEATURES=all` runs every tagged suite, so a missing epic fails instead of skipping (use it for the final run). The tags `e5` (approval cards), `e7b` (bookmarks) and `polish` skip today.
+Expected results come from the contract (`docs/chat-panel/contract/feature-contracts.md` 0.4) and `docs/chat-panel-decisions.md`, never from what the panel draws. A suite is tagged with the epics it needs (`lib/features.js`): it is skipped, with the reason, until its probe finds the epic in the build; `FAMILIAR_E2E_FEATURES=all` runs every tagged suite, so a missing epic fails instead of skipping (use it for the final run). No tag skips today.
 
 | File | Covers | Needs |
 |---|---|---|
@@ -179,7 +178,7 @@ Expected results come from the contract (`docs/chat-panel/contract/feature-contr
 | `panel-diffs.e2e.js`, `panel-changes.e2e.js` | Show in editor opens a diff; the diff pill counts the session's own edits (D-18) and opens the changes tab | e6 / e2 |
 | `panel-flags.e2e.js` | `familiar.attachInTerminal.enabled` and `familiar.officialPanel.enabled` default to off; commands, row menu and New Session follow them | e8 |
 | `panel-lifecycle.e2e.js` | Closing a tab stops, removes and restarts nothing; the conversation is the same in a new tab | e2, e3, e4 |
-| `panel-cards.e2e.js`, `panel-bookmarks.e2e.js`, `panel-polish.e2e.js` | E5 approval cards (the test plays the hook through the spool folder), E7b bookmarks; polish skips until it lands | e5 / e7b / polish |
+| `panel-cards.e2e.js`, `panel-bookmarks.e2e.js`, `panel-polish.e2e.js` | E5 approval cards (the test plays the hook through the spool folder), E7b bookmarks; what every visual change must keep true | e5 / e7b / none |
 
 Open product bugs are kept as runnable reproductions wrapped in `knownBug({ bug, owner, added, expires })(it)(...)` (`test/e2e/lib/expect-fail.js`, unit-tested in `test/e2e/expect-fail.test.js`): while the bug is open the test passes and prints `# TODO <bug>`; when the bug is fixed the test **fails** ("now passes: remove the knownBug marker"); it also fails after its expiry date (at most 14 days after it was added). It is not `skip`, and not node:test's `todo` option, which the Node 20 runner of the floor refuses and which reports no unexpected pass. The stories are in `.cache/20261222_chat-panel/reviews/e9-bugs.md` (E9-B1 to B7).
 
@@ -237,25 +236,27 @@ lock file: MIT (60), ISC (3), `MIT OR GPL-3.0-or-later` (jszip), `MIT AND Zlib` 
 
 ## CI
 
-`.github/workflows/ci.yml` has a second job, `e2e`, next to the unchanged `test-and-package` job.
+`.github/workflows/ci.yml` has a second job, `e2e`, next to the `test-and-package` job. That job runs in four parts at the same time on
+each system: the unit tests with the package, and the page tests in thirds (`FAMILIAR_TEST_PART` in `tools/test/related.js`), since those
+drive Chrome one file at a time.
 
 | Leg | VS Code | Blocks the run? | Why this leg |
 |---|---|---|---|
 | ubuntu-latest, under `xvfb-run -a` | pinned `1.151.1` | Yes | The build the selectors were written against; the only leg run by the author (without xvfb: headless Ozone locally) |
 | macos-latest | pinned `1.151.1` | Yes | Real window on macOS. The first hosted run hung with no test output; the launcher now passes a mock keychain and no GPU there (see below) |
 | windows-latest | pinned `1.151.1` | Yes | Real window; the fake CLI goes through `claude.cmd`; green on the first hosted run |
-| ubuntu-latest, under `xvfb-run -a` | `1.94.0`, the floor (`engines.vscode`) | Yes | Keeps the stated minimum true: the whole suite passed on it twice on 2026-12-21 (see [The floor](#the-floor-vs-code-194)) |
+| ubuntu-latest, under `xvfb-run -a` | `1.94.0`, the floor (`engines.vscode`) | Yes | Keeps the stated minimum true: the whole suite passed on it twice on 2026-12-21 (see [The floor](#the-floor-vs-code-1940)) |
 | ubuntu-latest | `stable` | No | One extra leg, about 2 minutes: early warning that a VS Code upgrade will break a selector |
 
 Choices and their reasons:
 
 - **Pinned build for the macOS and Windows legs, plus one Linux leg on the floor (`1.94.0`).** The suite reads VS Code's own DOM and
-  runs in the extension host; since 2026-12-21 it also runs on the `engines` minimum (see [The floor](#the-floor-vs-code-194)), so the
+  runs in the extension host; since 2026-12-21 it also runs on the `engines` minimum (see [The floor](#the-floor-vs-code-1940)), so the
   claim "VS Code 1.94 or newer" is tested, not assumed. Versions between the floor and the pinned build are not run one by one.
 - **`stable` leg on Linux only**, because the cost is one more download (about 350 MB, not cached since it moves) and about two minutes.
   The pinned version lives in `test/e2e/version.js`; CI reads it from there, so a bump is one edit.
 - **The three pinned legs block** (Familiar is verified on all three operating systems); only the moving `stable` leg does not.
-- **Hangs fail fast.** Every step has a bound: the E2E CI step 15 minutes, the whole run 12, the suite 5 (`FAMILIAR_E2E_SUITE_WATCHDOG_MS`
+- **Hangs fail fast.** Every step has a bound: the E2E CI step 15 minutes (18 on macOS and Windows), the whole run 20, the suite 13 (`FAMILIAR_E2E_SUITE_WATCHDOG_MS`
   shortens it to see the report), the reload check 3, the VS Code download 8, each DevTools call and each activation step in the suite.
   A hung suite prints `progress.log` (one line per stage), saves `hung-window.png`, asks the window to quit and exits 1; the run
   folder is uploaded. The first hosted macOS run printed nothing after the extension host started and ended in the 25 minute

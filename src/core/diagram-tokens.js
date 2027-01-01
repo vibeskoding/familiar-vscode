@@ -48,6 +48,8 @@ const SIZES = Object.freeze({
   'dg-gantt-right': '10.6px',
   // The one line above a box that holds the source or an error: the box's own side padding (ours).
   'dg-side-pad': '12px',
+  // The height of an HTML page shown in a reply; the page scrolls inside it.
+  'dg-frame-height': '320px',
   // ---- The separate panel (ours) ----
   'dgv-bar-gap': '4px',
   'dgv-bar-pad': '6px',

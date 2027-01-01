@@ -29,6 +29,7 @@ const ids = require('./ids');
 const probes = require('./input-probe');
 const { boxHolds } = require('./prompt-box');
 const { isAnswerFrame } = require('./answer-keys');
+const { startsTurn } = require('./input-commands');
 const { DeliveryTracker, STATES, drainMs } = require('./input-delivery');
 const { Deliveries, sourcesOf, sourceAt, commandKey, commandFate, isQueued, showsCopy } = require('./delivery-match');
 
@@ -64,7 +65,18 @@ const POLL_MS = 100;
 const CLEAR_SETTLE_MS = 50;
 const DIALOG_WAIT_MS = 3000;
 const DIALOG_POLL_MS = 150;
+/** The plugin panel is on the screen this long after its keys at most; each look at the screen is an attach of its own. */
+const PANEL_SHOWS_MS = 4000;
+/** The CLI takes a click on the same cell within 400 ms of the last one for a double click and drops it (2.1.357, 2027-01-01). */
+const CLICK_GAP_MS = 500;
+/**
+ * True when the CLI says that the session's process is idle: no turn and no agent of it runs. Only then is anything clicked. A click chooses the
+ * option of a permission dialog it lands on, also beside its words (CLI 2.1.357, 2027-01-01), and only work can open one under the click.
+ */
+const isAtRest = ({ row }) => Boolean(row) && row.status === 'idle';
 const STEP_POLL_MS = 500;
+/** How long after a message the listing may still not show the turn it started. */
+const TURN_SHOWS_MS = 8000;
 /** The bound of a terminal step: the user may take this long over a dialog. */
 const STEP_MAX_MS = 10 * 60 * 1000;
 const STOP_RETRY_MS = 1000;
@@ -101,6 +113,8 @@ const STEP_BACKOFF_MS = 2000;
 const QUEUED_DIALOG_LOOKS = 2;
 const refused = (reason) => ({ status: 'refused', reason });
 const CANCELLED = Object.freeze({ cancelled: true });
+/** Without a lock across processes: this window alone walks. */
+const OWN_LOCK = async () => async () => undefined;
 
 class InputChannel {
   /**
@@ -115,11 +129,16 @@ class InputChannel {
    * at once instead of opening one (audit R2); it goes when the turn has ended. Off, the terminal goes with the last operation.
    * `showAttach({ sessionId, jobId, cwd, row })` shows the user's own attach of the job (a terminal at the size of the editor's terminal, which
    * follows it) and resolves `{ isClosed() }`, or undefined when none opened; without it the hidden attach itself is shown.
+   * `acquireWalkLock(sessionId)` is the lock of a mode walk across windows (core/lock.js): a release function, or undefined while another holds it.
    * `sleep(ms)`, `now()` and `timers` are test seams.
    */
   constructor({ openTerminal, probe, agentRow, jobNeeds, checkText = async () => ({ ok: true }), readBox = async () => undefined, onDelivery = () => {}, onDrawn = () => {}, onStep = () => {}, showAttach, now = Date.now,
-    keepWhileWorking = false, sleep, timers = { set: setTimeout, clear: clearTimeout } }) {
-    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, readBox, onDelivery, onDrawn, onStep, showAttach };
+    acquireWalkLock = OWN_LOCK, keepWhileWorking = false, sleep, timers = { set: setTimeout, clear: clearTimeout } }) {
+    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, readBox, onDelivery, onDrawn, onStep, showAttach, acquireWalkLock };
+    /** When something that starts a turn was last typed into each session. */
+    this.typedAt = new Map();
+    /** How many walks of each session ended in a mode that may be looser than asked. */
+    this.strays = new Map();
     this.now = now;
     this.timers = timers;
     this.sleeping = new Set();
@@ -129,6 +148,8 @@ class InputChannel {
     this.sessions = new Map();
     this.chains = new Map();
     this.opening = new Map();
+    /** The sessions in which a plugin's button is being pressed. */
+    this.pressing = new Set();
     this.holds = new Map();
     this.rewinding = new Set();
     /** What each session's transcript holds of the messages sent from here (delivery-match.js), and the ids of the inputs its page was given. */
@@ -208,6 +229,36 @@ class InputChannel {
       if (this.chains.get(sessionId) === next) this.chains.delete(sessionId);
     });
     return next;
+  }
+
+  /**
+   * Run `task(job)` as one write of the session: in its chain, so that nothing else of this window enters between two of its key presses, and under
+   * the walk lock, tried once and not waited for. Resolves what `task` resolves, `{ status: 'locked' }` while another window walks, or
+   * `{ status: 'failed' }` when it threw or did not end within `maxMs`; then `job.cancelled` is set, and `task` presses nothing more.
+   */
+  exclusive(sessionId, task, maxMs) {
+    return this.using(sessionId, () => this.serial(sessionId, async () => {
+      const release = await this.deps.acquireWalkLock(sessionId);
+      if (!release) return { status: 'locked' };
+      try {
+        const result = await this.bounded(task, maxMs);
+        // What waits behind such a walk was sent for another mode: it comes back as Not sent, once.
+        if (result.mayBeLooser || result.status === 'failed') this.strays.set(sessionId, (this.strays.get(sessionId) || 0) + 1);
+        return result;
+      } finally {
+        await release();
+      }
+    }));
+  }
+
+  /**
+   * True while a message just typed may still be starting its turn, which the listing shows only after a moment: until the end of that turn is
+   * on record, for TURN_SHOWS_MS at most. A transcript that cannot be read says nothing, so it counts. O(records).
+   */
+  async turnStarting(sessionId) {
+    const at = this.typedAt.get(sessionId);
+    if (at === undefined || this.now() - at >= TURN_SHOWS_MS) return false;
+    return !probes.turnEndedSince(await this.records(sessionId), at);
   }
 
   /** Race `promise` against `ms`: rejects with a timeout error (the timer is always cleared; `dispose` rejects what is left). O(1). */
@@ -496,6 +547,7 @@ class InputChannel {
   }
 
   async sendTracked(sessionId, { parts, text, clientId, answer, ticket }) {
+    const strays = this.strays.get(sessionId);
     const verdict = await this.within(Promise.resolve(this.deps.checkText(sessionId, text)), ROW_MS);
     // /exit and /quit mean "leave": the panel closes its tab and the session keeps running. They are never typed (typed, they would detach the hidden terminal).
     if (verdict.cls === 'detach') return { status: 'detach' };
@@ -506,6 +558,7 @@ class InputChannel {
     let terminal;
     let wrote = false;
     const run = () => this.bounded(async (job) => {
+      if (this.strays.get(sessionId) !== strays) return { status: 'failed', reason: 'looser' };
       this.delivery.begin(ticket);
       const stillWanted = () => {
         if (job.cancelled || this.delivery.lapsed(ticket)) throw CANCELLED;
@@ -541,7 +594,7 @@ class InputChannel {
       const box = left.length && !this.alreadySeen(clientId) ? await this.emptyBox(sessionId, put, left) : 'empty';
       if ((box === 'waiting' || box === 'draft') && !this.alreadySeen(clientId)) return refused(box);
       const stoppedHere = this.stopped.has(sessionId);
-      const { dialogOpen, ...sent } = await this.deliver(sessionId, got, { parts, text, clientId, command, dialog }, put);
+      const { dialogOpen, ...sent } = await this.deliver(sessionId, got, { parts, text, clientId, command, dialog, turn: startsTurn(verdict) }, put);
       // During a turn nothing is left there as a rule: a look that failed is worth a word only after a Stop from here.
       if (box === 'unread' && (stoppedHere || !turnRunning(got.row))) sent.boxUnread = true;
       // Any command that was seen to open a dialog, and a dialog-class command (or /add-dir) whose dialog may still be coming.
@@ -632,7 +685,7 @@ class InputChannel {
     return Boolean(clientId) && !this.delivery.get(clientId);
   }
 
-  async deliver(sessionId, { entry, row }, { parts, text, clientId, command, dialog }, put) {
+  async deliver(sessionId, { entry, row }, { parts, text, clientId, command, dialog, turn }, put) {
     // Background agents that go on after the turn do not count: the CLI is at its prompt and takes the message at once.
     const queued = turnRunning(row);
     // Seen meanwhile, in the copy an earlier try typed: a second one would enter it twice.
@@ -645,6 +698,7 @@ class InputChannel {
     entry.command = undefined;
     entry.screen = command ? text.split(/\s/, 1)[0] : undefined;
     for (const part of parts) put(part);
+    if (turn) this.typedAt.set(sessionId, sentAt);
     let how = false;
     const taken = async () => {
       how = await (clientId && !command ? this.messageTaken(sessionId, { text, clientId }, sentAt) : this.taken(sessionId, sentAt, command));
@@ -803,6 +857,7 @@ class InputChannel {
 
   /** The session is gone, or its chat goes on under another id: what its transcript held is not asked for again. */
   leave(sessionId) {
+    this.typedAt.delete(sessionId);
     this.ledgers.delete(sessionId);
     this.given.delete(sessionId);
   }
@@ -973,15 +1028,17 @@ class InputChannel {
    * the next prompt, `claude agents --json` and `claude logs` show none), so the caller treats the mode as unknown afterwards and never
    * presses again from the same reading. Resolves `sent`, `noLive` or `failed`.
    */
-  pressMode(sessionId) {
-    return this.using(sessionId, () => this.pressHeld(sessionId).catch(() => 'failed'));
+  pressMode(sessionId, wanted = () => true) {
+    return this.using(sessionId, () => this.pressHeld(sessionId, wanted).catch(() => 'failed'));
   }
 
-  async pressHeld(sessionId) {
+  async pressHeld(sessionId, wanted) {
     const got = await this.ensure(sessionId, { refuseWaiting: true });
     if (got.error === 'waiting') return 'waiting';
     if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
     if (isWaiting(await this.row(sessionId, BEFORE_WRITE))) return 'waiting';
+    // The walk may have run out of time while the terminal was opened.
+    if (!wanted()) return 'failed';
     this.write(got.entry, frames.KEYS.cycleMode);
     await this.sleep(FLUSH_MS);
     return 'sent';
@@ -1076,6 +1133,72 @@ class InputChannel {
       this.write(got.entry, frames.KEYS.escape);
       await this.until(async () => !isOpen(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS })), STOP_RETRY_MS, DIALOG_POLL_MS);
     }
+  }
+
+  // ---------- the plugin panel ----------
+
+  /**
+   * Show the plugin panel the user hid in the CLI, on a click of the user. `look()` is one read of the screen: what plugin-panel.js reads there,
+   * undefined where it cannot be read. The CLI's two keys (also while a turn runs) hide a panel that shows, so they are written once, and only
+   * while the look right before them finds the CLI's own "hidden" row with those keys on it (`shut: 'keys'`). On a dialog they do nothing. Where
+   * the row names others it is clicked, in a session at rest (`isAtRest`). The row stands above the input box, which no dialog shows. Resolves
+   * `{ result, panel? }`: `shown` (also when it was shown already), `waiting`, `working`, `noLive`, `unconfirmed` or `failed`. At most one
+   * write. CLI 2.1.348 and 2.1.357, 2027-01-01.
+   */
+  showPanel(sessionId, look) {
+    return this.onPanel(sessionId, async (entry, row) => {
+      let panel = await look();
+      if (panel === undefined) return { result: 'failed' };
+      if (!panel || !panel.shut) return { result: 'shown', panel };
+      if (panel.shut !== 'keys' && !isAtRest(row)) return { result: 'working', panel };
+      if (panel.shut !== 'keys' && !panel.at) return { result: 'failed', panel };
+      this.write(entry, panel.shut === 'keys' ? frames.KEYS.pluginPanel : frames.clickAt(panel.at));
+      const shown = await this.until(async () => {
+        panel = await look();
+        return panel !== undefined && !(panel && panel.shut);
+      }, PANEL_SHOWS_MS, DIALOG_POLL_MS);
+      return shown ? { result: 'shown', panel } : { result: 'unconfirmed' };
+    });
+  }
+
+  /**
+   * Press a button a plugin drew, on a click of the user: one click on the cell where the look right before it finds that button. `look()` is one
+   * read of the screen, `{ panel, button }` with the cell of the button (null where no clicks are taken), undefined where it cannot be read. Resolves `{ result, panel? }`:
+   * `pressed`, `gone` (the panel is not the one the user saw), `busy` (another press is on its way: a second one could answer what comes
+   * next), `working` (see `isAtRest`), `waiting`, `noLive` or `failed`. One write.
+   */
+  async pressPanel(sessionId, look) {
+    if (this.pressing.has(sessionId)) return { result: 'busy' };
+    this.pressing.add(sessionId);
+    try {
+      return await this.onPanel(sessionId, (entry, row) => (isAtRest(row) ? this.pressHeldButton(entry, look) : { result: 'working' }));
+    } finally {
+      this.pressing.delete(sessionId);
+    }
+  }
+
+  async pressHeldButton(entry, look) {
+    const seen = await look();
+    if (!seen || seen.button === null) return { result: 'failed' };
+    if (!seen.button) return { result: 'gone', panel: seen.panel };
+    this.write(entry, frames.clickAt(seen.button));
+    await this.sleep(CLICK_GAP_MS);
+    const after = await look();
+    return { result: 'pressed', panel: after && after.panel };
+  }
+
+  /** `act(entry, row)` in the session's turn, with its terminal there and nothing waiting for an answer. */
+  onPanel(sessionId, act) {
+    const held = async () => {
+      const got = await this.ensure(sessionId, { refuseWaiting: true });
+      if (got.error) return { result: ['waiting', 'noLive'].includes(got.error) ? got.error : 'failed' };
+      const row = await this.row(sessionId, BEFORE_WRITE);
+      if (!row) return { result: 'noLive' };
+      const needs = await this.within(this.deps.jobNeeds(row.jobId), ROW_MS);
+      if (isWaiting(row) || String(needs || '').startsWith('approve ')) return { result: 'waiting' };
+      return act(got.entry, row);
+    };
+    return this.using(sessionId, () => this.serial(sessionId, () => held().catch(() => ({ result: 'failed' }))));
   }
 
   // ---------- dialogs and folders ----------

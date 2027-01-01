@@ -42,8 +42,9 @@ async function shown(t, file) {
   assert.equal(await t.panels.preview.openFile(file), true, file);
   const [panel] = tabs(t);
   if (!tab) panel.send({ type: 'ready' });
-  await waitFor(() => panel.webview.posted.length > count, 'the content');
-  return panel.webview.posted.at(-1);
+  const content = () => panel.webview.posted.slice(count).find((m) => m.type === 'show');
+  await waitFor(content, 'the content');
+  return content();
 }
 
 test('.drawio and .excalidraw files are shown with their text', async () => {
@@ -72,8 +73,9 @@ test('an export is drawn as draw.io when it has several pages or nothing else sh
     // A one-page SVG is a picture already: the picture format draws draw.io's own rendering.
     const one = await shown(t, write('o.drawio.svg', svgExport(drawio.PLAIN)));
     assert.equal(one.lang, '');
-    // A one-page PNG is binary: the editor's own image view shows it.
-    assert.equal(await t.panels.preview.openFile(write('o.drawio.png', pngExport(drawio.PLAIN))), false);
+    // A one-page PNG is a picture already: it is shown as one.
+    const flat = await shown(t, write('o.drawio.png', pngExport(drawio.PLAIN)));
+    assert.deepEqual([flat.lang, flat.url.slice(0, 22)], ['', 'data:image/png;base64,']);
     assert.equal(await t.panels.preview.openFile(write('plain.drawio.png', 'not\0a png')), false);
   } finally {
     t.cleanup();

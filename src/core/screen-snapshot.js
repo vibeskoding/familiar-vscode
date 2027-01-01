@@ -18,11 +18,11 @@ class ScreenLook extends AttachScreen {
 
   render() {
     this.timer = undefined;
-    if (this.stopped) return;
+    if (this.stopped || this.isMidFrame()) return;
     let found;
     try {
       const { rows, cols } = readScreen(this.term);
-      found = this.match(rows, cols);
+      found = this.match(rows, cols, this.term);
     } catch {
       this.end();
       return;
@@ -32,7 +32,7 @@ class ScreenLook extends AttachScreen {
 }
 
 /**
- * Attach with `launch` (stream-launch.js) and resolve the first value `match(rows, cols)` returns that is not undefined, or undefined when
+ * Attach with `launch` (stream-launch.js) and resolve the first value `match(rows, cols, term)` returns that is not undefined, or undefined when
  * none came within `waitMs`. `Terminal` is that of @xterm/headless (src/core loads no package). Never rejects.
  */
 function lookAtScreen({ launch, Terminal, cwd, match, spawn, waitMs = LOOK_MS }) {

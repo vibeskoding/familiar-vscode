@@ -365,12 +365,19 @@ body.vscode-high-contrast :is(.bubble, .agt-prompt, .agt-trace-prompt) {
   --dock-floor-chips: 0px;
   --dock-floor-shell: 0px;
   --dock-floor-size: 0px;
-  max-height: min(calc(100% - var(--familiar-hdr-h, var(--familiar-header-height))), max(min(var(--familiar-dock-max-share), calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-dock-tx-min))), calc(var(--familiar-dock-floor) + var(--dock-floor-cards) + var(--dock-floor-bar) + var(--dock-floor-chips) + var(--dock-floor-shell) + var(--dock-floor-size))));
+  --dock-floor-plugin: 0px;
+  max-height: min(calc(100% - var(--familiar-hdr-h, var(--familiar-header-height))), max(min(var(--familiar-dock-max-share), calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-dock-tx-min))), calc(var(--familiar-dock-floor) + var(--dock-floor-cards) + var(--dock-floor-bar) + var(--dock-floor-chips) + var(--dock-floor-shell) + var(--dock-floor-size) + var(--dock-floor-plugin))));
   background: var(--familiar-bg);
 }
 
 .dock:has(.crd-card) {
   --dock-floor-cards: calc(var(--familiar-crd-min-height) + var(--familiar-crd-gap));
+}
+
+/* A plan that waits gets more of the panel than another request, so its answers are on screen in a narrow or a short one: while it waits the
+   dock may take everything under the header, with no strip of the transcript kept. */
+.dock:has(.crd-card[data-kind="plan"]) {
+  max-height: calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)));
 }
 
 .dock:has(.cmp-chip-item) {
@@ -415,6 +422,11 @@ body.vscode-high-contrast :is(.bubble, .agt-prompt, .agt-trace-prompt) {
 
 .dock > .composer-region {
   flex: 0 1 auto;
+}
+
+/* The plugin tray (composer.css) keeps two lines while it shows, which the floor counts. */
+.dock:has(.plg:not([hidden])) {
+  --dock-floor-plugin: var(--familiar-cmp-plg-min);
 }
 
 .dock::before {
@@ -1324,6 +1336,17 @@ code {
 .smn-item:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
   outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+/* The shortcut at the end of an item's row. */
+.smn-key {
+  float: inline-end;
+  margin-inline-start: var(--familiar-ui-row-pad-x);
+  color: var(--familiar-muted);
+}
+
+.smn-key[hidden] {
+  display: none;
 }
 
 .smn-item[aria-disabled="true"] {

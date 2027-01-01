@@ -32,7 +32,7 @@ function closingKey(content) {
 /**
  * Give each entry of a run its `fold` `{ first, earlier }`: `first` is the entry the run starts with (the same for all), `earlier` how many lines the
  * latest one stands for, 0 on the lines it hides. `roleOf(entry)` says what an entry is here: `{ wake: true }` a task notification, `{ quiet: true }`
- * thinking and reading calls, `{ key }` a closing line, anything else ends the run. One pass from `from`, where no run is under way.
+ * thinking and reading calls, `{ key }` a closing line, `{ aside: true }` a line that changes nothing (a plugin's), anything else ends the run. One pass from `from`, where no run is under way.
  */
 function markFolds(entries, from, roleOf) {
   let run = [];
@@ -52,6 +52,7 @@ function markFolds(entries, from, roleOf) {
   };
   for (let i = from; i < entries.length; i += 1) {
     const role = roleOf(entries[i]);
+    if (role.aside) continue;
     if (role.wake) {
       endWake();
       wake = {};

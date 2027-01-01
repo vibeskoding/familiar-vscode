@@ -8,6 +8,7 @@ const os = require('os');
 const vscode = require('vscode');
 const { Terminal } = require('@xterm/headless');
 const { host, ids, model, sources } = require('../core');
+const loginEnv = require('../core/login-env');
 const { CommandRegistry, check } = require('../core/input-commands');
 const { commandStamp } = require('../core/command-stamp');
 const { InputChannel } = require('../core/input-channel');
@@ -18,6 +19,7 @@ const { modeReader } = require('../core/mode-screen');
 const { lookAtScreen } = require('../core/screen-snapshot');
 const { driveRewind, rewindScreen } = require('../core/rewind-screen');
 const { boxText } = require('../core/prompt-box');
+const { readPanel, buttonAt } = require('../core/plugin-panel');
 const { closableScreen } = require('../core/cli-screens');
 const probes = require('../core/input-probe');
 const { sessionScreen } = require('../core/session-screen');
@@ -31,10 +33,13 @@ const panelTrust = require('../core/panel-trust');
 const sessionState = require('../core/session-state');
 const { RecordTail } = require('../core/record-tail');
 const { locateTranscript } = require('../core/panel-follow');
+const lock = require('../core/lock');
 const { readLines } = require('../core/util');
 const { isTrusted, requireTrust } = require('./cli');
 
 const TERMINAL_NAME = 'Familiar input';
+/** The outcomes of a send after which the message is on its way. */
+const WENT_OUT = new Set(['sent', 'queued', 'unconfirmed']);
 const TAIL_BYTES = 262144;
 /** A line of a transcript that may be an input or a queue entry holds one of these. */
 const INPUT_MARKS = ['"user"', '"queued_command"', '"local_command"', '"queue-operation"'];
@@ -133,14 +138,16 @@ function closedOnResize(channelTerminal, jobId, size, sizeNow, everyMs) {
 class PanelInput {
   /**
    * `claudePath()` returns the program; `agents` is the `AgentsSource`; `configDir` the CLI's config folder; `onDelivery(sessionId, clientId,
-   * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels; `showAttach(target)` opens the user's own attach terminal (core/input-channel.js). `runner`, `openTerminal`, `platform`, `sizeOf` and `sizeWatchMs` are test seams.
+   * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels; `showAttach(target)` opens the user's own attach terminal (core/input-channel.js). `beforeAttach(args, cwd)` runs before an attach, which wakes a job that has no process. `runner`, `openTerminal`, `platform`, `sizeOf` and `sizeWatchMs` are test seams.
    */
-  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onDrawn, onStep, showAttach, runner = host.run, openTerminal, platform = process.platform, sizeOf = sessionSize, sizeWatchMs = SIZE_WATCH_MS }) {
+  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], beforeAttach = async () => undefined, cliVersion = () => undefined, onDelivery, onDrawn, onStep, showAttach, runner = host.run, openTerminal, platform = process.platform, sizeOf = sessionSize, sizeWatchMs = SIZE_WATCH_MS,
+    acquireWalkLock = (sessionId) => lock.acquire(sessionId, { dir: `${lock.defaultDir()}-walk` }) }) {
     this.life = life;
     this.claudePath = claudePath;
     this.agents = agents;
     this.configDir = configDir;
     this.folders = folders;
+    this.beforeAttach = beforeAttach;
     this.platform = platform;
     this.sizeOf = sizeOf;
     this.sizeWatchMs = sizeWatchMs;
@@ -168,6 +175,7 @@ class PanelInput {
       onDrawn,
       onStep,
       showAttach,
+      acquireWalkLock,
     });
     const records = (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS });
     this.openCalls = new OpenCalls({ locate: (sessionId) => this.locate(sessionId) });
@@ -220,6 +228,7 @@ class PanelInput {
   /** The attached, hidden terminal of a job. Refused in Restricted Mode (a terminal runs the CLI in a folder). */
   async open({ jobId, cwd }) {
     if (!ids.isJobId(jobId) || !requireTrust('Typing into a session')) throw new Error('the session cannot be attached');
+    await this.beforeAttach(['attach', jobId], cwd);
     const plan = await host.spawnPlan(this.claudePath(), ['attach', jobId]);
     const sized = this.platform !== 'win32';
     const size = sized ? await this.attachSize(jobId) : undefined;
@@ -229,7 +238,7 @@ class PanelInput {
     // The watch starts right before the terminal, so the attach's own file is the first new one; it never fails the open.
     const signal = await watchAttachReady(this.configDir).catch(() => undefined);
     const terminal = vscode.window.createTerminal({
-      name: TERMINAL_NAME, shellPath: launch.file, shellArgs: launch.args, env: launch.env, cwd: folder, hideFromUser: true, isTransient: true,
+      name: TERMINAL_NAME, shellPath: launch.file, shellArgs: launch.args, env: loginEnv.terminalEnv(launch.env), cwd: folder, hideFromUser: true, isTransient: true,
     });
     const attached = wrap(terminal, this.closed, signal);
     return sized ? closedOnResize(attached, jobId, size, () => this.attachSize(jobId), this.sizeWatchMs) : attached;
@@ -300,8 +309,15 @@ class PanelInput {
     return check(text);
   }
 
+  /** `held` (login-held.js) says in the chat when the session a message went to still has a removed login. */
+  useLoginNotice(held) {
+    this.loginHeld = held;
+  }
+
   async send(sessionId, text, options) {
     const result = await this.channel.send(sessionId, text, options);
+    // Not waited for: no message is held back for the look at its login.
+    if (this.loginHeld && WENT_OUT.has(result.status)) this.loginHeld.tell(sessionId);
     // These commands change the list of commands: read it again next time.
     if (/^\s*\/(reload-skills|reload-plugins|add-dir)\b/.test(text)) this.registry.byFolder.clear();
     return result;
@@ -366,8 +382,17 @@ class PanelInput {
     return this.channel.retry(clientId);
   }
 
-  pressMode(sessionId) {
-    return this.channel.pressMode(sessionId);
+  pressMode(sessionId, wanted) {
+    return this.channel.pressMode(sessionId, wanted);
+  }
+
+  /** Run `task` as one write of the session (input-channel.js `exclusive`). */
+  exclusive(sessionId, task, maxMs) {
+    return this.channel.exclusive(sessionId, task, maxMs);
+  }
+
+  turnStarting(sessionId) {
+    return this.channel.turnStarting(sessionId);
   }
 
   modeScreenSupported() {
@@ -377,6 +402,25 @@ class PanelInput {
   /** The permission mode on the session's screen, or undefined. */
   screenMode(sessionId) {
     return this.modes.read(sessionId);
+  }
+
+  /** The plugin panel as one read of the session's screen shows it (plugin-panel.js `readPanel`), undefined where it cannot be read. */
+  screenPluginPanel(sessionId) {
+    return this.boxScreen(sessionId, () => (rows, _cols, term) => readPanel(rows, term)).catch(() => undefined);
+  }
+
+  /** Show the plugin panel that was hidden in the CLI (input-channel.js `showPanel`). Where no screen can be read, nothing is written. */
+  showPluginPanel(sessionId) {
+    return this.channel.showPanel(sessionId, () => this.screenPluginPanel(sessionId));
+  }
+
+  /** Press the `n`-th button named `label` that a plugin drew, while its panel still says what the user saw (`sign`; input-channel.js `pressPanel`). */
+  pressPluginButton(sessionId, { label, n, sign }) {
+    const match = (rows, _cols, term) => {
+      const panel = readPanel(rows, term);
+      return panel === undefined ? undefined : { panel, button: panel && panel.sign === sign ? buttonAt(rows, term, label, n) : undefined };
+    };
+    return this.channel.pressPanel(sessionId, () => this.boxScreen(sessionId, () => match).catch(() => undefined));
   }
 
   addDir(sessionId, folder) {

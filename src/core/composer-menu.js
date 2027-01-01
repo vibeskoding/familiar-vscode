@@ -79,7 +79,7 @@ function find(id) {
 
 /**
  * The menu as the page draws it: `[{ id, label, rows: [{ id, icon, label, hint, value, state, local }] }]`. `handled` is a Set of event names
- * whose epic exists; `facts` is `{ agents, runs, model, effort, live, working, readOnly, drift }`. Every command of the table is one the input
+ * whose epic exists; `facts` is `{ agents, runs, model, effort, live, working, readOnly, drift, planUsage }` (`planUsage`: the last known figure of the plan limits, or ''). Every command of the table is one the input
  * channel may send (input-commands.js), so a command row is always enabled except Compact, which follows the reasons of FC-CMP-14 and shows
  * the reason as its hint; an event row nobody handles is disabled with "Coming soon". O(rows).
  */
@@ -121,6 +121,7 @@ function rowOf(def, { handled, facts }) {
   if (def.action.note) return { ...row, state: 'note' };
   if (def.action.local) row.local = def.action.local;
   if (def.id === 'model') row.value = facts.model || '';
+  if (def.id === 'usage') row.value = facts.planUsage || '';
   if (def.id === 'effort') row.label = facts.effort ? copy('menu.effort', { level: copy(`cmp.effort.${facts.effort}`) }) : copy('cmp.effort');
   if (def.id === 'agents' && facts.agents > 0) row.value = String(facts.agents);
   if (def.id === 'digest' && facts.digest > 0) row.value = String(facts.digest);

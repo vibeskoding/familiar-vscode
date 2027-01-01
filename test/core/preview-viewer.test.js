@@ -8,8 +8,8 @@ const protocol = require('../../src/core/panel-protocol');
 const { copy } = require('../../src/core/panel-copy');
 
 test('markup, programs, scripts and plain text are source only, whatever the case of the extension', () => {
-  for (const name of ['a.html', 'A.HTM', 'x.js', 'x.mjs', 'x.ts', 'main.go', 'run.py', 'do.sh', 'do.bash', 'x.ps1', 'notes.txt', 'build.log', 'dir/p.tsx']) assert.equal(isSourceOnly(name), true, name);
-  for (const name of ['a.mmd', 'a.drawio', 'a.csv', 'a.svg', 'a.json', 'README', '.html', 'a.html.mmd', '']) assert.equal(isSourceOnly(name), false, name);
+  for (const name of ['x.js', 'x.mjs', 'x.ts', 'main.go', 'run.py', 'do.sh', 'do.bash', 'x.ps1', 'notes.txt', 'build.log', 'dir/p.tsx']) assert.equal(isSourceOnly(name), true, name);
+  for (const name of ['a.mmd', 'a.drawio', 'a.csv', 'a.svg', 'a.json', 'README', '.html', 'a.html.mmd', 'a.html', 'A.HTM', '']) assert.equal(isSourceOnly(name), false, name);
 });
 
 test('a preview file path is absolute, local and free of control characters', () => {

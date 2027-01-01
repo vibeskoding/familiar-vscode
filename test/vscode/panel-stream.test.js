@@ -323,3 +323,223 @@ test('the size of the session\'s terminal is read at most 12 times a minute: eac
   assert.ok(stream.sizeMs >= 5000);
   stream.dispose();
 });
+
+const said = (text) => ({ counts: [], text });
+const PANEL = Object.freeze({ blocks: [{ kind: 'drawn', text: '1/6 · 16%' }], brief: said('1/6 · 16%') });
+const panels = (s) => s.posts.filter((p) => p.type === 'transcript.pluginPanel').map((p) => p.brief?.text ?? '');
+
+/** A tab with a reader that has read a plugin panel. */
+async function panelled(options) {
+  const s = setup({ version: '2.1.357', ...options });
+  const e = s.entry();
+  e.state.sessionId = 'one';
+  s.stream.sync(e);
+  await wait(5);
+  s.readers[0].onPanel(PANEL);
+  return { ...s, e };
+}
+
+test('a plugin panel reaches the page when it changes, and goes only when two reads in a row show none', async () => {
+  const s = await panelled();
+  s.readers[0].onPanel({ ...PANEL });
+  s.readers[0].onPanel(null);
+  s.readers[0].onPanel(PANEL);
+  s.readers[0].onPanel(null);
+  assert.deepEqual(panels(s), ['1/6 · 16%']);
+  s.readers[0].onPanel(null);
+  assert.deepEqual([panels(s), s.e.pluginPanel], [['1/6 · 16%', ''], undefined]);
+});
+
+test('the plugin panel stays when the turn ends, and a later reader that sees none takes it away', async () => {
+  const s = await panelled();
+  s.e.working = false;
+  s.stream.sync(s.e);
+  assert.deepEqual([s.running().length, panels(s)], [0, ['1/6 · 16%']]);
+  s.e.working = true;
+  s.stream.sync(s.e);
+  await wait(5);
+  assert.deepEqual(panels(s), ['1/6 · 16%']);
+  s.readers[1].onPanel(null);
+  s.readers[1].onPanel(null);
+  assert.deepEqual(panels(s), ['1/6 · 16%', '']);
+});
+
+test('the plugin panel goes with its session, its job, its process, the login and the switch of the live reply', async () => {
+  const changes = [
+    (s) => { s.e.state.sessionId = 'two'; },
+    (s) => { s.e.state.jobId = 'fff999'; },
+    (s) => { s.e.live = false; },
+    (s) => { s.pid = 43; },
+    (s) => { s.state.enabled = false; },
+  ];
+  for (const change of changes) {
+    let pid = 42;
+    const s = await panelled({ pidOf: () => pid });
+    const holder = { e: s.e, state: s.state, set pid(value) { pid = value; } };
+    change(holder);
+    s.stream.sync(s.e);
+    assert.deepEqual([panels(s), s.e.pluginPanel], [['1/6 · 16%', ''], undefined], String(change));
+  }
+  let login = 'a';
+  const s = await panelled({ loginStamp: async () => login });
+  s.e.working = false;
+  s.stream.sync(s.e);
+  login = 'b';
+  s.e.working = true;
+  s.stream.sync(s.e);
+  await wait(5);
+  assert.deepEqual(panels(s), ['1/6 · 16%', '']);
+});
+
+test('on a CLI version not tested yet, and from a stopped reader, there is no plugin panel', async () => {
+  const s = setup({ version: '9.9.9' });
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(5);
+  s.readers[0].onPanel(PANEL);
+  assert.deepEqual([panels(s), e.pluginPanel], [[], undefined]);
+  const stopped = await panelled();
+  stopped.stream.drop(stopped.e);
+  stopped.readers[0].onPanel({ ...PANEL, brief: said('late') });
+  assert.deepEqual([panels(stopped), stopped.e.pluginPanel], [['1/6 · 16%'], undefined]);
+});
+
+test('the fold of the plugin panel is kept for every chat', async () => {
+  const kept = new Map();
+  const memento = { get: (key) => kept.get(key), update: async (key, value) => { kept.set(key, value); } };
+  const s = await panelled({ memento });
+  assert.equal(s.posts.at(-1).folded, false);
+  await s.stream.fold(true);
+  assert.equal(s.posts.at(-1).folded, true);
+  const again = await panelled({ memento });
+  assert.equal(again.posts.at(-1).folded, true);
+});
+
+/** A tab of a session at rest, and a host whose one read of the screen answers `answer()`. */
+function resting({ answer = async () => PANEL, ...options } = {}) {
+  const reads = [];
+  const s = setup({ version: '2.1.357', look: async (sessionId) => { reads.push(sessionId); return answer(); }, ...options });
+  const e = s.entry();
+  Object.assign(e, { working: false, live: true });
+  e.state.sessionId = 'one';
+  return { ...s, e, reads };
+}
+
+const SHUT = { blocks: [], shut: 'keys' };
+const lastOf = (s) => { const { blocks, shut, opening, folded } = s.posts.at(-1); return [blocks.length, shut, opening, folded]; };
+
+test('a panel the CLI hides is shown there by the button, again and again; the page is told while it is on its way', async () => {
+  let now = SHUT;
+  const shows = [];
+  const refused = [];
+  const s = resting({ answer: async () => now, show: async (sessionId) => { shows.push([sessionId, lastOf(s)]); now = PANEL; return { result: 'shown', panel: PANEL }; }, refused: (e, result) => refused.push(result) });
+  for (let i = 1; i <= 3; i += 1) {
+    now = SHUT;
+    await s.stream.lookOnce(s.e);
+    assert.deepEqual(lastOf(s), [0, true, undefined, false]);
+    await s.stream.fold(false, s.e);
+    assert.deepEqual(lastOf(s), [PANEL.blocks.length, undefined, undefined, false]);
+    assert.deepEqual([shows.length, shows.at(-1)], [i, ['one', [0, true, true, false]]]);
+  }
+  // Shown in the CLI, the button only folds and opens the tray here; a session at rest is read again, because what is known of it may be old.
+  const reads = s.reads.length;
+  await s.stream.fold(true, s.e);
+  assert.equal(s.reads.length, reads);
+  await s.stream.fold(false, s.e);
+  assert.deepEqual([shows.length, s.reads.length, refused], [3, reads + 1, []]);
+});
+
+test('a panel that could not be shown says why and the button is back; a second press meanwhile does nothing', async () => {
+  let free;
+  const refused = [];
+  let shows = 0;
+  const s = resting({ answer: async () => SHUT, show: () => { shows += 1; return new Promise((resolve) => { free = resolve; }); }, refused: (e, result) => refused.push(result) });
+  await s.stream.lookOnce(s.e);
+  const first = s.stream.fold(false, s.e);
+  await s.stream.fold(false, s.e);
+  while (!free) await new Promise((resolve) => setImmediate(resolve));
+  free({ result: 'waiting' });
+  await first;
+  assert.deepEqual([shows, refused, lastOf(s)], [1, ['waiting'], [0, true, undefined, false]]);
+});
+
+test('a button a plugin drew is pressed in the session and the tray shows what came of it; one that is gone says so', async () => {
+  const presses = [];
+  const refused = [];
+  let result = 'pressed';
+  const s = resting({ press: async (sessionId, button) => { presses.push([sessionId, button]); return { result, panel: SHUT }; }, refused: (e, why) => refused.push(why) });
+  await s.stream.press(s.e, { label: 'Next', n: 1 });
+  assert.deepEqual(presses, [], 'no panel, no button');
+  await s.stream.lookOnce(s.e);
+  await s.stream.press(s.e, { label: 'Next', n: 1, sign: 'abc', more: 'x' });
+  assert.deepEqual([presses, lastOf(s), refused], [[['one', { label: 'Next', n: 1, sign: 'abc' }]], [0, true, undefined, false], []]);
+  result = 'gone';
+  await s.stream.press(s.e, { label: 'Next', n: 1 });
+  assert.deepEqual(refused, ['gone']);
+  result = 'busy';
+  await s.stream.press(s.e, { label: 'Next', n: 1 });
+  assert.deepEqual(refused, ['gone'], 'a second press of a double click is dropped without a word');
+});
+
+test('a tab opened on a session at rest reads its screen once, and again only a minute later', async () => {
+  const s = resting();
+  await s.stream.lookOnce(s.e, { opened: true });
+  await s.stream.lookOnce(s.e, { opened: true });
+  assert.deepEqual([s.reads, panels(s), s.readers.length], [['one'], ['1/6 · 16%'], 0]);
+  s.stream.lookedAt.set('one', Date.now() - 60001);
+  await s.stream.lookOnce(s.e, { opened: true });
+  assert.deepEqual([s.reads.length, panels(s)], [2, ['1/6 · 16%']]);
+});
+
+test('the end of a turn reads the screen once more; a read that shows no panel takes it away, one that cannot tell keeps it', async () => {
+  let answer = { ...PANEL, brief: said('after the turn') };
+  const s = resting({ answer: async () => answer });
+  s.e.working = true;
+  s.stream.sync(s.e);
+  await wait(5);
+  s.readers[0].onPanel(PANEL);
+  s.e.working = false;
+  s.stream.sync(s.e);
+  await wait(5);
+  assert.deepEqual(panels(s), ['1/6 · 16%', 'after the turn']);
+  answer = undefined;
+  await s.stream.lookOnce(s.e);
+  assert.equal(s.e.pluginPanel.brief.text, 'after the turn');
+  answer = null;
+  await s.stream.lookOnce(s.e);
+  assert.deepEqual([panels(s).at(-1), s.e.pluginPanel], ['', undefined]);
+});
+
+test('a session that waits for an answer is not read, and its panel stands; once it is answered the tab reads at once', async () => {
+  let waits = false;
+  const s = resting({ waits: () => waits });
+  await s.stream.lookOnce(s.e);
+  waits = true;
+  await s.stream.lookOnce(s.e);
+  await s.stream.lookOnce(s.e, { opened: true });
+  assert.deepEqual([s.reads.length, s.e.pluginPanel.brief.text], [1, PANEL.brief.text]);
+  waits = false;
+  await s.stream.lookOnce(s.e, { opened: true });
+  assert.equal(s.reads.length, 2);
+});
+
+test('no read of a hidden tab, a session with no process, a working one, an untested CLI or with the live reply off; a late answer for a tab that moved on is dropped', async () => {
+  const cases = [(s) => { s.e.panel.visible = false; }, (s) => { s.e.live = false; }, (s) => { s.e.working = true; }, (s) => { s.state.enabled = false; }];
+  for (const change of cases) {
+    const s = resting();
+    change(s);
+    await s.stream.lookOnce(s.e, { opened: true });
+    assert.deepEqual(s.reads, [], String(change));
+  }
+  const old = resting({ version: '9.9.9' });
+  await old.stream.lookOnce(old.e);
+  assert.deepEqual(old.reads, []);
+  let release;
+  const s = resting({ answer: () => new Promise((resolve) => { release = resolve; }) });
+  const look = s.stream.lookOnce(s.e);
+  await wait(5);
+  s.e.state.sessionId = 'two';
+  release(PANEL);
+  await look;
+  assert.deepEqual([panels(s), s.e.pluginPanel], [[], undefined]);
+});

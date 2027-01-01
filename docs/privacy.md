@@ -1,6 +1,6 @@
 # Privacy
 
-Describes Familiar 2.0.1. Familiar has **no telemetry** and makes **no network calls of its own**.
+Describes Familiar 2.5.3. Familiar has **no telemetry** and makes **no network calls of its own**.
 
 ## What Familiar reads
 
@@ -9,18 +9,26 @@ Describes Familiar 2.0.1. Familiar has **no telemetry** and makes **no network c
 | `~/.claude/projects/**.jsonl` (under `CLAUDE_CONFIG_DIR` if set) | Saved conversations: titles, last activity, search |
 | `~/.claude/jobs/*/state.json` | State and summary of background sessions. Familiar reads the whole file but keeps only status fields |
 | Output of `claude agents --json --all` | The list of background sessions |
+| Output of `claude auth status`, and of a headless `claude -p` run asked for `/usage` (no model turn, no transcript) | Who is signed in and your plan limits, in the `/status` and `/usage` views |
 | Process information: `/proc` on Linux, `/bin/ps` on macOS, PowerShell `Get-CimInstance Win32_Process` on Windows (all read-only) | Which process belongs to which window; checking a process id before Kill |
 | VS Code tab information | Recognising Claude chat tabs by their public webview id |
+| The screen of a running session, through `claude attach` | The reply being written, the permission mode, the dialog behind a card, a rewind made in the terminal, whether the input box is empty, and what plugins draw above the input box, which the **Plugin panel** shows and Familiar does not store (Linux and macOS) |
 
 Familiar never uses, stores or sends credentials. A Claude Code state file may contain such a value; Familiar keeps only the status fields and discards the rest. It does not read or change the official Claude Code extension.
 
+`claude auth status` also runs after each change of your login (the time of the sign-in file, or the sign-in variables in your user `settings.json`), once after installing, and on macOS, where no file shows a `/login`, when the window gets the focus, at most once a minute.
+
+For that, a linked `settings.json` is followed to the file it names. After you removed a sign-in variable, Familiar reads in the record of a session's background job which kind of credential it was started with (a marker, no value), to say in its chat that it still uses the old login. It also sets each removed sign-in variable to an empty value in the settings files it passes to the sessions it starts; for that it looks which sign-in variables the managed settings and, in a folder inside your trusted workspace, its `.claude/settings.json` and `settings.local.json` set to a value (the value is only checked for being there: not kept, written or logged). Your own settings are not changed, and it stops and removes nothing for this.
+
 Reading is automatic, on a timer (`familiar.pollSeconds`, `familiar.hiddenPollSeconds`), when Claude Code writes one of its files, and when you act. While no session works, `claude agents` runs once a minute and after such a write.
+
+The e-mail and the organization of your login are shown in the `/status` view only. Familiar does not store them, log them or put them in Report Issue, and they are not part of the saved copy of a chat.
 
 ## What Familiar runs
 
 | Program | Why |
 |---|---|
-| `claude` CLI (path from `familiar.claudePath`, else `~/.local/bin/claude`, else `claude` on PATH); on Windows an npm `claude.cmd` launcher is run through `node.exe` | Listing, stop, restart, rename, background start; `claude --version` when Familiar starts and when you change `familiar.claudePath` (from your home folder, also in Restricted Mode), to tell you once per version when it is not one Familiar was tested with |
+| `claude` CLI (path from `familiar.claudePath`, else `~/.local/bin/claude`, else `claude` on PATH); on Windows an npm `claude.cmd` launcher is run through `node.exe` | Listing, stop, restart, rename, background start; `claude --version` when Familiar starts and when you change `familiar.claudePath` (from your home folder, also in Restricted Mode), to tell you once per version when it is not one Familiar was tested with; a headless `claude -p` for `/usage`, only when you open that view or press **Refresh**; `claude auth status` for `/status` and `/usage`, and at most once a minute without a click when the panel needs to know which login the stored limits belong to |
 | Integrated terminals running `claude` | Attach, new sessions without the official extension, agent view |
 | macOS: `/bin/ps`, read-only | Process lookup |
 | Windows: `powershell.exe` with `Get-CimInstance Win32_Process`, read-only | Process lookup |
@@ -40,13 +48,19 @@ On Linux it reads `/proc` and starts no extra program. It runs no other program.
 | The same storage | A message you sent, with its text and the names of its files, until the session has it | From Enter until it is delivered, so a closed tab or a lost connection does not lose it; at most 30 days. A message in which Familiar recognises a credential is not stored. **Clear Saved Chats on This Device** leaves messages that are not sent yet, and says so |
 | `auto-compact/queue/` in Familiar's global storage folder (one small file per message, named by hashes; no text) | That a message was about to be typed into a session, so that no window ever types it twice | When a message is sent; removed after 31 days |
 | `attachments/` in Familiar's global storage folder | Files and pictures you paste or drop into the message box | Kept while their session exists; files of sessions that are gone are removed after 30 days |
+| `plan-usage.json` in Familiar's global storage folder | The last plan limits (percent, reset time, extra usage), when they were read, and what tells one login from another: a salted hash of the login, the time of the sign-in file, and the names (never the values) of the sign-in variables that are set. No e-mail, organization or token. Beside it `plan-usage.json.salt` (the random salt) and `plan-usage.json.failed` (when and why the last question failed) | When the limits are read |
 | Visual Studio Code global state | Bookmarks of the Familiar panel | When you bookmark a reply |
+| `login-settings/` (one file per session folder) and the approval hook's settings files in Familiar's global storage folder | The names of the sign-in variables you removed, each with an empty value (no value of yours is ever written); a name leaves the files once your settings hold it again | After you removed a sign-in variable, when a session is started or woken |
+| Visual Studio Code global state `familiar.loginNames` | The names (never the values) of the sign-in variables your user `settings.json` holds, when one was removed, and a salted hash that tells the login last seen from another. No e-mail, organization or token | When the settings or the login change |
+| Visual Studio Code global state | Whether you hid the Plugin panel (yes or no, nothing of what it showed) | When you press its button |
 | `hook/` in Familiar's global storage folder, a key in Visual Studio Code's secret storage, and `CLAUDE_CODE_PLUGIN_DIRS` in terminals the editor opens | The approval hook and its request and answer files | Sessions started from the Familiar panel; terminal sessions while `familiar.cards.terminalSessions` is on (on by default) |
 | Your user-level Claude Code `settings.json` | With `familiar.cards.watchAll` on (off by default): one permission hook is added; a copy of the file is saved first and your own settings stay | **Familiar: Watch All Sessions**, the button in the approvals popover or the setting; removed by **Stop Watching All Sessions** |
 | `pending/` in Familiar's global storage folder (one small file per request) | Short-lived requests for another window (open a session, start a chat); expired entries are ignored | When a session belongs to a folder opened in another window |
 | `windows.json.d/` in Familiar's global storage folder (one small file per open VS Code window) | The window's extension-host process id, its start time, the poll interval and a timestamp; no session content | On every poll, so each window can tell which chats are open in another window; removed when the window closes |
-| `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) | Moved files and a `manifest.json` | **Delete…**. Includes the session's `file-history/<session id>/` and `tasks/<session id>/` folders when they exist. Also every removal of a background job (Dismiss, Remove All, Dismiss Background, Familiar's tidy-ups): the job's `tmp/` files, when there are any |
+| `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) | Moved files and a `manifest.json` | **Delete Session**. Includes the session's `file-history/<session id>/` and `tasks/<session id>/` folders when they exist. Also every removal of a background job (Dismiss, Remove All, Dismiss Background, Familiar's tidy-ups): the job's `tmp/` files, when there are any |
 | The session's transcript in `~/.claude/projects/` | Two lines appended, the new title (`custom-title`, `agent-name`), as `/rename` writes them; nothing already there changes | **Rename Session** of a conversation that runs as no background job: saved, or open in a terminal or another window |
+| A new session in `~/.claude/projects/`, written by the CLI | A copy of the conversation. The CLI runs without tools, hooks, MCP servers or the project's settings; the original is only read | **Fork**, **Fork Session** |
+| Claude Code settings files, and `claude plugin` and `claude mcp` commands | What you change in a settings view (`/skills`, `/plugin`, `/sandbox`, `/permissions`, `/mcp`, `/config`) or in the context popover | Only on your click; see [command views](command-views.md) |
 | `claude` CLI: `--resume <id> --bg -- "/cd <folder>"` | Moves a session to another folder; Claude Code does the move, Familiar does not edit or copy transcripts | **Change Directory**, Move to This Project, a drop on a folder |
 | `<project>/.claude/settings.local.json` | With `familiar.move.addPreviousFolder` on (off by default): after a move, the previous folder is added to `permissions.additionalDirectories`; nothing else in the file changes | A move |
 | `familiar-locks-<user id>/<session id>` in the operating system's temp folder | One small file per session: process id, time and a random token | While a background start is being made; removed when it settles. A file older than 60 seconds is ignored and replaced |
@@ -93,7 +107,7 @@ format is in [report-format.md](report-format.md).
 
 ## What it never does
 
-No analytics, crash reports, update checks or any other outbound request of its own. Transcripts and prompts are not copied, uploaded or shared.
+No analytics, crash reports, update checks or any other outbound request of its own. Transcripts and prompts are not uploaded or shared by Familiar. The copies it keeps on your own machine are listed under [What Familiar writes](#what-familiar-writes).
 
 ## Remove its data
 

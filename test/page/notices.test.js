@@ -180,6 +180,87 @@ test('item 5: a hidden-tag block in a tool result shows as a collapsed system no
   }
 });
 
+const logLine = (t, content) => t.add('system', { subtype: 'informational', level: 'notice', isMeta: false, content });
+
+test('a plugin line is one quiet row named by its plugin: live, plain text, no end of the running turn, in Focus view and after a reload', { skip }, async () => {
+  const t = new Transcript({ start: Date.now() - 600000 });
+  t.user('Start the build.');
+  for (let n = 0; n < 8; n += 1) {
+    t.text(`Step ${n}.\n\nMore words about it.`);
+    t.user(`Go on ${n}.`);
+  }
+  t.tool('Bash', { command: 'npm run build', description: 'Build' });
+  const file = path.join(tempDir('test-page-'), 's.jsonl');
+  const save = () => fs.writeFileSync(file, t.text_());
+  save();
+  const stand = new StandIn({ file, working: { since: Date.now() - 5000, phase: 'run' } });
+  const page = await browser.openPage(chrome, server, { width: 320, height: 500, theme: 'vscode-dark' });
+  const grow = async (content) => {
+    logLine(t, content);
+    save();
+    await stand.grew();
+    await page.frames();
+  };
+  const state = () => page.evaluate(`({
+    lines: [...document.querySelectorAll('.plugin-line')].map((e) => e.textContent),
+    group: document.querySelector('.tx-item.group').dataset.state,
+  })`);
+  const shows = (words) => `[...document.querySelectorAll('.plugin-line')].some((e) => e.textContent.includes(${JSON.stringify(words)}))`;
+  try {
+    page.onMessage = stand.attach(page);
+    await browser.load(page);
+    await page.waitFor("document.querySelector('.tx-item.group')", { what: 'the running group' });
+
+    await grow('ccrew-progress: Waiting 40 seconds for [the build](https://example.test/a) <b>now</b> ' + 'x'.repeat(80));
+    await page.waitFor(shows('Waiting 40 seconds'), { what: 'the live line' });
+    const m = await page.evaluate(`(() => {
+      const row = document.querySelector('.plugin-line');
+      const words = row.querySelector('.note-text');
+      const style = getComputedStyle(words);
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--familiar-muted)';
+      document.body.append(probe);
+      const muted = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        text: row.textContent, name: row.getAttribute('aria-label'), title: row.title, role: row.getAttribute('role'), marked: row.querySelectorAll('a, b, button, .glyph, .icon').length,
+        muted: style.color === muted, size: style.fontSize, body: getComputedStyle(document.querySelector('.tx-item.user .bubble-text')).fontSize,
+        left: Math.round(words.getBoundingClientRect().left - document.querySelector('.tx-item.group .group-head').getBoundingClientRect().left),
+        wrapped: words.getBoundingClientRect().height > 2 * parseFloat(style.fontSize), over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    })()`);
+    assert.match(m.text, /^Waiting 40 seconds for \[the build\]\(https:\/\/example\.test\/a\) <b>now<\/b> x+$/, 'the words as written, without the plugin name');
+    assert.deepEqual([m.name, m.title, m.role, m.marked], ['ccrew-progress', 'ccrew-progress', 'note', 0]);
+    assert.deepEqual([m.muted, m.size, m.left, m.wrapped, m.over], [true, m.body, 0, true, 0]);
+
+    await grow('ccrew-progress: Waiting 20 seconds');
+    await page.waitFor(shows('Waiting 20 seconds'), { what: 'the newer line' });
+    for (const on of [true, false]) {
+      // Every group is drawn again: the line after the running one must not make it look stopped.
+      await page.evaluate(`(document.body.dataset.focus = '${on}', window.familiarTranscript.setFocus(${on}), true)`);
+      await page.frames();
+      assert.deepEqual(await state(), { lines: ['Waiting 20 seconds'], group: 'running' }, `focus view ${on}`);
+    }
+    await shoot(page, 'plugin-line-320.png');
+
+    await page.evaluate("(document.getElementById('tx-scroller').scrollTop = 0, true)");
+    await page.waitFor("!document.getElementById('tx-latest').hidden", { what: 'the jump button' });
+    await grow('ccrew-progress: Waiting 10 seconds');
+    assert.equal(await page.evaluate("document.getElementById('tx-dot').hidden"), true, 'a line alone is nothing new to read');
+    t.text('Built.');
+    save();
+    await stand.grew();
+    await page.waitFor("!document.getElementById('tx-dot').hidden", { what: 'the dot for a reply' });
+
+    await browser.load(page);
+    await page.evaluate("(document.getElementById('tx-scroller').scrollTop = 1e7, true)");
+    await page.waitFor(shows('Waiting 10 seconds'), { what: 'the line after a reload' });
+    await stand.idle();
+  } finally {
+    await page.close();
+  }
+});
+
 for (const width of [900, 400]) {
   test(`screenshot: dark theme at ${width} px, every record type, no overflow`, { skip }, async () => {
     const { page, done } = await open(everything(), { width, height: 900 });

@@ -15,6 +15,7 @@ const { splitImageMentions, viewText } = require('../core/message-images');
 const panelProtocol = require('../core/panel-protocol');
 const { answerInOrder } = require('../core/clip-answer');
 const sentImage = require('../core/sent-image');
+const { isPosition } = require('../core/image-viewer');
 const { safeUrl } = require('../core/panel-links');
 const { editorLanguage } = require('../core/code-language');
 const { TranscriptSession, resolveTranscript } = require('../core/transcript-session');
@@ -27,6 +28,9 @@ const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 const { PanelMedia } = require('./panel-media');
+const { SessionWalk } = require('./preview-walk');
+const { sentPlace } = require('./preview-entries');
+const { formatFor } = require('../webview/renderers/registry');
 const { revealFolder } = require('./reveal-folder');
 
 const SAVED_MS = 3000;
@@ -55,11 +59,11 @@ class Transcripts {
    * (a Memento for the bookmarks), `beforeInit(entry, tx)` (awaited before a list is read for the page), `onInit(entry)` (called each time a page has been given its list), `chatKey(entry)` (the name of the chat's copy on the client), `onGrow(entry)` (called after new records were sent), `settle(entry, inputs, options)` (gives the waiting messages those inputs hold: panel-composer.js), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
    * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
-  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), beforeInit = NOOP, onInit = NOOP, chatKey = () => undefined, onGrow = NOOP, onText = NOOP, settle = () => ({ ids: [], done: NOOP }), open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS, attachmentsDir }) {
+  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), beforeInit = NOOP, onInit = NOOP, chatKey = () => undefined, onGrow = NOOP, onText = NOOP, settle = () => ({ ids: [], done: NOOP }), open = {}, undoMs = UNDO_MS, viewer, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS, attachmentsDir }) {
     this.loadTimeoutMs = loadTimeoutMs;
     this.home = home;
     this.stats = stats;
-    this.images = images;
+    this.viewer = viewer;
     this.attachmentsDir = attachmentsDir;
     this.undoMs = undoMs;
     this.post = post;
@@ -160,6 +164,7 @@ class Transcripts {
     const tx = this.runtime(entry);
     tx.inited = false;
     tx.errored = false;
+    tx.loadFailed = false;
     // The first read of a long file takes a moment: the page says so meanwhile instead of staying blank.
     // A session that was just started keeps saying "starting": its start and its first read are one wait.
     if (tx.session.size === 0 && !entry.unnamed) this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, 'loading')));
@@ -176,6 +181,7 @@ class Transcripts {
   /** The error that takes the bar's place while nothing is shown yet; later problems keep the list and use `fail`. */
   failLoad(entry, tx) {
     if (entry.tx !== tx || entry.disposed || tx.inited) return;
+    tx.loadFailed = true;
     notify.record('transcript.failed');
     this.post(entry, panelProtocol.message('transcript.status', { epoch: tx.session.epoch, status: 'error' }));
   }
@@ -243,6 +249,8 @@ class Transcripts {
     const { scroll, ...state } = entry.state;
     entry.state = state;
     tx.inited = false;
+    // The viewer's list names the session it was made for.
+    tx.walk = undefined;
     tx.partial = false;
     tx.owes = false;
     await tx.tail.retarget();
@@ -265,6 +273,7 @@ class Transcripts {
     // The page keeps its own place when the older history arrives.
     const scroll = history === undefined ? entry.state.scroll || null : null;
     const body = await session.initPayload(scroll);
+    await this.loadPlans(entry);
     if (entry.disposed || !entry.ready) return;
     tx.inited = true;
     tx.seq = 0;
@@ -281,6 +290,9 @@ class Transcripts {
       ...(this.stream.held(entry) ? { previewHeld: true } : {}),
     }, { fresh: true });
     this.stream.sync(entry);
+    // A page that was loaded again holds no plugin panel; a tab opened on a session at rest reads it once.
+    if (entry.pluginPanel) this.stream.sendPanel(entry);
+    if (history === undefined) this.stream.lookOnce(entry, { opened: true });
     if (!partial) this.onInit(entry);
   }
 
@@ -289,14 +301,25 @@ class Transcripts {
    * is ever drawn beside its bubble. An update names only the items it carries (60 at most); the rest follow when the page asks, and name theirs then.
    */
   give(entry, tx, type, body, options) {
+    for (const item of body.items) if (item && item.rows) this.tellPlans(entry, item.rows);
     const { ids, done } = this.settle(entry, tx.session.inputsOf(body.items), options);
     this.post(entry, panelProtocol.message(type, { ...body, settled: ids }));
     done();
   }
 
-  /** The tail saw new records (or a rewrite): send the changed tail of the list, or the whole init again after a reset. */
+  /**
+   * The tail saw new records (or a rewrite): send the changed tail of the list, or the whole init again after a reset. After a first load that failed, for
+   * example because a `/cd` moved the file while it was read, the tail's next news is that load: the page gets the list without a Retry.
+   */
   async pushUpdate(entry, tx, result) {
-    if (entry.disposed || !entry.ready || !tx.inited) return;
+    if (entry.disposed || !entry.ready) return;
+    if (!tx.inited && tx.loadFailed) {
+      tx.loadFailed = false;
+      await this.sendInit(entry, tx).catch(() => this.failLoad(entry, tx));
+    } else if (tx.inited) await this.pushNews(entry, tx, result);
+  }
+
+  async pushNews(entry, tx, result) {
     const { session } = tx;
     if (result.reset || session.epoch !== tx.epoch) {
       await this.sendInit(entry, tx);
@@ -304,6 +327,7 @@ class Transcripts {
     }
     const texts = entry.stream ? await session.replyTexts(result.from) : [];
     const body = await session.appendPayload(result.from, tx.seq + 1);
+    await this.loadPlans(entry);
     if (entry.disposed || !entry.ready) return;
     tx.seq = body.seq;
     // In one message: the record is drawn and the preview it replaces is removed in the same step, never both and never neither.
@@ -378,6 +402,7 @@ class Transcripts {
     if (!tx || msg.to <= msg.from) return;
     if (msg.whole && entry.wire) entry.wire.forget();
     const { from, items } = await tx.session.window(msg.from, msg.to);
+    await this.loadPlans(entry);
     if (entry.disposed || !items.length || msg.epoch !== tx.session.epoch) return;
     this.give(entry, tx, 'transcript.items', { epoch: msg.epoch, from, items });
   }
@@ -394,7 +419,9 @@ class Transcripts {
     const tx = this.current(entry, msg);
     if (!tx || msg.to <= msg.from) return;
     const { rows, next } = await tx.session.rowsPage(msg.item, msg.from, msg.to);
+    await this.loadPlans(entry);
     if (entry.disposed || msg.epoch !== tx.session.epoch) return;
+    this.tellPlans(entry, rows);
     this.post(entry, panelProtocol.message('transcript.rowsPage', { epoch: msg.epoch, item: msg.item, from: msg.from, rows, ...(next === undefined ? {} : { next }) }));
   }
 
@@ -526,18 +553,84 @@ class Transcripts {
 
   /** The newest plan of the session with how its review ended, or undefined (the review tab and `/plan`). */
   async latestPlan(entry) {
-    return entry.tx ? entry.tx.session.latestPlan() : undefined;
+    const found = entry.tx && await entry.tx.session.latestPlan();
+    if (!found || !this.plans) return found || undefined;
+    await this.loadPlans(entry);
+    return { ...found, story: this.plans.find(entry.state.sessionId, found.use) };
+  }
+
+  /** Read how the session's plans were answered, before rows of it are drawn. */
+  loadPlans(entry) {
+    return this.plans && entry.state.sessionId ? this.plans.load(entry.state.sessionId) : undefined;
+  }
+
+  /** Put on each plan row how it was answered, when Familiar knows (core/card-outcomes.js). O(rows). */
+  tellPlans(entry, rows) {
+    if (!this.plans) return;
+    for (const row of rows) if (row.body && row.body.t === 'plan') row.body.story = this.plans.find(entry.state.sessionId, row.body.use);
+  }
+
+  /** How the newest plan was answered became known after its row was drawn (another hook): draw that item again. */
+  async refreshPlan(entry) {
+    const tx = entry.tx;
+    if (!tx || !tx.inited || !entry.ready) return;
+    const at = await tx.session.planEntry();
+    if (at >= 0) await this.onWant(entry, { epoch: tx.session.epoch, from: at, to: at + 1 });
   }
 
   /**
-   * A click on a picture of a sent message: open it in the separate image viewer, with Previous and Next over the message's pictures. The viewer
-   * asks this host for each picture (`imageOf`, any size); the page sent two numbers only. Nothing opens for a position the message does not have.
+   * The list the viewer steps through for the chat tab `entry` (preview-walk.js), one per list the page holds, or undefined before there is
+   * one. It is read when the viewer first asks for it, never when the chat opens.
+   */
+  walkOf(entry) {
+    const tx = entry.tx;
+    if (!tx || !tx.inited) return undefined;
+    tx.walk ||= new SessionWalk({
+      session: tx.session,
+      owner: entry.state.sessionId,
+      own: this.attachmentsDir,
+      place: () => {
+        const place = this.placeOf(entry);
+        return { cwd: place.cwd, job: entry.state.cwd, home: place.home, trusted: this.trustedOf(entry, place) };
+      },
+      targets: (written) => this.targetsOf(written, this.placeOf(entry), entry),
+      sentPicture: (asked) => this.sentPicture(entry, asked),
+      drawable: (input) => {
+        const found = formatFor(input);
+        return Boolean(found && found.format.preview && found.format.trust !== 'never');
+      },
+      read: (file, trusted) => this.viewer.read(file, trusted),
+      message: (found) => {
+        if (!entry.panel || entry.disposed) return;
+        entry.panel.reveal(undefined, false);
+        this.post(entry, panelProtocol.message('transcript.reveal', { epoch: tx.session.epoch, item: found.item }));
+      },
+      back: () => entry.panel && entry.panel.reveal(undefined, false),
+      whole: () => (tx.partial ? this.backfill(tx) : undefined),
+    });
+    return tx.walk;
+  }
+
+  /**
+   * Entry `item` of the list the page holds, as the whole chat numbers it: the viewer lists the whole chat, so the older entries are read
+   * first when the page has only the end. Undefined when the session moved meanwhile.
+   */
+  async wholeItem(entry, tx, item) {
+    if (!tx.partial) return item;
+    const shift = await this.backfill(tx);
+    return shift === undefined || entry.tx !== tx ? undefined : item + shift;
+  }
+
+  /**
+   * A click on a picture of a sent message: show it in the viewer tab, which steps through the whole chat from there. The viewer reads the
+   * bytes itself; the page sent two numbers only. Nothing opens for a position the message does not have.
    */
   async onView(entry, msg) {
     const tx = this.current(entry, msg);
-    if (!tx || !this.images) return;
-    const count = await tx.session.imageCountOf(msg.item);
-    this.images.open({ n: msg.n, count, owner: entry.state.sessionId, load: (n) => tx.session.imageOf(msg.item, n, this.sentPicture(entry, true)), back: () => entry.panel && entry.panel.reveal(undefined, false) });
+    if (!tx || !this.viewer) return;
+    const item = await this.wholeItem(entry, tx, msg.item);
+    if (item === undefined || !isPosition(msg.n, await tx.session.imageCountOf(item))) return;
+    await this.viewer.open(this.walkOf(entry), { kind: 'sent', item, n: msg.n, key: sentPlace(item, msg.n) });
   }
 
   async onCopy(entry, msg) {

@@ -39,11 +39,11 @@ test('a message loses control and bidi characters and cannot form a Markdown lin
   }
 });
 
-test('a modal keeps its structure: the detail is cleaned line by line, the options and the button stay', async () => {
+test('an options object keeps its structure: the detail is cleaned line by line, the options and the button stay', async () => {
   const t = load();
   try {
     t.fake.state.answers.push('Do it');
-    const choice = await t.notify.warn('Delete "[a](command:x)"?', { modal: true, detail: 'From: /w/\u202erepo\nTo: [b](command:y)\n\nlast' }, 'Do it');
+    const choice = await t.notify.warn('Delete "[a](command:x)"?', { detail: 'From: /w/\u202erepo\nTo: [b](command:y)\n\nlast' }, 'Do it');
     assert.equal(choice, 'Do it');
     const m = t.fake.state.messages[0];
     assert.equal(m.message, 'Delete "[a] (command:x)"?');

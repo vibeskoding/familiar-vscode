@@ -1,7 +1,7 @@
 'use strict';
 // Runs inside the VS Code window that capture.js opens (the extension host entry, like test/e2e/suite/index.js): puts the synthetic
 // sessions of the end-to-end fixture into a few states, shows one scene at a time and saves it as a PNG in FAMILIAR_SCREENSHOTS_OUT.
-// Pictures: the side bar with every state, the chat panel (dark and light) and an approval card. Only the Familiar side bar (with the
+// Pictures: the side bar with every state, the chat panel (dark and light), an approval card, a plan card, the plugin panel and the viewer. Only the Familiar side bar (with the
 // activity bar) or the panel's editor area is cropped, and a picture is refused when it would show a path of this machine.
 // Complexity: a fixed number of scenes, each O(rows or transcript items drawn).
 const fs = require('fs');
@@ -10,8 +10,8 @@ const vscode = require('vscode');
 const session = require('../../test/e2e/lib/session');
 const records = require('../../test/e2e/lib/records');
 const { PanelPage, panelTabs, cwdOf } = require('../../test/e2e/lib/panel');
-const { LOGIN, makeIdle } = require('../../test/e2e/lib/panel-fixture');
-const { waitFor } = require('../../test/e2e/lib/wait');
+const { LOGIN, makeIdle, seed } = require('../../test/e2e/lib/panel-fixture');
+const { waitFor, waitPast } = require('../../test/e2e/lib/wait');
 const { MINUTE_MS, HOUR_MS } = require('../../test/e2e/fixtures/data');
 
 const OUT = process.env.FAMILIAR_SCREENSHOTS_OUT;
@@ -24,9 +24,46 @@ const SCENE_HEIGHT = 400;
 const PANEL_WIDTH = 760;
 const CHAT_HEIGHT = 800;
 const APPROVAL_HEIGHT = 900;
+const PLAN_HEIGHT = 920;
+const PLUGIN_HEIGHT = 470;
+const VIEWER_HEIGHT = 560;
+const VIEWER_DRAWN_MS = 2500;
+const MODEL = 'claude-opus-5-6';
 const CARD_FOLDER = '~/work/alpha/src/billing';
 const PICK_FOLDER = 'Choose the folder for the new session';
 const NEW_SESSION_NAME = 'Round invoice totals';
+const PLAN_SESSION_NAME = 'Cache the product list';
+const PLAN = [
+  '# Cache the product list',
+  'The list is read from the database on every request. It changes a few times a day.',
+  '## Steps',
+  '1. Keep the list in memory for 60 seconds, in `src/products/cache.js`.\n2. Drop it when a product is saved.\n3. Test both, and a save during a read.',
+  '## Not in this plan',
+  'A shared cache for several servers.',
+].join('\n\n');
+const PLUGIN_SESSION = { id: 'c9d0e1f2', sessionId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', name: 'Add a CSV export', state: 'done', status: 'idle', alive: true, ageMs: MINUTE_MS, detail: 'Waiting for you', reply: 'The writer streams now.' };
+const VIEWER_SESSION = { id: 'd0e1f2a3', sessionId: 'abababab-abab-4bab-8bab-abababababab', name: 'Weekly sales page', state: 'done', status: 'idle', alive: true, ageMs: MINUTE_MS, detail: 'Waiting for you', reply: 'Here is the page.' };
+const SALES_PAGE = [
+  '<!doctype html>', '<title>Weekly sales</title>',
+  '<style>', 'body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1c2733; background: #f4f6f8; }',
+  'header { padding: 24px; color: #fff; background: #1f4e5f; }', 'h1 { margin: 0; font-size: 28px; }',
+  'main { display: grid; gap: 16px; padding: 16px; }', '@media (min-width: 800px) { main { grid-template-columns: repeat(3, 1fr); padding: 24px; } }',
+  'section { padding: 16px; border-radius: 8px; background: #fff; }', 'h2 { margin: 0; font-size: 15px; font-weight: 500; color: #54636f; }', 'b { font-size: 26px; }',
+  '</style>', '<header><h1>Weekly sales</h1>Week 52</header>',
+  '<main><section><h2>Orders</h2><b>1,284</b></section><section><h2>Revenue</h2><b>48,210 EUR</b></section><section><h2>Returns</h2><b>1.9%</b></section></main>',
+].join('\n');
+// What a made-up progress plugin draws above the terminal's input box.
+const PLUGIN_BAND = [
+  '┌───┬─────────────────────────┬───────┬──────┬────────┐',
+  '│ # │          Step           │ Left  │ End  │ Status │',
+  '├───┼─────────────────────────┼───────┼──────┼────────┤',
+  '│ 1 │ Read the order model    │ 0m    │ 9:41 │ ✅     │',
+  '│ 2 │ Write rows as a stream  │ 0m    │ 9:52 │ ✅     │',
+  '│ 3 │ Export button and route │ ~4m   │ 9:58 │ 🔄     │',
+  '│ 4 │ Tests with 100,000 rows │ ~6m   │ 10:04 │ ⏳    │',
+  '│   │ ✅ 2 · 🔄 1 · ⏳ 1 · 50%  │ ~10m  │ 10:04 │ 🔄    │',
+  '└───┴─────────────────────────┴───────┴──────┴────────┘',
+];
 const HOOK_PID = 4242;
 const NS_PER_MS = 1000000n;
 const DARK_THEME = 'Default Dark Modern';
@@ -212,12 +249,12 @@ async function setTheme(theme, kind, page) {
   });
 }
 
-/** An assistant text record without a model name, so the composer shows no stand-in model. */
-const reply = (t, text) => t.add('assistant', { message: { role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 18400, output_tokens: 320 } } });
+/** An assistant text record. */
+const reply = (t, text) => t.add('assistant', { message: { role: 'assistant', model: MODEL, content: [{ type: 'text', text }], usage: { input_tokens: 18400, output_tokens: 320 } } });
 
-/** A tool call without a model name, and its result when one is given. */
+/** A tool call, and its result when one is given. */
 function toolCall(t, id, name, input, result) {
-  t.add('assistant', { message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+  t.add('assistant', { message: { role: 'assistant', model: MODEL, content: [{ type: 'tool_use', id, name, input }] } });
   if (result !== undefined) t.add('user', { message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: result }] } });
 }
 
@@ -228,6 +265,8 @@ function toolCall(t, id, name, input, result) {
 async function startPanelSession(name, build) {
   const before = newestSession()?.id;
   const opened = await PanelPage.open(LOGIN);
+  // A click before the page takes input is lost.
+  await opened.composerReady('the composer of the first tab');
   await opened.click('#new-chat');
   await session.choose('alpha', 'alpha', { prompt: PICK_FOLDER });
   opened.close();
@@ -244,6 +283,7 @@ async function startPanelSession(name, build) {
 async function chatScenes() {
   await framePanel(CHAT_HEIGHT);
   const { started } = await startPanelSession(LOGIN.name, (t) => {
+    t.permissionMode('default');
     t.user(QUESTION_ASKED);
     toolCall(t, 'toolu_read', 'Read', { file_path: path.join(cwdOf(LOGIN), 'src', 'auth', 'login.js') }, 'export function login() {}');
     toolCall(t, 'toolu_test', 'Bash', { command: 'npm test -- auth', description: 'Run the auth tests' }, '14 tests passed');
@@ -273,6 +313,13 @@ function spoolOfLastStart() {
 
 const newestSession = () => JSON.parse(fs.readFileSync(session.fixture.stateFile, 'utf8')).sessions.filter((r) => r.state === 'blocked').pop();
 
+/** Puts a permission request of `started` into the hook's spool folder, the way the hook does: a whole file under its final name. */
+function ask(spool, started, request) {
+  const file = path.join(spool, 'req', `${BigInt(Date.now()) * NS_PER_MS}-${HOOK_PID}.json`);
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify({ session_id: started.sessionId, cwd: cwdOf(LOGIN), ...request }), { mode: 0o600 });
+  fs.renameSync(`${file}.tmp`, file);
+}
+
 /** The approval card of an edit, in a session the panel started itself. */
 async function approvalScene() {
   const file = path.join(cwdOf(LOGIN), 'src', 'billing', 'totals.js');
@@ -282,20 +329,77 @@ async function approvalScene() {
   fs.writeFileSync(file, `export function total(items) {\n  ${oldText}\n}\n`);
   await framePanel(APPROVAL_HEIGHT);
   const { started, spool } = await startPanelSession(NEW_SESSION_NAME, (t) => {
+    t.permissionMode('default');
     t.user('Invoice totals are off by a cent. Sum them in integer cents.');
     reply(t, 'Floating point adds up to the wrong cent. I will sum integer cents and convert once at the end.');
   });
-  const requestId = `${BigInt(Date.now()) * NS_PER_MS}-${HOOK_PID}`;
-  const request = path.join(spool, 'req', `${requestId}.json`);
-  fs.writeFileSync(`${request}.tmp`, JSON.stringify({
-    session_id: started.sessionId, cwd: cwdOf(LOGIN), permission_mode: 'default', tool_name: 'Edit',
-    tool_input: { file_path: file, old_string: oldText, new_string: newText },
-  }), { mode: 0o600 });
-  fs.renameSync(`${request}.tmp`, request);
+  ask(spool, started, { permission_mode: 'default', tool_name: 'Edit', tool_input: { file_path: file, old_string: oldText, new_string: newText } });
   await session.settle();
   const page = await PanelPage.connect('');
   await page.wait('the card', (d) => d.getElementById('crd').innerText.includes('Allow once'));
   await savePanel('approval-card', page);
+  page.close();
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+}
+
+/** The plan card: the whole plan drawn, with its answers. */
+async function planScene() {
+  const plans = path.join(session.fixture.configDir, 'plans');
+  const planFile = path.join(plans, 'cache-the-product-list.md');
+  fs.mkdirSync(plans, { recursive: true });
+  fs.writeFileSync(planFile, PLAN);
+  await framePanel(PLAN_HEIGHT);
+  const { started, spool } = await startPanelSession(PLAN_SESSION_NAME, (t) => {
+    t.permissionMode('plan');
+    t.user('The product page is slow. Plan a cache for the list first.');
+    reply(t, 'The list is the slow part: one query per request. Here is the plan.');
+  });
+  ask(spool, started, { permission_mode: 'plan', tool_name: 'ExitPlanMode', tool_input: { plan: PLAN, planFilePath: planFile } });
+  await session.settle();
+  const page = await PanelPage.connect('');
+  await page.wait('the plan card', (d) => d.getElementById('crd').innerText.includes('Edit plan'));
+  await savePanel('plan-card', page);
+  page.close();
+}
+
+/** The plugin panel: what a plugin of the CLI draws above its input box, in the tray behind the message box. */
+async function pluginScene() {
+  await framePanel(PLUGIN_HEIGHT);
+  session.addBackground(PLUGIN_SESSION);
+  session.setAgent(PLUGIN_SESSION.id, { mode: 'default', band: PLUGIN_BAND });
+  seed(PLUGIN_SESSION, (t) => {
+    t.permissionMode('default');
+    t.user('The CSV export runs out of memory on large shops.');
+    reply(t, 'It built the whole file in memory. Rows are now written as they are read, so **100,000 orders** need about as much memory as 100.');
+  });
+  await session.settle();
+  const page = await PanelPage.open(PLUGIN_SESSION);
+  await page.wait('the plugin panel', (d) => !d.getElementById('plugin-panel').hidden);
+  await savePanel('plugin-panel', page);
+  page.close();
+}
+
+/** The viewer tab: an HTML page of a reply in its phone layout, with the steps through everything of the chat that can be drawn. */
+async function viewerScene() {
+  await framePanel(VIEWER_HEIGHT);
+  session.addBackground(VIEWER_SESSION);
+  makeIdle(VIEWER_SESSION);
+  seed(VIEWER_SESSION, (t) => {
+    t.permissionMode('default');
+    t.user('Draw how the numbers get into the weekly report, then make the page.');
+    reply(t, '```mermaid\nflowchart LR\n  A[Shop] --> B[Nightly export]\n  B --> C[Report]\n```');
+    reply(t, `Here is the page:\n\n\`\`\`html\n${SALES_PAGE}\n\`\`\``);
+  });
+  await session.settle();
+  const page = await PanelPage.open(VIEWER_SESSION);
+  const html = '#tx-rows figure[data-lang="html"]';
+  await page.wait('the HTML block', (d, w, block) => d.querySelector(`${block} .link-button:not([hidden])`), html);
+  await page.click(`${html} .link-button`);
+  await page.wait('its preview', (d, w, block) => d.querySelector(`${block} [title="Open full view"]:not([hidden])`), html);
+  await page.click(`${html} [title="Open full view"]`);
+  await waitFor('the viewer tab', () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).some((tab) => tab.input && /familiar\.preview/.test(tab.input.viewType || '')));
+  await waitPast(VIEWER_DRAWN_MS, 'the viewer draws the page in a frame of its own, which DevTools does not list here');
+  await savePanel('viewer', page);
   page.close();
 }
 
@@ -318,6 +422,11 @@ async function run() {
 
   await chatScenes();
   await approvalScene();
+  await planScene();
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  await pluginScene();
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  await viewerScene();
   session.close();
 }
 

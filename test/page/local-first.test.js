@@ -39,7 +39,7 @@ const SAVED_MS = 1500;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const SESSION = {
   type: 'composer.session', live: true, working: false, readOnly: false, holder: null, mode: 'default', modes: ['default', 'plan'], modePending: false, modeNext: 'plan',
-  modeNeedsConfirm: false, model: 'opus-4', effort: 'high', tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false,
+  model: 'opus-4', effort: 'high', tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false,
   version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
 };
 
@@ -142,6 +142,22 @@ test('a chat seen before is drawn with a silent host; it says so after a second,
     assert.equal(await page.evaluate("/Working/.test(document.body.innerText)"), false);
     assert.equal(page.host.sent('ready').length, 1);
     assert.ok(page.host.sent('ready')[0].have.length >= 6, 'the host is told what the page holds');
+    assert.deepEqual(await errors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a first load that fails says so over the copy, with Retry, and no longer waits for news; the list that comes after all takes its place', { skip }, async () => {
+  const c = chat(conversation());
+  await seen(c);
+  const page = await c.open({ silent: true });
+  try {
+    await page.waitFor("document.querySelector('.copy-note')", { ms: 3000, what: 'the note' });
+    await page.post({ type: 'transcript.status', epoch: 7, status: 'error' });
+    await page.waitFor("[...document.querySelectorAll('.ses-retry')].some((b) => b.offsetParent)", { what: 'Retry' });
+    assert.equal(await note(page), null, 'no promise of news any more');
+    assert.match(await rows(page), /Question 0[\s\S]*Answer 2/, 'the copy stays readable');
     assert.deepEqual(await errors(page), []);
   } finally {
     await page.close();

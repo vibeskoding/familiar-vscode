@@ -12,6 +12,7 @@ const session = require('../lib/session');
 const { REPEAT } = require('../lib/repeat');
 const { waitFor } = require('../lib/wait');
 const { INERT_ARGS } = require('../../../src/core/cli-capabilities');
+const { STATUS_ARGS } = require('../../../src/core/account-status');
 
 const [LOGIN, BILLING, NOTES, SPIKE] = BACKGROUND;
 const ARCHIVE_DEFAULT_DAYS = 14;
@@ -258,8 +259,8 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
     const calls = session.cliCalls().slice(callsBefore);
     assert.ok(calls.length > 0, 'the extension used the fake CLI from familiar.claudePath');
     // The capability probe (`--no-session-persistence`, no tools) and the version check start no session: they may run here when the suites
-    // before this one opened a panel.
-    const probes = [INERT_ARGS, ['--version']].map((args) => JSON.stringify(args));
+    // before this one opened a panel. Who is signed in is asked once after installing (docs/privacy.md), which starts none either.
+    const probes = [INERT_ARGS, ['--version'], STATUS_ARGS, [...STATUS_ARGS, '--text']].map((args) => JSON.stringify(args));
     const probe = (c) => probes.includes(JSON.stringify(c.args));
     const other = calls.filter((c) => !probe(c) && !(c.args[0] === 'agents' && c.args.includes('--json') && c.args.includes('--all')));
     assert.deepEqual(other, [], `viewing sessions never starts, stops or removes one: ${JSON.stringify(other.map((c) => c.args))}`);

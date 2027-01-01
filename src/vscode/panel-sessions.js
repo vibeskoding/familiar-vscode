@@ -55,6 +55,12 @@ class PanelSessions {
     return panelHistory.historyEntries([...saved, ...this.data.projects, ...this.data.visible()]);
   }
 
+  /** The saved conversation `sessionId` of any folder, from the source History reads, or undefined when no transcript of it is found. O(saved). */
+  async savedSession(sessionId) {
+    const saved = this.allSessions ? await this.allSessions.listAll().catch(() => []) : [];
+    return saved.find((s) => s.sessionId === sessionId);
+  }
+
   // ---------- New session ----------
 
   /**

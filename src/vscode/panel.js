@@ -13,7 +13,17 @@ const fs = require('fs');
 const vscode = require('vscode');
 const { diffstat, host, ids, model } = require('../core');
 const { CapabilityService } = require('../core/cli-capabilities');
+const { PlanUsage } = require('../core/plan-usage');
+const { LoginState } = require('../core/login-state');
+const { findRefused } = require('../core/login-failure');
+const { LoginHeld } = require('./login-held');
+const { LoginOverride } = require('./login-override');
+const { jobRecordId } = require('../core/resume-copy');
+const sources = require('../core/sources');
+const { watchLogin } = require('./login-watch');
+const { figureText } = require('../core/usage-view');
 const panelCopy = require('../core/panel-copy');
+const { loginStamp } = require('../core/login-source');
 const panelFollow = require('../core/panel-follow');
 const panelHistory = require('../core/panel-history');
 const panelHtml = require('../core/panel-html');
@@ -58,7 +68,6 @@ const { PreviewPanel } = require('./panel-preview');
 const { PlanReviewPanel } = require('./panel-plan');
 const { ReviewStore } = require('../core/plan-review');
 const { renderCsp } = require('../core/render-csp');
-const { ImageViewer } = require('./panel-image');
 const { PanelMenu } = require('./panel-menu');
 const { SessionFork } = require('./session-fork');
 const { findTab } = require('./panel-changes');
@@ -77,6 +86,8 @@ const SYNC_LISTING_MS = 2500;
 /** How long an open waits for a restored tab it revealed to be revived by the editor (its page and entry come only then). */
 const REVIVE_WAIT_MS = 1500;
 
+/** What the composer says when the plugin panel could not be worked, by the result of input-channel.js `showPanel` and `pressPanel`. */
+const PANEL_NOTE = Object.freeze({ waiting: ['plugin.waiting', 'wait'], gone: ['plugin.gone', 'info'], working: ['plugin.working', 'info'], noLive: ['cmp.note.noLive'] });
 /** Stub of the input channel (E4): sending `/add-dir <path>` to the live session. `available` is false until E4 replaces the stub. */
 const unavailableInput = Object.freeze({ available: false, addDir: async () => ({ status: 'unavailable' }) });
 /** Stub of the session starter: until the extension gives a real one (`panel-newchat.startSession`), New session stays disabled. */
@@ -124,7 +135,7 @@ class ChatPanels {
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
    * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `jobs` (`{ run, claim, refresh }` for the session menu, see PanelMenu), `diffOptions` (see PanelDiffs), `gitOptions` (see GitInfo: a `lookup` for the pull request, `debounceMs`); `cli()` is the CLI version probe result.
    */
-  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, jobs, sessionEvents = new SessionEvents(), goneReason, openCli }) {
+  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, planUsage, loginChanged = NOOP, jobs, sessionEvents = new SessionEvents(), goneReason, openCli }) {
     this.context = context;
     /** Opens a terminal running the plain CLI in a folder (extension.js `Terminals`): the /mcp view's Approve. */
     this.openCli = openCli;
@@ -158,13 +169,18 @@ class ChatPanels {
     this.activeChanged = new vscode.EventEmitter();
     this.onDidChangeActive = this.activeChanged.event;
     this.bookmarks = new Bookmarks(context.globalState);
-    // The picture viewer: one separate tab beside the chat, reused for every picture (a sent one or an attached one).
-    this.images = new ImageViewer({ extensionPath: context.extensionPath });
     // The reply being written, read from the screen of a working session whose panel is visible (panel-stream.js).
     this.stream = new PanelStream({
       post: (entry, message) => this.post(entry, message),
       entries: this.entries,
       counted: (entry) => this.transcripts.syncWorking(entry),
+      memento: context.globalState,
+      loginStamp: () => loginStamp(configDir),
+      look: (sessionId) => (typeof input.screenPluginPanel === 'function' ? input.screenPluginPanel(sessionId) : Promise.resolve(undefined)),
+      show: typeof input.showPluginPanel === 'function' ? (sessionId) => input.showPluginPanel(sessionId) : undefined,
+      press: typeof input.pressPluginButton === 'function' ? (sessionId, button) => input.pressPluginButton(sessionId, button) : undefined,
+      refused: (entry, result, other) => this.composer.note(entry, ...(PANEL_NOTE[result] || [other])),
+      waits: (entry) => entry.fileNeeds === true || waitingNeed(this.sessionRows(entry.state.sessionId)),
       claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined),
       cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
       enabled: () => isTrusted() && cfg().get('streaming.enabled') !== false,
@@ -173,12 +189,15 @@ class ChatPanels {
         return row && row.pid;
       },
     });
-    // The preview tab: a block of a reply, or a file a transcript names when a format draws it.
-    this.preview = new PreviewPanel({ extensionPath: context.extensionPath, openEditor: openFile, goneReason: async (sessionId) => this.goneReason && this.goneReason({ sessionId }) });
+    // The viewer tab: a picture, a block of a reply, or a file when a format draws it; one tab, reused for all of them.
+    this.preview = new PreviewPanel({
+      extensionPath: context.extensionPath, openEditor: openFile, walkOf: (entry) => this.transcripts.walkOf(entry),
+      goneReason: async (sessionId) => this.goneReason && this.goneReason({ sessionId }),
+    });
     const attachmentsDir = context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined;
     this.transcripts = new Transcripts({
       stream: this.stream,
-      images: this.images,
+      viewer: this.preview,
       attachmentsDir,
       open: { plan: (text, entry) => this.planReview.show(entry, text) },
       post: (entry, message) => this.post(entry, message),
@@ -204,6 +223,7 @@ class ChatPanels {
         this.menu.refreshDirs(entry).catch(NOOP);
         this.digest.onGrow(entry);
         this.composer.onGrow(entry);
+        this.preview.grown(entry.state.sessionId).catch(NOOP);
       },
     });
     // A rewind the transcript does not tell yet: made in the session's terminal, or in the panel.
@@ -230,6 +250,8 @@ class ChatPanels {
     this.router = this.diffs.handlers(new Router())
       .on('ready', (entry, msg) => this.onReady(entry, msg))
       .on('diff.open', (entry) => this.onDiffClick(entry))
+      .on('plugin.fold', (entry, msg) => this.stream.fold(msg.folded, entry))
+      .on('plugin.press', (entry, msg) => this.stream.press(entry, msg))
       .on('bookmarks.toggle', (entry, msg) => {
         this.update(entry, { bookmarksOpen: msg.open });
         this.bookmarkPanes.onPane(entry, msg.open);
@@ -270,10 +292,31 @@ class ChatPanels {
     }) : undefined);
     // Off the activation path: one background ask per CLI version and at most one per 30 minutes after (the service decides when it is due).
     if (this.caps) setImmediate(() => this.caps.refresh().catch(NOOP));
+    // Who is signed in and the plan limits, asked of the CLI for the /usage and /status views only (core/plan-usage.js).
+    this.planUsage = planUsage || (context.globalStorageUri && typeof input.claudePath === 'function' ? new PlanUsage({
+      claudePath: () => input.claudePath(),
+      dir: path.join(context.globalStorageUri.fsPath, 'cli-account'),
+      file: path.join(context.globalStorageUri.fsPath, 'plan-usage.json'),
+      configDir,
+      cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
+      log: (line) => console.warn(`Familiar: ${line}`),
+    }) : undefined);
+    // A change of login is noticed from the files' times and asked of the CLI (core/login-state.js); what depends on it is read again at once.
+    this.loginChanged = loginChanged;
+    this.configDir = configDir;
+    this.login = this.planUsage ? new LoginState({ configDir, memento: context.globalState, account: () => this.planUsage.freshAccount(), mark: (account) => this.planUsage.ownerOf(account) }) : undefined;
+    if (this.login) {
+      this.login.onChange((change) => this.onLogin(change));
+      this.planUsage.onAccount((account) => this.login.answered(account));
+    }
+    this.loginHeld = this.heldOf(input);
+    this.loginOverride = this.overrideOf(context, input);
+    /** The refused turns already sent again, by their record: Retry sends a message once. */
+    this.retried = new Set();
     this.composer = new PanelComposer({
       caps: this.caps,
       configDir,
-      images: this.images,
+      viewer: this.preview,
       status: new PanelStatus({
         panels: { post: (entry, message) => this.post(entry, message) },
         git: new GitInfo(gitOptions),
@@ -289,13 +332,26 @@ class ChatPanels {
     }).register(this.router);
     // The words of this chat: the History popover and the Up-arrow recall, from one text index per panel.
     const rewind = new PanelRewind({ transcripts: this.transcripts, rewound: this.rewound, input, composer: this.composer, post: (entry, message) => this.post(entry, message) }).register(this.router);
+    // The Usage row of the command menu shows the last known figure; the limits are not asked for it. A stored figure waits until the login is named, so
+    // `figure()` asks the CLI who is signed in (`auth status`), at most once a minute (core/plan-usage.js).
+    if (this.planUsage) {
+      this.composer.planFigure = () => figureText(this.planUsage.figure());
+      this.planUsage.onChange(() => { for (const entry of this.entries.values()) this.composer.refresh(entry).catch(NOOP); });
+      setImmediate(() => this.planUsage.load().catch(NOOP));
+    }
     // A bare slash command never ends on a screen only the terminal shows: the panel's own control or view instead.
+    this.composer.answerTimes = () => (this.cards.spool ? this.cards.spool.answeredAt : []);
     this.composer.commands = new PanelCommands({
       post: (entry, message) => this.post(entry, message), composer: this.composer, rewind, input, configDir,
       pickFolder: (entry) => this.pickFolder(entry), canPickFolder: (entry) => this.controlsOf(entry).addDir === 'enabled', openChanges: (entry) => this.onDiffClick(entry),
       claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined),
+      planUsage: this.planUsage,
       ...(typeof this.openCli === 'function' ? { openCli: this.openCli } : {}),
     }).register(this.router);
+    this.router
+      .on('login.signIn', (entry) => this.composer.commands.inTerminal(entry, 'login')?.run())
+      .on('login.retry', (entry) => this.retry(entry))
+      .on('login.seen', (entry) => this.loginHeld?.close(entry.state.sessionId));
     this.chat = new PanelChat({ post: (entry, message) => this.post(entry, message) }).register(this.router);
     // The decision digest: counts, inline cards and the dialog's rows from the transcript, and the one-click answers through the composer's send path.
     this.digest = new PanelDigest({
@@ -325,7 +381,6 @@ class ChatPanels {
       },
       openPlan: (text, entry) => this.planReview.show(entry, text),
       planAuto: (entry) => this.composer.planAuto(entry),
-      confirm: (question, effect, button) => this.composer.confirmModal(question, effect, button),
     }).register(this.router);
     // The plan review tab: comments on a plan and the answers of its card (the plan card's own gates).
     this.cards.reviews = new ReviewStore({ memento: context.globalState });
@@ -334,6 +389,15 @@ class ChatPanels {
       latestPlan: (entry) => this.transcripts.latestPlan(entry), note: (entry, key) => this.composer.note(entry, key, 'info'),
     }).register(this.router);
     this.cards.onPlanChange = (entry) => this.planReview.planChanged(entry);
+    // How a plan was answered shows on its row of the transcript and in the review tab.
+    this.transcripts.plans = this.cards.outcomes;
+    this.cards.onPlanOutcome = (sessionId) => {
+      for (const entry of this.entries.values()) {
+        if (String(entry.state.sessionId).toLowerCase() !== sessionId) continue;
+        this.transcripts.refreshPlan(entry).catch(NOOP);
+        this.planReview.planChanged(entry);
+      }
+    };
     // The cards start once the signing key is known (a read of the secret storage); until then a session gets no hook and keeps its terminal dialog.
     if (context.secrets && context.globalStorageUri) {
       const lockFile = path.join(context.globalStorageUri.fsPath, 'hook', 'keys.lock');
@@ -348,11 +412,96 @@ class ChatPanels {
     }
   }
 
+  /** The watch for sessions that still have a removed login (login-held.js), or undefined in a host without one. */
+  heldOf(input) {
+    if (!this.login || typeof input.useLoginNotice !== 'function') return undefined;
+    const held = new LoginHeld({
+      configDir: this.configDir, removedSince: (since) => this.login.removedSince(since), agents: input.agents, trusted: isTrusted,
+      say: (sessionId) => this.sayOldLogin(sessionId),
+    });
+    input.useLoginNotice(held);
+    return held;
+  }
+
+  /** Keeps a removed login out of the sessions Familiar starts or wakes (login-override.js), or undefined in a host without the watch on the login. */
+  overrideOf(context, input) {
+    if (!this.login) return undefined;
+    const rows = async () => (input.agents ? input.agents.listLight({ maxAgeMs: 10000 }).catch(() => []) : []);
+    return new LoginOverride({
+      login: this.login, own: path.join(context.globalStorageUri.fsPath, 'login-settings'), log: (line) => console.warn(`Familiar: ${line}`),
+      trust: (cwd) => this.trustOf(cwd), warn: () => notify.warn(panelCopy.copy('login.unwritten')),
+      cards: () => (this.cards && this.cards.storageDir ? this.cards.settingsRoot : undefined),
+      jobs: {
+        of: async (sessionId) => jobRecordId(await rows(), sessionId, this.configDir),
+        record: async (jobId) => { const read = await sources.readJobState(this.configDir, jobId); return read && read.job; },
+      },
+    });
+  }
+
+  /** The arguments a CLI call of the extension in `cwd` is to be run with. */
+  prepareStart(args, cwd) {
+    return this.loginOverride ? this.loginOverride.prepare(args, cwd) : Promise.resolve(args);
+  }
+
+  /** The line about the old login in the chat of the session; false when no such chat is on screen, where it would be lost. */
+  sayOldLogin(sessionId) {
+    const shown = [...this.entries.values()].filter((entry) => entry.state.sessionId === sessionId && entry.ready && entry.panel.visible);
+    for (const entry of shown) this.composer.note(entry, 'login.old', 'info', undefined, 'fork');
+    return shown.length > 0;
+  }
+
+  /** The records the tab last read. */
+  recordsOf(entry) {
+    return this.composer.state(entry).records || [];
+  }
+
+  /** Send the message the refused login left unanswered, once, as the box would. */
+  async retry(entry) {
+    const failed = findRefused(this.recordsOf(entry));
+    if (!failed || !failed.prompt || this.retried.has(failed.key)) return;
+    this.retried.add(failed.key);
+    await this.composer.send(entry, { text: failed.prompt, clientId: `retry-${failed.key}`.slice(0, 64), attachments: [] });
+  }
+
+  /** What an open chat is told after a change: that its session keeps the old login, else that a message it refused can be sent again. */
+  async tellLogin(entry) {
+    const { sessionId } = entry.state;
+    if (!sessionId) return;
+    // A session that keeps the old login would refuse the message again: it gets that line, not Retry.
+    if (this.loginHeld && await this.loginHeld.tell(sessionId)) return;
+    const failed = findRefused(this.recordsOf(entry));
+    if (failed && failed.prompt && !this.retried.has(failed.key)) this.composer.note(entry, 'login.retry.offer', 'info', undefined, 'retry');
+  }
+
+  /** Another login, or other variables in the settings: the model list, the limits, the footers and the session list are the ones of the login now. */
+  onLogin({ account, names }) {
+    if (names && this.loginHeld) {
+      this.loginHeld.forget();
+      // A line said for the names before goes; a session that still holds a removed one says it again.
+      for (const entry of this.entries.values()) this.post(entry, panelProtocol.message('composer.notice', { text: '', tone: 'info', action: 'fork' }));
+    }
+    // Each write of the settings or the sign-in file: a token replaced under its name changes neither the account nor a name, and may let a refused message through.
+    for (const entry of this.entries.values()) this.tellLogin(entry).catch(NOOP);
+    if (names && this.loginOverride) this.loginOverride.apply().catch(NOOP);
+    if (!account && !names) return;
+    if (this.caps) this.caps.refresh({ force: true }).catch(NOOP);
+    this.planUsage.reset();
+    this.stream.forgetPanels();
+    for (const entry of this.entries.values()) {
+      this.composer.refresh(entry).catch(NOOP);
+      this.composer.commands.redraw(entry);
+    }
+    this.loginChanged();
+  }
+
   /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */
   register() {
     // Pasted files stay while a transcript can show them; only old files that no session names are removed (30 days).
     this.composer.sweep().catch(NOOP);
+    // A name that came back, or that the environment now carries, while no window was open is taken out of the session settings.
+    if (this.loginOverride) setImmediate(() => this.loginOverride.apply().catch(NOOP));
     return [
+      ...(this.login ? watchLogin(this.login, this.configDir) : []),
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
       ...this.diffs.register(),
       this.preview.serialize(),
@@ -658,7 +807,6 @@ class ChatPanels {
     } else {
       this.closeUnrevived(sessionId);
     }
-    this.images.closeOf(sessionId);
     this.preview.closeOf(sessionId);
     this.planReview.closeOf(sessionId, purge);
     if (!purge) return;
@@ -826,6 +974,12 @@ class ChatPanels {
     return true;
   }
 
+  /** The Ctrl+Shift+T keybinding: the session of the active Familiar tab in a terminal; nothing when no Familiar tab is the active one. O(open tabs). */
+  terminalActive() {
+    const entry = this.frontEntry();
+    return entry ? this.menu.openTerminal(entry) : undefined;
+  }
+
   /**
    * The context key `familiar.panelActive` of the Esc keybinding: a Familiar tab is the active editor. VS Code's `activeWebviewPanelId` is an
    * editor group value that the keybinding did not see with the focus on the tab title (e2e panel-stop-keys, VS Code 1.151.1, 2026-12-25). O(open tabs).
@@ -899,6 +1053,7 @@ class ChatPanels {
     this.composer.onReady(entry).catch(NOOP);
     this.digest.onReady(entry);
     this.cards.onReady(entry).catch(NOOP);
+    if (this.loginHeld && entry.state.sessionId) this.loginHeld.again(entry.state.sessionId);
     if (entry.showDirs) {
       entry.showDirs = false;
       this.post(entry, panelProtocol.message('dirs.show', {}));
@@ -1189,9 +1344,9 @@ class ChatPanels {
     this.preview.dispose();
     this.planReview.dispose();
     this.digest.dispose();
-    this.images.dispose();
     this.composer.dispose();
     if (this.caps) this.caps.dispose();
+    if (this.planUsage) this.planUsage.dispose();
     this.cards.dispose();
     for (const entry of this.entries.values()) this.detach(entry);
     this.entries.clear();

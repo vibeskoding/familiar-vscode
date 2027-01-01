@@ -170,4 +170,4 @@ async function writeOnce(root, dir, files) {
   return digestOf(files);
 }
 
-module.exports = { TERMINAL_ACK_MS, PLUGIN_NAME, FOLDER_NAME, pluginDirOf, renderFiles, digestOf, inspect, write, remove };
+module.exports = { TERMINAL_ACK_MS, PLUGIN_NAME, FOLDER_NAME, pluginDirOf, renderFiles, digestOf, inspect, write, remove, writeAtomic };

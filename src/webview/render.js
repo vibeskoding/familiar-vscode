@@ -15,6 +15,7 @@ const { waveSpan } = require('./wave');
 const messageImages = require('../core/message-images');
 const { todoItems } = require('./todo');
 const { markdownInto, ownInParts } = require('./long-text');
+const { planStory } = require('../core/card-plan-story');
 
 /** Lines of a command's output drawn before the "{n} more lines" toggle. */
 const OUTPUT_LINES = 12;
@@ -331,7 +332,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
    * A call with no result while the session is alive, the transcript ends on it and nothing works: it waits for the reader (a permission prompt)
    * and is not done. A background call never waits.
    */
-  const waiting = (item, r) => r.state === 'pending' && !r.bg && ui.live && !ui.working && item.i === ui.lastIndex;
+  const waiting = (item, r) => r.state === 'pending' && !r.bg && ui.live && !ui.working && item.i === ui.lastTurnIndex();
   /** A hidden-tag block that came with a tool result (text a file or a page put in front of the model): a collapsed muted line, the text one click away. */
   function systemNote(item, index, k, note) {
     const key = `s${item.i}:${index}:${k}`;
@@ -397,16 +398,19 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
 
   /**
    * A plan the model submitted (ExitPlanMode, FC-CRD-04): the Markdown text in a block of its own, outside the folded tool group, with the
-   * button that opens it in an editor tab and the outcome of the review once there is one.
+   * button that opens it in an editor tab and, once there is one, how the review ended: approved and into which mode, sent back with the text
+   * below, or answered by a hook of this computer (core/card-plan-story.js).
    */
   function plan(item, r, index) {
     const body = h('div', { class: 'md plan-text' });
     markdownBox(body, r.body.md, `${item.i}:${index}:plan`, renderPlan);
-    const outcome = r.outcome ? t(r.outcome === 'approved' ? 'tool.plan.ok' : 'tool.plan.revise') : t('tool.plan.waiting');
-    return h('section', { class: 'plan-block', 'data-outcome': r.outcome || 'waiting', 'aria-label': t('tool.plan.title') },
+    const said = planStory(r.outcome, { story: r.body.story, edited: r.edited, feedback: r.feedback });
+    const byHook = said.key.startsWith('tool.plan.hook.');
+    return h('section', { class: 'plan-block', 'data-outcome': r.outcome || 'waiting', ...(byHook ? { 'data-by': 'hook' } : {}), 'aria-label': t('tool.plan.title') },
       h('div', { class: 'plan-head' },
         h('span', { class: 'plan-title', text: t('tool.plan.title') }),
-        h('span', { class: 'plan-outcome', text: outcome }),
+        h('span', { class: 'plan-outcome', text: t(said.key) }),
+        said.edited ? h('span', { class: 'plan-edited', text: t(said.edited) }) : undefined,
         h('button', { type: 'button', class: 'link-button plan-open', 'data-act': 'plan', 'data-row': String(index), text: t('tool.plan.open') })),
       body,
       r.feedback ? h('div', { class: 'plan-feedback' }, h('span', { class: 'plan-title', text: t('tool.plan.feedback') }), h('p', { class: 'plan-feedback-text', text: r.feedback })) : undefined);
@@ -548,6 +552,18 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
   /** The words of an unsupported row, the type cut for the line. */
   const unsupportedText = (type) => t('trn.unsupported', { kind: String(type || '?').slice(0, 40) + (String(type || '').length > 40 ? '\u2026' : '') });
 
+  /** What helps with a failed turn: a compaction when the context did not fit, signing in when the login was refused. */
+  function errorAction(item) {
+    if (item.signIn) return h('button', { type: 'button', class: 'link-button', 'data-act': 'sign-in', title: t('trn.signIn.hint'), text: t('trn.signIn') });
+    if (!TOO_LONG.test(item.text || '')) return undefined;
+    return h('button', { type: 'button', class: 'link-button compact-now-button', 'data-act': 'compact-now', title: t('trn.compactNow.hint'), text: t('trn.compactNow') });
+  }
+
+  /** A line a plugin logged: one quiet line of words, named by the plugin on hover and for a screen reader. Never markup, never a link. */
+  function pluginLine(item) {
+    return h('div', { class: 'tx-item note plugin-line', role: 'note', 'aria-label': item.name, title: item.name }, h('span', { class: 'note-text', text: item.text }));
+  }
+
   function note(cls, name, text, action, ...more) {
     return h('div', { class: `tx-item note ${cls}` }, glyph(name), h('span', { class: 'note-text', text }), action, ...more);
   }
@@ -594,8 +610,9 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     else if (item.k === 'compact') el = compact(item);
     else if (item.k === 'shell') el = shell(item);
     else if (item.k === 'notice') el = notice(item);
+    else if (item.k === 'plugin') el = pluginLine(item);
     // Too long: the row offers the compaction itself, for when nothing was sent by itself (an old error, the setting off, another window).
-    else if (item.k === 'error') el = note('error', 'error', item.text, TOO_LONG.test(item.text || '') ? h('button', { type: 'button', class: 'link-button compact-now-button', 'data-act': 'compact-now', title: t('trn.compactNow.hint'), text: t('trn.compactNow') }) : undefined,
+    else if (item.k === 'error') el = note('error', 'error', item.text, errorAction(item),
       h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'transcript', 'aria-label': REPORT.reportLabel }));
     else if (item.k === 'interrupted') el = note('interrupted', 'info', t('trn.interrupted'), item.unread ? h('span', { class: 'note-text', text: unsupportedText(item.unread) }) : undefined);
     else if (item.k === 'large') {

@@ -4,16 +4,21 @@ const fs = require('fs');
 const vscode = require('vscode');
 const { host } = require('../core');
 const { requireTrust } = require('./cli');
+const loginEnv = require('../core/login-env');
+
+/** A shell that took longer than this to start does not take the keyboard back: the user may be typing elsewhere by then. */
+const SHOW_AGAIN_MS = 1000;
 
 /** Opens and reuses one terminal per key; the map is bounded by the terminals the user has open. */
 class Terminals {
   /**
    * `program()` returns the claude path (it may throw); `onError(err)` reports a launch that cannot happen; `plan` turns
    * a program and arguments into what the terminal runs (default: core's spawn plan, which resolves a bare name on the
-   * absolute PATH and turns a Windows `.cmd` shim into `node <entry.js>`, or refuses it).
+   * absolute PATH and turns a Windows `.cmd` shim into `node <entry.js>`, or refuses it); `before(args, cwd)` runs before the terminal starts.
    */
-  constructor({ program, onError, plan = (file, args) => host.spawnPlan(file, args) }) {
+  constructor({ program, onError, plan = (file, args) => host.spawnPlan(file, args), before = async () => undefined }) {
     this.program = program;
+    this.before = before;
     this.onError = onError;
     this.plan = plan;
     this.byKey = new Map();
@@ -30,14 +35,18 @@ class Terminals {
     if (this.starting.has(key) || !requireTrust('Opening a terminal')) return undefined;
     this.starting.add(key);
     try {
+      await this.before(args, cwd);
       const launch = await this.plan(this.program(), args);
       const terminal = vscode.window.createTerminal({
-        name: title, shellPath: launch.file, shellArgs: launch.args, cwd: cwd && fs.existsSync(cwd) ? cwd : undefined,
+        name: title, shellPath: launch.file, shellArgs: launch.args, cwd: cwd && fs.existsSync(cwd) ? cwd : undefined, env: loginEnv.terminalEnv(undefined),
         iconPath: new vscode.ThemeIcon('terminal'),
         location: panel ? vscode.TerminalLocation.Panel : vscode.TerminalLocation.Editor,
       });
       this.byKey.set(key, terminal);
       terminal.show();
+      // The first terminal of a window is shown before VS Code can give it the keyboard: shown again once it runs, unless the user moved on or had the time to.
+      const shownAt = Date.now();
+      terminal.processId.then(() => { if (vscode.window.activeTerminal === terminal && Date.now() - shownAt < SHOW_AGAIN_MS) terminal.show(); }, () => undefined);
       return terminal;
     } catch (e) {
       this.onError(e);

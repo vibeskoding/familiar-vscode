@@ -31,6 +31,8 @@ const COPY = Object.freeze({
   'addDir.pick.button': 'Add Directory',
   'smn.button': 'Session actions',
   'smn.terminal': 'Open in Terminal',
+  'smn.terminal.key': 'Ctrl+Shift+T',
+  'smn.terminal.key.mac': 'Cmd+Shift+T',
   'smn.rename': 'Rename Session',
   'smn.fork': 'Fork',
   'smn.dismiss': 'Dismiss Background',
@@ -48,6 +50,7 @@ const COPY = Object.freeze({
   'smn.off.terminal': 'Open in Terminal is turned off in settings',
   'smn.off.elsewhere': 'Not available for a session that is open somewhere else',
   'smn.off.session': 'This session is not listed',
+  'smn.off.transcript': 'The saved conversation of this session was not found, so nothing was started',
   'smn.off.noLive': 'No live session to add a directory to',
   'smn.off.compact': 'Not available: this session is not running in the background',
   'smn.off.soon': 'Adding a directory is coming soon',
@@ -290,6 +293,8 @@ const COPY = Object.freeze({
   'trn.compact.tip.before': '{when} ({utc}) · {before} tokens before',
   'trn.compact.tip.time': '{when} ({utc})',
   'trn.compactNow': 'Compact now',
+  'trn.signIn': 'Sign in',
+  'trn.signIn.hint': 'Opens /login in the session\'s terminal',
   'trn.compactNow.hint': 'Summarises the conversation so far to free up context, then you can send again',
   'trn.compacting': 'Compacting conversation…',
   'trn.live': 'Reply being written',
@@ -349,28 +354,34 @@ const COPY = Object.freeze({
   'dgv.zoomIn': 'Zoom in',
   'dgv.zoomOut': 'Zoom out',
   'dgv.fit': 'Fit',
-  'dgv.actual': '100%',
   'dgv.level': '{n}%',
   // The preview panel (an editor tab): a block of a reply or a file, drawn large. It shares the zoom strings above and the `render.` ones.
   'prv.title': 'Preview: {name}',
   'prv.edit': 'Open in editor',
-  'prv.actual': 'Actual size',
   'prv.showTree': 'Show tree',
+  'prv.mobile': 'Mobile view',
   'prv.reveal': 'Show',
   'prv.content': 'Preview',
+  'prv.framed': 'Page preview. Plus and minus to zoom, 0 to fit, 1 for 100%.',
   'prv.stage': 'Preview. Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%, drag a picture to pan.',
   'prv.sourceOnly': 'This type is shown as source only.',
   'prv.gone': 'The file is no longer there. This is its last content.',
-  // The separate image viewer (an editor tab beside the chat; it reuses the diagram panel's controls and their strings).
-  'imv.title': 'Image {n} of {count}',
-  'imv.title.one': 'Image',
-  'imv.prev': 'Previous image',
-  'imv.next': 'Next image',
-  'imv.counter': '{n} of {count}',
-  'imv.stage': 'Image. Drag to pan, Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%, left and right for the other images, Escape to close.',
-  'imv.missing': 'This image cannot be shown. Its file could not be read; it may have been deleted or cleaned up.',
-  'imv.error': 'The image could not be shown.',
-  'imv.loading': 'Loading the image…',
+  // The viewer tab's list: its buttons, its count and the states that stand in for a picture.
+  'prv.image': 'Image',
+  'prv.prev': 'Previous',
+  'prv.next': 'Next',
+  'prv.counter': '{n} / {count}',
+  'prv.counterName': '{n} of {count}',
+  'prv.message': 'Show in chat',
+  'prv.desktop': 'Desktop view',
+  'prv.more': 'More actions',
+  'prv.zoomLevel': '{n}%, actual size',
+  'prv.outside': '{name} is outside the project.',
+  'prv.linked': '{name} is a link that leads out of this folder.',
+  'prv.secret': '{name} may hold credentials.',
+  'prv.missing': '{name}: not found',
+  'prv.unreadable': '{name} cannot be shown.',
+  'prv.imageGone': 'This image cannot be shown. Its file could not be read; it may have been deleted or cleaned up.',
   'code.mermaid.aria': 'Diagram',
   'tool.sum.read': 'Read {n} file(s)',
   'tool.sum.edit': 'Edited {n} file(s)',
@@ -403,7 +414,15 @@ const COPY = Object.freeze({
   'pln.comments': 'Comments ({n})',
   'pln.none': 'No comments yet. Select text in the plan, then choose Comment.',
   'pln.show': 'Show in plan',
-  'pln.note': 'General note (optional)',
+  'pln.note': 'What should change?',
+  'pln.plan.edit': 'Edit plan',
+  'pln.state.you': 'Edited by you',
+  'pln.state.disk': 'The plan file changed on disk. Read it again before you answer.',
+  'pln.state.changed': 'The plan changed. Read it again, then approve.',
+  'pln.state.unsaved': 'The plan has unsaved changes in the editor. Save it, then approve.',
+  'pln.state.unsafe': 'The plan file is a link, too large or not an ordinary Markdown file, so it cannot be approved here. Keep planning here, or open the terminal.',
+  'pln.state.empty': 'The plan is empty, so it cannot be approved.',
+  'pln.state.stuck': 'The approval could not be taken back from disk, so it was not sent again. Retry on the card in the chat, or open the terminal.',
   'pln.preview': 'Message to send',
   'pln.toolong': 'This feedback is too large to send. Shorten or delete comments.',
   'pln.send': 'Send feedback',
@@ -421,10 +440,22 @@ const COPY = Object.freeze({
   'pln.sent': 'Feedback sent',
   'pln.open.terminal': 'Open terminal',
   'tool.plan.title': 'Plan',
-  'tool.plan.open': 'Review plan',
+  'tool.plan.open': 'Open in a tab',
   'tool.plan.feedback': 'Your feedback',
   'tool.plan.ok': 'Plan approved',
+  'tool.plan.ok.ask': 'Plan approved, ask before edits',
+  'tool.plan.ok.auto': 'Plan approved, auto mode',
+  'tool.plan.ok.edits': 'Plan approved, edit freely',
+  'tool.plan.ok.bypass': 'Plan approved, bypass permissions',
   'tool.plan.revise': 'Kept planning',
+  'tool.plan.failed': 'Not presented, you were not asked',
+  'tool.plan.sent': 'Sent back',
+  'tool.plan.hook.ok': 'Approved by a hook on this computer, you were not asked',
+  'tool.plan.hook.ok.asked': 'Approved by a hook on this computer',
+  'tool.plan.hook.revise': 'Sent back by a hook on this computer, you were not asked',
+  'tool.plan.hook.revise.asked': 'Sent back by a hook on this computer',
+  'tool.plan.edited': 'Edited before approval',
+  'tool.plan.edited.you': 'Edited by you',
   'tool.plan.waiting': 'Waiting for your review',
   'tool.agent.tally': '{tokens} tokens · {tools} tools · {time}',
   'tool.blocked': '{n} blocked',
@@ -441,6 +472,21 @@ const COPY = Object.freeze({
   'tool.kind.other': 'Tool',
   'tool.kind.todo': 'Task list',
   'tool.todo': 'Task list',
+  'plugin.title': 'Plugin panel',
+  'plugin.show': 'Show plugin panel',
+  'plugin.hide': 'Hide plugin panel',
+  'plugin.failed': 'The plugin panel did not open. Try again.',
+  'plugin.waiting': 'Answer the open request first, then use the plugin panel.',
+  'plugin.gone': 'The plugin panel changed meanwhile, so nothing was pressed. Look again.',
+  'plugin.working': 'The session is working. Try this again when it is done.',
+  'plugin.press.failed': 'The button was not pressed. Try again.',
+  'plugin.drawn': 'Buttons of a plugin',
+  'plugin.state.done': 'done',
+  'plugin.state.running': 'running',
+  'plugin.state.waiting': 'waiting',
+  'plugin.state.failed': 'failed',
+  'plugin.state.warning': 'warning',
+  'plugin.state.paused': 'paused',
   'todo.progress': '{done} of {total}',
   'todo.tip.all': 'Task list: all {total} done',
   'todo.tip': 'Task list: {done} of {total} done',
@@ -511,11 +557,13 @@ const WORKING_VERBS = Object.freeze([
 
 /** The keys the webview needs (it never reads the whole table). */
 const WEBVIEW_KEYS = Object.freeze([
+
   ...Object.keys(composerCopy.COPY),
   'hdr.todo', 'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon',
   ...Object.keys(COPY).filter((key) => key.startsWith('smn.') || key.startsWith('dirs.')),
   'hist.aria', 'hist.search', 'hist.empty', 'hist.noMatch', 'hist.loading', 'hist.searching', 'hist.error', 'hist.count', 'hist.count.one', 'hist.count.more', 'hist.you', 'hist.ai', 'hist.pics', 'hist.pics.n',
   'bm.title', 'bm.close', 'agt.title', 'agt.close',
+  ...Object.keys(COPY).filter((key) => key.startsWith('plugin.')),
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',
   // ---- opening ----
@@ -550,19 +598,14 @@ function transcriptCopy() {
 
 /** The strings of the preview panel: the zoom strings, its own, and every format's (`render.`, `code.`). The tab title is read by the host only. */
 function previewCopy() {
-  const keep = (key) => IMAGE_VIEWER_SHARED.includes(key) || (['prv.', 'render.', 'code.', 'tbl.', 'trn.copy', 'trn.copied', 'link.copy.'].some((p) => key.startsWith(p)) && key !== 'prv.title');
+  const keep = (key) => VIEWER_ZOOM.includes(key) || (['prv.', 'render.', 'code.', 'tbl.', 'trn.copy', 'trn.copied', 'link.copy.'].some((p) => key.startsWith(p)) && key !== 'prv.title');
   return Object.fromEntries(Object.entries(COPY).filter(([key]) => keep(key)));
 }
 
 /** The strings of the plan review tab. */
 const planCopy = () => Object.fromEntries(Object.entries(COPY).filter(([key]) => ['pln.', 'tbl.', 'code.', 'render.', 'trn.copy', 'trn.copied', 'link.copy.'].some((p) => key.startsWith(p))));
 
-/** The zoom strings the image viewer and the preview panel share. */
-const IMAGE_VIEWER_SHARED = Object.freeze(['dgv.zoomIn', 'dgv.zoomOut', 'dgv.fit', 'dgv.actual', 'dgv.level']);
+/** The zoom strings of the viewer tab. */
+const VIEWER_ZOOM = Object.freeze(['dgv.zoomIn', 'dgv.zoomOut', 'dgv.fit', 'dgv.level']);
 
-/** The strings of the separate image viewer: the shared zoom strings and its own `imv.` keys (the tab title keys are read by the host only). */
-function imageViewerCopy() {
-  return Object.fromEntries(Object.entries(COPY).filter(([key]) => IMAGE_VIEWER_SHARED.includes(key) || (key.startsWith('imv.') && key !== 'imv.title' && key !== 'imv.title.one')));
-}
-
-module.exports = { COPY, WEBVIEW_KEYS, WORKING_VERBS, copy, fill, webviewCopy, transcriptCopy, previewCopy, imageViewerCopy, planCopy };
+module.exports = { COPY, WEBVIEW_KEYS, WORKING_VERBS, copy, fill, webviewCopy, transcriptCopy, previewCopy, planCopy };

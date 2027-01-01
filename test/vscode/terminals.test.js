@@ -10,7 +10,7 @@ const NODE = 'C:\\tools\\node.exe';
 const EXE = 'C:\\tools\\claude.exe';
 
 /** Terminals over a fresh fake whose spawn plan behaves as on Windows with the given files. */
-function setup({ program = SHIM, files = { [SHIM]: SHIM_TEXT, [NODE]: '' }, platform = 'win32', trusted = true } = {}) {
+function setup({ program = SHIM, files = { [SHIM]: SHIM_TEXT, [NODE]: '' }, platform = 'win32', trusted = true, before } = {}) {
   const fake = createFake({ trusted });
   const hook = installFake(fake);
   const { host } = require(path.join(REPO, 'src', 'core'));
@@ -19,7 +19,7 @@ function setup({ program = SHIM, files = { [SHIM]: SHIM_TEXT, [NODE]: '' }, plat
   const plan = (file, args) => host.spawnPlan(file, args, {
     platform, env: { PATH: 'C:\\tools' }, exists: (f) => f in files, readFile: async (f) => Buffer.from(files[f] || ''),
   });
-  const terminals = new Terminals({ program: () => program, onError: (e) => errors.push(e), plan });
+  const terminals = new Terminals({ program: () => program, onError: (e) => errors.push(e), plan, before });
   return { fake, terminals, errors, done: hook.uninstall };
 }
 
@@ -32,6 +32,19 @@ test('on Windows a .cmd shim runs as node plus its JS entry, never through cmd.e
     assert.equal(shellPath, NODE);
     assert.deepEqual(shellArgs, ['C:\\tools\\node_modules\\@vendor\\claude\\cli.js', 'attach', 'ab12cd34']);
     assert.equal(t.errors.length, 0);
+  } finally {
+    t.done();
+  }
+});
+
+test('what runs before a terminal starts gets its arguments and folder, and has finished when it opens', async () => {
+  const seen = [];
+  let t;
+  t = setup({ before: async (args, cwd) => { await null; seen.push([args, cwd, t.fake.state.terminals.length]); } });
+  try {
+    await t.terminals.open('attach:ab12cd34', 'claude · x', ['attach', 'ab12cd34'], 'C:\\work');
+    assert.deepEqual(seen, [[['attach', 'ab12cd34'], 'C:\\work', 0]]);
+    assert.equal(t.fake.state.terminals.length, 1);
   } finally {
     t.done();
   }
@@ -78,6 +91,34 @@ test('a bare program name that is nowhere on PATH is reported, not handed to the
     t.done();
   }
 });
+
+const ONCE_IT_RUNS = [
+  ['shows it again, which gives a first terminal of the window the keyboard', { stays: true, afterMs: 0, shown: 2 }],
+  ['leaves it be when the user has moved on', { stays: false, afterMs: 0, shown: 1 }],
+  ['leaves it be when it took a second to start', { stays: true, afterMs: 1000, shown: 1 }],
+];
+for (const [what, { stays, afterMs, shown }] of ONCE_IT_RUNS) {
+  test(`once a new terminal runs, it ${what}`, async (ctx) => {
+    const t = setup({ program: EXE, files: { [EXE]: '' } });
+    const create = t.fake.vscode.window.createTerminal;
+    let started;
+    let shows = 0;
+    t.fake.vscode.window.createTerminal = (options) => Object.assign(create(options), {
+      processId: new Promise((resolve) => { started = resolve; }), show: () => { shows += 1; },
+    });
+    try {
+      const terminal = await t.terminals.open('k', 't', [], undefined);
+      t.fake.vscode.window.activeTerminal = stays ? terminal : undefined;
+      const now = Date.now();
+      ctx.mock.method(Date, 'now', () => now + afterMs);
+      started(1);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(shows, shown);
+    } finally {
+      t.done();
+    }
+  });
+}
 
 test('a terminal is reused per key, not started twice, and refused in Restricted Mode', async () => {
   const t = setup({ program: EXE, files: { [EXE]: '' } });

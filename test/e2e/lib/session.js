@@ -8,6 +8,7 @@ const vscode = require('vscode');
 const { INERT_ARGS } = require('../../../src/core/cli-capabilities');
 const { Cdp } = require('./cdp');
 const { bounded, waitFor } = require('./wait');
+const { pastTreeRace } = require('./host-noise');
 const { trace } = require('./trace');
 const { spawnTerminalProcess } = require('./terminal-process');
 const workbench = require('./workbench');
@@ -369,9 +370,9 @@ async function reset() {
   await removeTreeAsync(ATTACH_LOG);
   writeState(initialState);
   for (const key of settingKeys().filter((k) => !LAUNCHER_SETTINGS.has(k))) await familiar().update(key, undefined, vscode.ConfigurationTarget.Global);
-  await vscode.commands.executeCommand('familiar.clearSearch');
-  await vscode.commands.executeCommand('workbench.view.extension.familiar');
-  await vscode.commands.executeCommand('familiar.refresh');
+  for (const command of ['familiar.clearSearch', 'workbench.view.extension.familiar', 'familiar.refresh']) {
+    await pastTreeRace(command, () => vscode.commands.executeCommand(command));
+  }
   resetCalls = cliCalls().length;
   await waitFor('the default sections and Background', async () => {
     const [rows, sections] = [(await workbench.paneRows(cdp, 'Background')) || [], await titles()];

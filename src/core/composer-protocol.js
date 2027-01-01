@@ -62,6 +62,8 @@ const INBOUND = Object.freeze({
   'composer.retry': { clientId: { string: MAX_CLIENT_ID_CHARS } },
   // No confirmation flag: the host asks the user itself, and nothing the page sends can stand for the answer.
   'composer.mode': { mode: { enum: MODES } },
+  // The mode menu opened: the host reads the session's screen once and corrects the footer where it can.
+  'composer.modeOpen': {},
   // `model` is a catalogue id or `default`; the host looks it up in src/core/models.js and refuses anything else, so the page never names a CLI argument.
   'composer.model': { model: { string: 64 } },
   'composer.ultracode': { on: 'boolean' },
@@ -81,6 +83,11 @@ const INBOUND = Object.freeze({
   'composer.mention': { seq: { int: [0, 1e9] }, query: { string: MAX_QUERY_CHARS } },
   'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },
   'composer.compact': {},
+  // The login: open `/login` in the session's terminal; send the message the refused login left unanswered, once; the line about a removed login was
+  // answered or closed.
+  'login.signIn': {},
+  'login.retry': {},
+  'login.seen': {},
   // The `/` menu opened: the list of commands and skills is read again where it may have changed.
   'composer.commandsWanted': {},
   'composer.cacheTtl': { ttl: { enum: ['5m', '1h'] } },
@@ -95,7 +102,7 @@ const INBOUND = Object.freeze({
   // A bare slash command the panel answers itself (command-routes.js), and a click on a row or button of the view it opened, by its number.
   'command.run': { name: { string: 100 } },
   // `text` is what the view's field holds when it has one (a rule, a name, an address): the host checks it before anything uses it.
-  'command.act': { seq: { int: [0, 1e9] }, id: { int: [0, MAX_LIST] }, text: { optional: { string: MAX_FIELD_TEXT } } },
+  'command.act': { seq: { int: [0, 1e9] }, id: { int: [0, 1e9] }, text: { optional: { string: MAX_FIELD_TEXT } } },
   // Focus view was switched in this tab; the host keeps it for every tab.
   'composer.focusView': { on: 'boolean' },
   // The page starts with Focus view on from its own saved state.
@@ -126,6 +133,8 @@ const OUTBOUND = Object.freeze({
   'command.view': {
     seq: { int: [0, 1e9] }, title: { string: 200 }, heading: { optional: { string: 200 } }, icon: { optional: { string: 40 } }, tone: { optional: { enum: ['error'] } },
     note: { optional: { string: 2000 } }, sections: { array: 'object', max: MAX_MENU_SECTIONS }, buttons: { array: 'object', max: MAX_MENU_SECTIONS },
+    // A newer `command.view` of the same `seq` follows (a value still being read): a view the user closes meanwhile stays closed.
+    more: { optional: 'boolean' },
     // One field for a value the user types (a step of an add flow); its text goes back with the next action.
     input: { optional: { shape: { label: { string: 200 }, placeholder: { optional: { string: 200 } }, value: { optional: { string: MAX_FIELD_TEXT } } } } },
   },
@@ -138,7 +147,8 @@ const OUTBOUND = Object.freeze({
     blocked: { optional: { nullable: { enum: RESUME_BLOCKS } } }, canTakeOver: { optional: 'boolean' },
     live: 'boolean', working: 'boolean', readOnly: 'boolean', holder: { nullable: { string: 60 } }, draft: { optional: 'boolean' },
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
-    waiting: { optional: 'boolean' }, modePending: 'boolean', modeAny: { optional: 'boolean' }, modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
+    waiting: { optional: 'boolean' }, modePending: 'boolean', modeAny: { optional: 'boolean' }, modeNext: { nullable: { string: 40 } },
+    hookAnswers: { optional: 'boolean' },
     model: { nullable: { string: 120 } }, modelKey: { optional: { nullable: { string: 64 } } }, modelRaw: { optional: { nullable: { string: 120 } } }, ultracode: { optional: { nullable: 'boolean' } }, efforts: { optional: { array: { string: 20 }, max: 8 } }, effort: { nullable: { string: 20 } },
     effortAsk: { optional: { nullable: { shape: { level: { string: 20 }, state: { enum: ['applying', 'queued'] } } } } },
     tokens: { nullable: { shape: TOKENS } }, compacting: 'boolean', compactQueued: { optional: 'boolean' }, compactWindow: { optional: { nullable: { shape: WINDOW } } }, autoCompact: { optional: { nullable: { shape: AUTO_COMPACT } } }, ownCompactions: { array: { string: 80 }, max: MAX_OWN_COMPACTIONS }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, clock: { shape: CLOCK }, ttlSetting: { nullable: { enum: ['5m', '1h'] } }, ttlSupported: 'boolean', ttlLocked: 'boolean', ringAt: { int: [0, 100] },
@@ -169,7 +179,7 @@ const OUTBOUND = Object.freeze({
   'composer.compactWindowResult': { size: { string: 40 }, ok: 'boolean', text: { string: MAX_NOTICE_CHARS } },
   // The outcome of one `composer.autoCompact`: the state asked for, whether the user settings hold it now, and the sentence of a failure.
   'composer.autoCompactResult': { on: 'boolean', ok: 'boolean', text: { string: MAX_NOTICE_CHARS } },
-  'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal', 'compact', 'close'] } } },
+  'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal', 'compact', 'close', 'fork', 'retry'] } } },
   'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
   // The messages Familiar holds while the session works, in order: what the page draws above the box. Files are by name only.
   'queue.items': { items: { array: { shape: { id: { string: MAX_CLIENT_ID_CHARS }, text: { string: MAX_SEND_CHARS }, files: { array: { shape: { kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST }, unconfirmed: { optional: 'boolean' }, unsent: { optional: 'boolean' } } }, max: MAX_LIST } },

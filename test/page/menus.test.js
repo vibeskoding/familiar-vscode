@@ -197,6 +197,73 @@ test('the mode picker is a list above its button: every mode has its one-line ef
   }
 });
 
+/** The host's session as the CLI orders it (Bypass between Plan and Auto), with `extra` over it. */
+const CYCLE = (extra) => ({ ...SESSION, modes: ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto'], mode: 'bypassPermissions', modeNext: 'auto', modeAny: true, ...extra });
+const MODE_ROWS = "[...document.querySelectorAll('#cmp-pop .cmp-row')].map((r) => [r.children[1].textContent, r.children[2].textContent, r.getAttribute('aria-disabled'), r.getAttribute('aria-selected')])";
+
+test('the mode picker lists Bypass last, opens on the current row and the arrows follow the order drawn', { skip }, async () => {
+  const page = await open();
+  try {
+    await page.post(CYCLE());
+    await page.evaluate("document.getElementById('cmp-mode').click(), true");
+    await page.waitFor("document.querySelector('#cmp-pop[data-kind=\"mode\"] .cmp-row')", { what: 'the mode picker' });
+    const rows = await page.evaluate(MODE_ROWS);
+    assert.deepEqual(rows.map((r) => r[0]), ['Ask first', 'Edit freely', 'Plan only', 'Auto', 'Bypass']);
+    const selected = () => page.evaluate("document.querySelector('#cmp-pop .cmp-row[aria-selected=\"true\"] .cmp-mode-title')?.textContent ?? null");
+    assert.equal(await selected(), 'Bypass', 'the current mode, the last row');
+    const key = (k) => page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true })), true`);
+    await key('ArrowDown');
+    assert.equal(await selected(), 'Ask first', 'down from the last wraps to the first');
+    await key('ArrowUp');
+    await key('ArrowUp');
+    assert.equal(await selected(), 'Auto');
+    await shot(page, 'mode-picker-order');
+  } finally {
+    await page.close();
+  }
+});
+
+for (const [what, extra, reason] of [
+  ['not running', { live: false, modeAny: false }, 'Only while the session runs'],
+  ['open elsewhere', { readOnly: true, holder: 'a terminal' }, 'Open in a terminal. You can read it here.'],
+]) {
+  test(`at 320 px a session ${what} draws every other mode off, its reason whole`, { skip }, async () => {
+    const page = await open(320, 700);
+    try {
+      await page.post(CYCLE({ mode: 'default', ...extra }));
+      await page.evaluate("document.getElementById('cmp-mode').click(), true");
+      await page.waitFor("document.querySelector('#cmp-pop[data-kind=\"mode\"] .cmp-row')", { what: 'the mode picker' });
+      const rows = await page.evaluate(MODE_ROWS);
+      assert.deepEqual(rows.map((r) => r[2]), ['false', 'true', 'true', 'true', 'true']);
+      assert.deepEqual(rows.slice(1).map((r) => r[1]), Array(4).fill(reason));
+      assert.equal(await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-mode-line')].every((n) => n.scrollWidth <= n.clientWidth)"), true, 'no reason is cut off');
+      assert.equal(await page.evaluate('document.documentElement.scrollWidth <= 320'), true, 'no horizontal scroll');
+      await shot(page, `mode-picker-${what.replace(/ /g, '-')}`);
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+for (const [width, height] of [[900, 800], [320, 700]]) {
+  test(`at ${width} px the note about a hook that answers is whole under the mode rows and is read with them`, { skip }, async () => {
+    const page = await open(width, height);
+    try {
+      await page.post(CYCLE({ mode: 'acceptEdits', hookAnswers: true }));
+      await page.evaluate("document.getElementById('cmp-mode').click(), true");
+      await page.waitFor("document.querySelector('#cmp-pop[data-kind=\\\"mode\\\"] .cmp-mode-note')", { what: 'the mode picker with its note' });
+      assert.equal(await page.evaluate("document.querySelector('.cmp-mode-note').textContent"), 'A hook on this computer answers requests for you');
+      assert.equal(await page.evaluate("document.querySelector('#cmp-pop [role=\\\"listbox\\\"]').getAttribute('aria-describedby')"), 'cmp-mode-note');
+      assert.equal(await page.evaluate("[...document.querySelectorAll('.cmp-mode-note, .cmp-mode-line')].every((n) => n.scrollWidth <= n.clientWidth)"), true, 'no line is cut off');
+      const pop = await rect(page, '#cmp-pop');
+      assert.ok(pop.left >= -TOLERANCE && pop.right <= width + TOLERANCE && pop.top >= -TOLERANCE, 'inside the panel');
+      await shot(page, `mode-hook-menu-${width}`);
+    } finally {
+      await page.close();
+    }
+  });
+}
+
 // The model picker (two steps, the effort slider, the Ultracode switch) is covered by test/page/model-picker.test.js.
 
 test('at 320 px the popovers stay inside the panel and the rows do not wrap', { skip }, async () => {

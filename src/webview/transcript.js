@@ -32,12 +32,13 @@ const { ChatCopy } = require('./chat-copy');
 const { isPrivate } = require('../core/copy-privacy');
 const { createItemRenderer, COLLAPSE_ABOVE_LINES } = require('./render');
 const { createTodoHeader } = require('./todo');
+const { mountPluginPanel } = require('./plugin-panel');
 const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
 const { decorateSource } = require('./source-view');
 const { linkCode } = require('./code-links');
 const { createCodeBlocks } = require('./code-block');
-const { createLongText } = require('./long-text');
+const { createLongText, markdownInto } = require('./long-text');
 const { showRows } = require('./table-rows');
 const { watchDialogCode } = require('./dialog-code');
 const { createPage: createRendererPage } = require('./renderers/registry');
@@ -143,8 +144,14 @@ const WINDOW_ITEMS = 60;
     askLarge(item, rec, from) {
       post('transcript.large', { epoch, item, rec, from });
     },
+    /** The last item of the turn: plugin lines after it are not part of it. O(lines at the end, one per plugin in a run). */
+    lastTurnIndex() {
+      let index = this.lastIndex;
+      while (list.itemAt(index)?.k === 'plugin') index -= 1;
+      return index;
+    },
     workingLast(index) {
-      return this.working !== null && index === this.lastIndex;
+      return this.working !== null && index === this.lastTurnIndex();
     },
     /**
      * The rows of a tools item as the page holds them: the full rows of the window plus the pages fetched since (`drawable`), the calls
@@ -187,7 +194,10 @@ const WINDOW_ITEMS = 60;
 
   const markdown = createMarkdown(t, { files });
   const planMarkdown = createMarkdown(t, { files, verbatim: true });
+  // A plan card (media/panel/cards.js) draws its plan as the transcript and the review tab do: the same escaping, the same long-text parts.
+  const drawPlan = (box, source, key) => markdownInto(box, source, { long: ui.long, render: planMarkdown, key, root: null });
   const renderMarkdown = (source) => markdown(source);
+  const pluginPanel = mountPluginPanel({ root: byId('plugin-panel'), toggle: byId('plg-toggle'), box: byId('cmp-box'), cards: byId('crd'), post, focusNext: () => byId('cmp-text'), ensureIcon: panel.ensureIcon });
   const copier = createCopier({ t, clip: (text) => post('transcript.clip', { text }), announce: (text) => { live.textContent = text; } });
   /** A clipboard write that no button waits for: its answer is taken off the queue all the same. */
   // A web address or a found path has a Copy link button while the pointer or the focus is on it (link-copy.js).
@@ -870,9 +880,13 @@ const WINDOW_ITEMS = 60;
   function endStale() {
     const was = stale;
     stale = false;
+    dropCopyNote();
+    return was;
+  }
+
+  function dropCopyNote() {
     clearTimeout(noteTimer);
     tail.querySelector('.copy-note')?.remove();
-    return was;
   }
 
   /** The items of the copy that lie before the ones the host just sent: it looks at those too, and sends the ones that differ. O(items held). */
@@ -983,10 +997,14 @@ const WINDOW_ITEMS = 60;
       }
       settleDeliveries(msg.settled);
       showStatus(msg.n > 0 ? 'ready' : 'empty', msg.n);
-      if (!stuck) el.dot.hidden = false;
+      // A plugin's line alone is nothing new to read.
+      if (!stuck && !(msg.items.length && msg.items.every((i) => i && i.k === 'plugin'))) el.dot.hidden = false;
       const reply = msg.items.find((i) => i && i.k === 'assistant' && i.last === 2);
       if (reply && stuck) announceReply(reply.md);
       if (workingNow()) renderWorking();
+    },
+    'transcript.pluginPanel'(msg) {
+      pluginPanel.set(msg);
     },
     'transcript.preview'(msg) {
       if (typeof msg.text === 'string') setPreview(whole(msg.text, msg.at), msg.held === true);
@@ -1045,7 +1063,10 @@ const WINDOW_ITEMS = 60;
       else sessionStates.session(msg);
     },
     'transcript.status'(msg) {
-      if (msg.epoch === epoch) showStatus(msg.status, list.n, msg.note);
+      // A first load that failed says so over the client's copy too: that copy has no epoch the host knows, and would wait for news for ever.
+      const failedLoad = stale && msg.status === 'error';
+      if (failedLoad) dropCopyNote();
+      if (failedLoad || msg.epoch === epoch) showStatus(msg.status, list.n, msg.note);
     },
     'transcript.working'(msg) {
       const working = isObject(msg.working) ? msg.working : null;
@@ -1184,6 +1205,7 @@ const WINDOW_ITEMS = 60;
     group: (target) => toggleGroup(itemOf(target), (target.closest('.group-head') || target).getAttribute('aria-expanded') === 'true' || target.classList.contains('collapse')),
     row: (target) => toggleRow(itemOf(target), Number(target.closest('[data-row]').dataset.row)),
     'compact-now': () => post('composer.compact'),
+    'sign-in': () => post('login.signIn'),
     compact: (target) => {
       const key = `c${itemOf(target)}`;
       if (ui.openGroups.has(key)) ui.openGroups.delete(key);
@@ -1410,7 +1432,7 @@ const WINDOW_ITEMS = 60;
     dialogCode.dispose();
   });
 
-  window.familiarTranscript = Object.freeze({ setFocus, setOwnCompactions, setCompacting, setContextLimit: (n) => { ui.contextLimit = Number.isFinite(n) && n > 0 ? n : undefined; }, setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd(), isPrivate });
+  window.familiarTranscript = Object.freeze({ setFocus, setOwnCompactions, setCompacting, setContextLimit: (n) => { ui.contextLimit = Number.isFinite(n) && n > 0 ? n : undefined; }, setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd(), isPrivate, drawPlan });
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // The side question popup (/btw): its answers use the same renderer and highlighter.

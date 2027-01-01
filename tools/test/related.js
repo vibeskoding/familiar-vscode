@@ -8,6 +8,8 @@
 //   page: the changed page test, its harness, what it requires itself; a changed webview file runs the page tests that carry its name plus
 //         the page guards, and every page test when it is the page shell or no test carries its name.
 //   e2e:  the suites whose name matches the changed file (SUITE_RULES), plus panel-smoke for any product change.
+// FAMILIAR_TEST_PART (CI) runs one part of the unit and page run: `unit`, or `page 2/3`, every third page test from the second on. The page
+// tests drive Chrome one file at a time, so several machines share them. Unset: both, whole.
 // `base --release` prints `test_base=<sha>`: the newest published v* release behind HEAD.
 // No dependency. Time O(tests × files each loads), space O(total size of the files).
 const fs = require('fs');
@@ -66,7 +68,9 @@ const SUITE_RULES = [
   [/inline|action|menu|dragdrop|batch/, ['inline-actions']],
   [/idle|heartbeat/, ['panel-idle']],
   [/load|boot/, ['panel-loads']],
-  [/dialog|composer/, ['dialog']],
+  [/composer|mode-screen/, ['panel-mode']],
+  [/plugin-panel|screen-reply|panel-stream/, ['panel-plugin']],
+  [/panel-menu|session-menu|terminal/, ['panel-terminal']],
   [/extension|heartbeat|^panel\.js$/, ['reload']],
 ];
 
@@ -154,7 +158,6 @@ function pagesFor(file, pages) {
 function suitesFor(file, root, read) {
   const suite = /^test\/e2e\/suite\/(.+)\.e2e\.js$/.exec(file);
   if (suite) return { own: [suite[1]] };
-  if (file.startsWith('test/e2e/dialog-suite/')) return { own: ['dialog'] };
   if (file === 'test/e2e/reload-check.js') return { own: ['reload'] };
   if (file.startsWith('test/e2e/fixtures/')) return { own: ['all'] };
   if (file.startsWith('test/')) {
@@ -263,6 +266,15 @@ function node(args, env) {
   return spawnSync(process.execPath, args, { cwd: ROOT, stdio: 'inherit', timeout: PASS_TIMEOUT_MS, env: { ...process.env, ...env } }).status === 0;
 }
 
+/** The files of one part of the run (FAMILIAR_TEST_PART). A part that is not understood is an error: it would pass without a test. */
+function partOf({ unit, page }, part) {
+  if (!part) return { unit, page };
+  if (part === 'unit') return { unit, page: [] };
+  const [, nth, of] = (/^page ([1-9])\/([1-9])$/.exec(part) || []).map(Number);
+  if (!nth || nth > of) throw new Error(`FAMILIAR_TEST_PART is "unit" or "page <n>/<of>", not "${part}"`);
+  return { unit: [], page: page.filter((_, i) => i % of === nth - 1) };
+}
+
 /** Unit tests in the two passes of unit.js, then the page tests as `npm run test:page` runs them. */
 function runTests(unit, page) {
   const { shared, alone } = plan();
@@ -276,7 +288,7 @@ function runTests(unit, page) {
 }
 
 function runEndToEnd(names) {
-  const chosen = names === 'all' ? '' : names.map((n) => (n === 'reload' || n === 'dialog' ? n : `${n}.e2e`)).join(',');
+  const chosen = names === 'all' ? '' : names.map((n) => (n === 'reload' ? n : `${n}.e2e`)).join(',');
   const only = process.env.FAMILIAR_E2E_ONLY || chosen;
   if (names !== 'all' && !only) return true;
   return node(['esbuild.js', '--production']) && node(['test/e2e/run.js'], { FAMILIAR_E2E_ONLY: only });
@@ -300,12 +312,13 @@ function main(argv) {
   const e2e = argv.includes('e2e');
   console.log(`related tests: base ${base || 'unknown'}, ${changed ? changed.length : '?'} changed file(s)${got.full ? `; FULL run: ${got.full}` : ''}`);
   if (e2e) console.log(`end-to-end: ${got.e2e === 'all' ? 'all' : got.e2e.join(', ') || 'none'}`);
-  else console.log([`unit: ${got.unit.length} file(s)`, `page: ${got.page.length} file(s)`, ...got.unit, ...got.page].join('\n'));
+  const mine = partOf(got, process.env.FAMILIAR_TEST_PART);
+  if (!e2e) console.log([`unit: ${mine.unit.length} file(s)`, `page: ${mine.page.length} of ${got.page.length} file(s)`, ...mine.unit, ...mine.page].join('\n'));
   if (got.unmapped.length) console.log(`changed files that map to no test: ${got.unmapped.join(', ')}`);
   if (argv.includes('--list')) return;
-  process.exitCode = (e2e ? runEndToEnd(got.e2e) : runTests(got.unit, got.page)) ? 0 : 1;
+  process.exitCode = (e2e ? runEndToEnd(got.e2e) : runTests(mine.unit, mine.page)) ? 0 : 1;
 }
 
 if (require.main === module) main(process.argv.slice(2));
 
-module.exports = { select, resolveBase, releaseBase };
+module.exports = { select, partOf, resolveBase, releaseBase };

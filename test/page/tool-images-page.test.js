@@ -40,8 +40,7 @@ for (const width of [320, 600]) {
       await page.frames();
       await stand.idle();
       assert.equal(stand.viewed.length, 1);
-      assert.equal(stand.viewed[0].count, 2);
-      assert.equal((await stand.viewed[0].load(2)).mime, 'image/png');
+      assert.deepEqual([stand.viewed[0].kind, stand.viewed[0].n], ['tool', 1]);
       assert.equal(stand.received.filter((m) => m.type === 'render.toolImage').length, 3);
       await assertClean(view, context.server);
     } finally {

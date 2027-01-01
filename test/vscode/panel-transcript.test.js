@@ -12,6 +12,7 @@ const { Transcript } = require('../core/transcript-fixture');
 const { cleanup } = require('../core/helpers');
 const protocol = require('../../src/core/panel-protocol');
 const { STORE_KEY } = require('../../src/core/bookmarks');
+const { TranscriptSession } = require('../../src/core/transcript-session');
 
 test.after(cleanup);
 
@@ -68,6 +69,31 @@ test('ready: the page gets the list: epoch, every height, the last window and th
     assert.equal(msg.v, protocol.PROTOCOL_VERSION);
     assert.ok(msg.epoch >= 1);
   } finally {
+    t.cleanup();
+  }
+});
+
+test('a file that moves while the first list is read (a /cd): the page gets the list from the new place by itself, and the records that follow', async () => {
+  const t = setup();
+  const { initPayload } = TranscriptSession.prototype;
+  try {
+    const { tr } = sample();
+    const file = writeSession(t, 1, tr);
+    const moved = path.join(t.configDir, 'projects', '-work-beta', path.basename(file));
+    TranscriptSession.prototype.initPayload = function once(...args) {
+      TranscriptSession.prototype.initPayload = initPayload;
+      fs.mkdirSync(path.dirname(moved), { recursive: true });
+      fs.renameSync(file, moved);
+      return initPayload.apply(this, args);
+    };
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init from the new place');
+    assert.deepEqual([init(panel).status, init(panel).n], ['ready', 5]);
+    tr.text('Written after the move.');
+    fs.writeFileSync(moved, tr.text_());
+    await waitFor(() => JSON.stringify([...panel.got('transcript.append'), ...inits(panel)]).includes('Written after the move.'), 'the new record');
+  } finally {
+    TranscriptSession.prototype.initPayload = initPayload;
     t.cleanup();
   }
 });
@@ -779,7 +805,7 @@ test('a mid-turn message with a pasted picture: the thumbnail and the viewer rea
     tr.text('ok');
     writeSession(t, 1, tr);
     const opened = [];
-    t.panels.images.open = (request) => opened.push(request);
+    t.panels.preview.open = async (walk, target) => opened.push({ walk, target });
     const panel = await t.open(1);
     await waitFor(() => inits(panel).length, 'transcript.init');
     const { epoch, items } = init(panel);
@@ -792,9 +818,10 @@ test('a mid-turn message with a pasted picture: the thumbnail and the viewer rea
     assert.equal(panel.got('transcript.imageData')[1].data, undefined);
     panel.send({ v: 1, type: 'transcript.view', epoch, item: 1, n: 2 });
     await waitFor(() => opened.length === 1, 'the viewer');
-    assert.equal((await opened[0].load(2)).data, png.toString('base64'));
+    const [{ walk, target }] = opened;
+    assert.equal((await walk.load(target, { asked: true })).url, `data:image/png;base64,${png.toString('base64')}`);
     fs.rmSync(pasted);
-    assert.equal(await opened[0].load(1), undefined, 'a file that is gone: the viewer says so');
+    assert.equal(await walk.load({ ...target, n: 1 }, { asked: true }), undefined, 'a file that is gone: the viewer says so');
   } finally {
     t.cleanup();
   }

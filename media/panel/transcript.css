@@ -1056,6 +1056,35 @@ figure.rnd > .rnd-actions > .icon-button,
   border-radius: var(--familiar-ui-control-radius);
 }
 
+.code-actions > .rnd-toggle {
+  margin-inline-end: var(--familiar-ui-space-s);
+}
+
+/* A drawn format whose source is the code box (html): the preview takes the source's place, and Wrap has nothing to act on. */
+figure.code.rnd {
+  padding: 0;
+}
+
+figure.code.rnd[data-view="preview"] :is(.code-body, .code-wrap),
+figure.code.rnd[data-view="source"] .rnd-mark {
+  display: none;
+}
+
+.rnd-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--familiar-ui-space-s);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
+  white-space: nowrap;
+}
+
+/* The page fills the box to its edges on all sides, under the header; the box's lower corners round it. */
+figure.code.rnd[data-view="preview"] .rnd-frame {
+  border-radius: 0 0 calc(var(--familiar-tx-code-radius) - var(--familiar-divider-width)) calc(var(--familiar-tx-code-radius) - var(--familiar-divider-width));
+}
+
 .code-wrap[aria-pressed='true'] {
   background: var(--familiar-pressed);
 }
@@ -2106,6 +2135,12 @@ span.del {
   padding-top: var(--familiar-tx-group-gap);
 }
 
+/* A line a plugin logged: a quiet row of words alone, wrapped whole. */
+.tx-item.note.plugin-line .note-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* A system line (a background task that ended, a slash command, a local command's output): LC-195 and LC-042, an info glyph and 12 px muted text,
    a quiet row at the column left (its room above is the group's, see there); the status word is plain muted text (an error colour when it failed),
    the detail folds under it. */
@@ -2658,6 +2693,7 @@ body.vscode-dark:not(.vscode-high-contrast) .lnc {
 
 .plan-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--familiar-crd-gap);
   margin-block-end: var(--familiar-crd-gap);
@@ -2668,7 +2704,7 @@ body.vscode-dark:not(.vscode-high-contrast) .lnc {
 }
 
 .plan-outcome {
-  flex: 1 1 auto;
+  flex: 1 1 12em;
   min-width: 0;
   color: var(--familiar-muted);
   font-size: var(--familiar-crd-small-size);
@@ -2676,6 +2712,18 @@ body.vscode-dark:not(.vscode-high-contrast) .lnc {
 
 .plan-block[data-outcome="approved"] .plan-outcome {
   color: var(--familiar-crd-added);
+}
+
+.plan-block[data-by="hook"] .plan-outcome {
+  color: var(--familiar-fg);
+}
+
+.plan-edited {
+  flex: none;
+  padding-inline: var(--familiar-crd-gap);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
+  border-radius: var(--familiar-ui-control-radius);
+  font-size: var(--familiar-crd-small-size);
 }
 
 .plan-open {

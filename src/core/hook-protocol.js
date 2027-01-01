@@ -164,7 +164,9 @@ const AUTO_CHOICE_MODES = Object.freeze(['auto', 'acceptEdits', 'bypassPermissio
  *   permission: `{ choice: 'once' | 'session' | 'always' | 'no' | 'tell', note? }` ('session' = edit freely for this session, edit tools only; 'always' = the CLI's own proposal, unchanged)
  *   question:   `{ answers: { [question text]: label(s) joined by ", " } }`, or `{ skip: true }`
  *   plan:       `{ choice: 'approve' | 'auto' | 'revise', note? }` or `{ choice: 'feedback', message }`, the CLI's own dialog choices: `approve`
- *               (manually approve edits: mode `default`), `auto` (the first option: `mode` of AUTO_CHOICE_MODES, default `auto`), `revise` and `feedback` (keep planning; the message reaches the session)
+ *               (manually approve edits: mode `default`), `auto` (the first option: `mode` of AUTO_CHOICE_MODES, default `auto`), `revise` and `feedback` (keep planning; the message reaches the session).
+ *               An approval may carry `plan`, the edited text that was on screen: the CLI goes on with it, whatever its plan file holds then
+ *               (docs/chat-panel/spikes/edited-plan.md). Without it the input is unchanged and the CLI reads its file.
  * Returns undefined for an answer that does not fit the kind.
  */
 function buildDecision(kind, request, answer) {
@@ -199,8 +201,9 @@ const refusal = (message) => wrap({ behavior: 'deny', message });
 /** True when a "keep planning" with `message` is a decision file the hook prints (the whole file within DECISION_BYTES). */
 const fitsDecision = (message) => isDecision(refusal(message));
 
-function planDecision(request, { choice, note, message, mode = 'auto' }) {
-  const allow = (extra) => wrap({ behavior: 'allow', updatedInput: { ...request.toolInput }, ...extra });
+function planDecision(request, { choice, note, message, plan, mode = 'auto' }) {
+  const edited = typeof plan === 'string' ? { plan } : {};
+  const allow = (extra) => wrap({ behavior: 'allow', updatedInput: { ...request.toolInput, ...edited }, ...extra });
   if (choice === 'approve') return allow({ updatedPermissions: ASK_FIRST });
   if (choice === 'auto') return AUTO_CHOICE_MODES.includes(mode) ? allow({ updatedPermissions: [{ type: 'setMode', mode, destination: 'session' }] }) : undefined;
   // Never cut: a message that does not fit is refused, and the card says so.

@@ -99,11 +99,14 @@ const MENU = Object.freeze([
   ['delete', 'session'],
 ]);
 
-/** The session menu (the page fills nothing in: it switches items off with the reasons below and posts the item's name). */
+/** The shortcut of Open in Terminal on its item: hidden until the page says which platform it runs on (webview/session-menu.js). */
+const terminalKey = (t) => `<span class="smn-key" aria-hidden="true" data-other="${escapeHtml(t('smn.terminal.key'))}" data-mac="${escapeHtml(t('smn.terminal.key.mac'))}" hidden></span>`;
+
+/** The session menu (the page switches items off with the reasons below, fills in the shortcut of one and posts the item's name). */
 function sessionMenu(t) {
   const reasons = ['notBackground', 'terminal', 'elsewhere', 'session', 'noLive', 'soon', 'compact', 'fork', 'untrusted', 'outside', 'forking'].map((name) => ` data-off-${name.toLowerCase()}="${escapeHtml(t(`smn.off.${name}`))}"`).join('');
   const items = MENU.map((row) => (row
-    ? `<button type="button" role="menuitem" tabindex="-1" class="ui-row smn-item${row[0] === 'delete' ? ' smn-danger' : ''}" data-item="${row[0]}"${row[0] === 'report' ? ' data-report="other" hidden' : ''}${row[1] ? ` data-gate="${row[1]}"` : ''}>${escapeHtml(t(`smn.${row[0]}`))}</button>`
+    ? `<button type="button" role="menuitem" tabindex="-1" class="ui-row smn-item${row[0] === 'delete' ? ' smn-danger' : ''}" data-item="${row[0]}"${row[0] === 'report' ? ' data-report="other" hidden' : ''}${row[1] ? ` data-gate="${row[1]}"` : ''}>${escapeHtml(t(`smn.${row[0]}`))}${row[0] === 'terminal' ? terminalKey(t) : ''}</button>`
     : '<div role="separator" class="smn-sep"></div>')).join('');
   return `<div class="session-menu" id="session-menu" role="menu" aria-label="${escapeHtml(t('smn.button'))}" hidden${reasons}>${items}</div>
     <p class="smn-toast" id="smn-toast" role="status" aria-live="polite" data-copied="${escapeHtml(t('smn.copied'))}"></p>`;
@@ -231,7 +234,7 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
   </div>
   <div class="dock" id="dock">
     ${cardHtml((key) => cardText[key])}
-    ${composerHtml(t)}
+    ${composerHtml(t, transcript ? pluginMarkup(t) : undefined)}
   </div>
   ${dirsDialog(t)}
 </div>
@@ -242,6 +245,21 @@ ${historyUri === undefined ? '' : `<script nonce="${nonce}" src="${historyUri}">
 </html>
 `;
   return withSprite(page);
+}
+
+/**
+ * The plugin tray and its button (webview/plugin-panel.js fills the tray, and shows both while there is something to show). The button stands at
+ * the corner of the message box and the tray comes out from behind it. Not a live region: it changes as often as a plugin draws.
+ */
+function pluginMarkup(t) {
+  const copy = (key) => escapeHtml(t(key) || '');
+  const states = ['done', 'running', 'waiting', 'failed', 'warning', 'paused'].map((state) => ` data-${state}="${copy(`plugin.state.${state}`)}"`).join('');
+  return {
+    tray: `<section class="plg" id="plugin-panel" aria-label="${copy('plugin.title')}" data-drawn="${copy('plugin.drawn')}"${states} hidden>
+    <div class="plg-in" role="group" aria-label="${copy('plugin.title')}" tabindex="0"></div>
+  </section>`,
+    toggle: `<button type="button" class="plg-toggle" id="plg-toggle" aria-controls="plugin-panel" aria-pressed="true" data-show="${copy('plugin.show')}" data-hide="${copy('plugin.hide')}" hidden><svg class="plg-tray" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" d="M3.5 2.5h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM2.5 7.5h11"/><path class="plg-fill" fill="currentColor" d="M3 3h10v4.5H3z"/></svg><svg class="plg-dial" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" hidden><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-opacity="0.28" stroke-width="2.5"/><circle class="plg-dial-arc" cx="8" cy="8" r="5.5" fill="none" stroke-width="2.5" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 8 8)"/></svg></button>`,
+  };
 }
 
 /**

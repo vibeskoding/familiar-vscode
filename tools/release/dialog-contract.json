@@ -1,8 +1,8 @@
 {
   "2.1.348": {
-    "date": "2026-12-31",
+    "date": "2027-01-01",
     "platform": "linux",
-    "code": "adddfea3bdf9b0aa2194bb288597f64820de13d563a8cac34f5b8c35ef5c25e3",
+    "code": "1f7ed260350898868db25f6c5a6848fe4a326b3bc0feae02bfdbd1462fe1a68e",
     "kinds": {
       "bash": "pass",
       "read": "pass",
@@ -13,13 +13,14 @@
       "subagent": "pass",
       "multiline": "pass",
       "always": "pass",
-      "pane": "pass"
+      "pane": "pass",
+      "panel": "pass"
     }
   },
   "2.1.357": {
-    "date": "2026-12-31",
+    "date": "2027-01-01",
     "platform": "linux",
-    "code": "adddfea3bdf9b0aa2194bb288597f64820de13d563a8cac34f5b8c35ef5c25e3",
+    "code": "1f7ed260350898868db25f6c5a6848fe4a326b3bc0feae02bfdbd1462fe1a68e",
     "kinds": {
       "bash": "pass",
       "read": "pass",
@@ -30,7 +31,8 @@
       "subagent": "pass",
       "multiline": "pass",
       "always": "pass",
-      "pane": "pass"
+      "pane": "pass",
+      "panel": "pass"
     }
   }
 }

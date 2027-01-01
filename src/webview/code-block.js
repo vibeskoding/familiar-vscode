@@ -145,7 +145,9 @@ function createCodeBlocks({ post, t, pinned, scroller, header }) {
     const figure = button.closest(BLOCKS);
     if (button.dataset.code === 'open') {
       const language = figure.dataset.lang;
-      post('code.open', { text: writtenText(figure.querySelector('code')), ...(language ? { language } : {}) });
+      // A drawn format's source view shows control characters as tokens; the block keeps its source as written.
+      const text = figure.source !== undefined ? figure.source : writtenText(figure.querySelector('code'));
+      post('code.open', { text, ...(language ? { language } : {}) });
       return;
     }
     if (button.dataset.code === 'view') {

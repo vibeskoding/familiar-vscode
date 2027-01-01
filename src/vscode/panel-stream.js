@@ -4,7 +4,9 @@
 // with that condition; at most MAX_READERS run at once, each has a hard lifetime, and every timer and process ends with the panel. The
 // reader has the size of the session's terminal, so no other terminal changes. The transcript stays the authority: a record replaces the
 // preview in the same message that carries it (panel-transcript.js). Where the screen cannot be read with confidence the panel shows what
-// it showed without this. The same screen gives the token counter of the working line (`entry.screenCount`).
+// it showed without this. The same screen gives the token counter of the working line (`entry.screenCount`) and the plugin panel the CLI
+// draws above its input box (`entry.pluginPanel`, plugin-panel.js). The panel outlives its reader: it stands until a later read shows the session without
+// one, or the session, its process or the login changes. It is kept in memory only.
 const os = require('os');
 const { Terminal } = require('@xterm/headless');
 const host = require('../core/host');
@@ -29,6 +31,10 @@ const SIZE_MS = 5000;
 const REDRAW_MS = 1000;
 /** After another Familiar attach of the job ended with this one, the size is read again only once those detaches have reached the session. */
 const DETACH_MS = 1000;
+/** A tab that is opened or shown again reads its session's screen once, at most this often for one session. */
+const LOOK_EVERY_MS = 60000;
+/** Where the user's choice to fold the plugin panel is kept, for every chat. */
+const FOLDED_KEY = 'panel.pluginPanelFolded';
 /** A reader that ended on its own starts again after RETRY_MS, at most MAX_FAILURES times while the session keeps working. */
 const RETRY_MS = 5000;
 const MAX_FAILURES = 3;
@@ -36,9 +42,13 @@ const MAX_FAILURES = 3;
 class PanelStream {
   /**
    * `post(entry, message)`, `entries` (the open panels), `claudePath()`, `cliVersion()`, `enabled()`, `pidOf(entry)` (the process of the
-   * entry's job), `counted(entry)` (the screen's token counter changed). Test seams: `launchOf`, `sizeOf`, `Screen`, the times.
+   * entry's job), `counted(entry)` (the screen's token counter changed), `memento` (keeps the fold of the band), `loginStamp()` (equal while the
+   * login is the same), `look(sessionId)` (one read of a session's plugin panel), `show(sessionId)` (shows the one the CLI hides,
+   * input-channel.js `showPanel`), `press(sessionId, { label, n, sign })` (presses a button in it, `pressPanel`), `refused(entry, result, other)` (says why
+   * that did not work, `other` being the copy key of any other reason), `waits(entry)` (its session waits for an answer).
+   * Test seams: `launchOf`, `sizeOf`, `Screen`, the times.
    */
-  constructor({ post, entries, claudePath, cliVersion, enabled, pidOf, counted = () => {}, launchOf = defaultLaunch, sizeOf = sessionSize, Screen = AttachScreen, holdMs = HOLD_MS, lifeMs = LIFE_MS, retryMs = RETRY_MS, sizeMs = SIZE_MS, redrawMs = REDRAW_MS, detachMs = DETACH_MS }) {
+  constructor({ post, entries, claudePath, cliVersion, enabled, pidOf, counted = () => {}, memento, loginStamp = async () => '', look, show, press, refused = () => {}, waits = () => false, launchOf = defaultLaunch, sizeOf = sessionSize, Screen = AttachScreen, holdMs = HOLD_MS, lifeMs = LIFE_MS, retryMs = RETRY_MS, sizeMs = SIZE_MS, redrawMs = REDRAW_MS, detachMs = DETACH_MS }) {
     this.post = post;
     this.entries = entries;
     this.claudePath = claudePath;
@@ -46,6 +56,14 @@ class PanelStream {
     this.enabled = enabled;
     this.pidOf = pidOf;
     this.counted = counted;
+    this.memento = memento;
+    this.loginStamp = loginStamp;
+    this.look = look;
+    this.showInCli = show;
+    this.pressInCli = press;
+    this.refused = refused;
+    this.waits = waits;
+    this.lookedAt = new Map();
     this.launchOf = launchOf;
     this.sizeOf = sizeOf;
     this.Screen = Screen;
@@ -69,9 +87,13 @@ class PanelStream {
 
   /** Start or stop the reader of `entry` to match its conditions. Called on every change of them. */
   sync(entry) {
+    if (entry.pluginPanel && this.outdated(entry)) this.clearPanel(entry);
     if (!this.wanted(entry)) {
       entry.streamFailures = 0;
-      if (entry.stream) this.stop(entry);
+      if (entry.stream) {
+        this.stop(entry);
+        if (!entry.working) this.lookOnce(entry);
+      }
       return;
     }
     if (entry.stream && entry.stream.jobId !== entry.state.jobId) this.stop(entry);
@@ -90,7 +112,10 @@ class PanelStream {
     entry.stream = stream;
     this.readers += 1;
     try {
-      const size = await this.sizeOf(this.pidOf(entry));
+      stream.of = { sessionId: entry.state.sessionId, jobId: stream.jobId, pid: this.pidOf(entry) };
+      stream.of.login = await this.loginStamp().catch(() => '');
+      if (entry.pluginPanel && entry.pluginPanel.of.login !== stream.of.login) this.clearPanel(entry);
+      const size = await this.sizeOf(stream.of.pid);
       const launch = size && await this.launchOf(this.claudePath(), stream.jobId, size);
       if (stream.stopped) return;
       stream.size = size;
@@ -103,7 +128,7 @@ class PanelStream {
         return;
       }
       // The home folder: an attach needs no project, so no project's settings are read for it.
-      stream.screen = new this.Screen({ launch, Terminal, cwd: os.homedir(), onReply: (text, held) => this.onReply(entry, stream, text, held), onStatus: (count) => this.onStatus(entry, stream, count), onEnd: () => this.onEnd(entry, stream) });
+      stream.screen = new this.Screen({ launch, Terminal, cwd: os.homedir(), onReply: (text, held) => this.onReply(entry, stream, text, held), onStatus: (count) => this.onStatus(entry, stream, count), onPanel: (panel) => this.onPanel(entry, stream, panel), onEnd: () => this.onEnd(entry, stream) });
       stream.screen.start();
       stream.leave = attachGroup.join(stream.jobId, () => this.yield(entry, stream));
       stream.life = setTimeout(() => this.replace(entry, stream), this.lifeMs);
@@ -187,6 +212,115 @@ class PanelStream {
     this.counted(entry);
   }
 
+  /**
+   * What the screen shows of the plugin panel (null: none). It is taken away only when two reads in a row show none: a screen caught while
+   * the CLI draws it again can lack it for one.
+   */
+  onPanel(entry, stream, panel) {
+    if (stream.stopped || !isTested(this.cliVersion())) return;
+    if (!panel) {
+      stream.without = (stream.without || 0) + 1;
+      if (entry.pluginPanel && stream.without > 1) this.clearPanel(entry);
+      return;
+    }
+    stream.without = 0;
+    this.keepPanel(entry, panel, stream.of);
+  }
+
+  /** `panel`, read for the session, job, process and login `of`: the page is told when it changed. */
+  keepPanel(entry, panel, of) {
+    const drawn = JSON.stringify(panel);
+    if (entry.pluginPanel && entry.pluginPanel.drawn === drawn) return;
+    entry.pluginPanel = { ...panel, drawn, of };
+    this.sendPanel(entry);
+  }
+
+  /**
+   * One read of the screen where no reader runs: when a turn ends, and (`opened`) when a tab of a session at rest is opened or shown again,
+   * that at most once in LOOK_EVERY_MS. It never holds the page up, and a screen that cannot be read changes nothing. A session that waits for an
+   * answer shows its dialog where the panel would be, so it is not read: what is known of its panel stands.
+   */
+  async lookOnce(entry, { opened = false } = {}) {
+    const of = { sessionId: entry.state.sessionId, jobId: entry.state.jobId, pid: this.pidOf(entry) };
+    if (!this.look || !this.enabled() || !isTested(this.cliVersion()) || !entry.ready || !entry.panel.visible || entry.working || entry.live === false || !ids.isJobId(of.jobId) || !of.pid || this.waits(entry)) return;
+    if (opened) {
+      if (Date.now() - (this.lookedAt.get(of.sessionId) || -LOOK_EVERY_MS) < LOOK_EVERY_MS) return;
+      this.lookedAt.set(of.sessionId, Date.now());
+    }
+    of.login = await this.loginStamp().catch(() => '');
+    const panel = await this.look(of.sessionId).catch(() => undefined);
+    // Meanwhile the tab may have closed, moved on, or started a turn: then its reader tells.
+    if (panel === undefined || entry.disposed || entry.working || entry.state.sessionId !== of.sessionId || entry.state.jobId !== of.jobId) return;
+    if (panel) this.keepPanel(entry, panel, of);
+    else if (entry.pluginPanel) this.clearPanel(entry);
+  }
+
+  /** True when the plugin panel of `entry` is of a session, a job or a process that is the tab's no more, or nothing may be read now. */
+  outdated(entry) {
+    const { sessionId, jobId, pid } = entry.pluginPanel.of;
+    if (!this.enabled() || entry.live === false || sessionId !== entry.state.sessionId || jobId !== entry.state.jobId) return true;
+    const now = this.pidOf(entry);
+    return now !== undefined && now !== pid;
+  }
+
+  clearPanel(entry) {
+    entry.pluginPanel = undefined;
+    this.sendPanel(entry);
+  }
+
+  /** Another login: what any tab shows of the plugin panel was read under the one before. */
+  forgetPanels() {
+    this.lookedAt.clear();
+    for (const entry of this.entries.values()) if (entry.pluginPanel) this.clearPanel(entry);
+  }
+
+  /** The page is told the plugin panel as it stands now, none included. */
+  sendPanel(entry) {
+    const { blocks = [], brief, shut, sign } = entry.pluginPanel || {};
+    const folded = Boolean(this.memento && this.memento.get(FOLDED_KEY));
+    const more = { ...(brief ? { brief } : {}), ...(sign ? { sign } : {}), ...(shut ? { shut: true } : {}), ...(entry.panelOpening ? { opening: true } : {}) };
+    this.post(entry, panelProtocol.message('transcript.pluginPanel', { blocks, folded, ...more }));
+  }
+
+  /** The user folded or opened the panel in the chat `by`: the choice holds for every chat, now and later. Opened, it is opened in the CLI too. */
+  async fold(folded, by) {
+    const opens = !folded && by && !by.panelOpening;
+    if (opens) by.panelOpening = true;
+    try {
+      if (this.memento) await this.memento.update(FOLDED_KEY, folded);
+      for (const entry of this.entries.values()) if (entry.pluginPanel) this.sendPanel(entry);
+      if (opens) await this.open(by);
+    } finally {
+      if (opens) {
+        by.panelOpening = false;
+        if (!by.disposed) this.sendPanel(by);
+      }
+    }
+  }
+
+  /** Show the plugin panel of `entry` as it is now, also when the CLI hides it: nobody has to go to the terminal for it. */
+  async open(entry) {
+    // What is known of a session at rest may be old.
+    if (!entry.pluginPanel?.shut) await this.lookOnce(entry);
+    if (entry.disposed || !entry.pluginPanel?.shut || !this.showInCli) return;
+    await this.work(entry, (sessionId) => this.showInCli(sessionId), 'plugin.failed');
+  }
+
+  /** Press the `n`-th button named `label` of the panel the page showed (`sign`), and show what the plugin made of it. */
+  async press(entry, { label, n, sign }) {
+    if (entry.pluginPanel && this.pressInCli) await this.work(entry, (sessionId) => this.pressInCli(sessionId, { label, n, sign }), 'plugin.press.failed');
+  }
+
+  /** `act` on the panel in the CLI: the page then shows the panel as it is there, and why when it did not work (`failed`: the words for that). */
+  async work(entry, act, failed) {
+    const { of } = entry.pluginPanel;
+    const { result, panel } = await act(of.sessionId).catch(() => ({ result: 'failed' }));
+    if (entry.disposed || entry.state.sessionId !== of.sessionId || entry.state.jobId !== of.jobId) return;
+    if (panel) this.keepPanel(entry, panel, of);
+    else if (panel === null) this.clearPanel(entry);
+    if (!['shown', 'pressed', 'busy'].includes(result)) this.refused(entry, result, failed);
+  }
+
   show(entry, stream, text, held = false) {
     stream.hold = undefined;
     const isHeld = Boolean(text) && held;
@@ -249,6 +383,7 @@ class PanelStream {
   /** Forget the panel: its reader and its timers. */
   drop(entry) {
     this.stop(entry);
+    entry.pluginPanel = undefined;
     clearTimeout(entry.lingering);
     clearTimeout(entry.streamResume);
     entry.streamResume = undefined;

@@ -9,8 +9,8 @@ const CR = '\r';
 const PASTE_START = `${ESC}[200~`;
 const PASTE_END = `${ESC}[201~`;
 
-/** Fixed single-key frames. Esc stops a turn (never Ctrl+C); Ctrl+U clears the prompt line; Enter answers the first option of a dialog; Shift+Tab cycles the mode. */
-const KEYS = Object.freeze({ escape: ESC, clearLine: '\u0015', enter: CR, cycleMode: `${ESC}[Z`, up: `${ESC}[A` });
+/** Fixed single-key frames. Esc stops a turn (never Ctrl+C); Ctrl+U clears the prompt line; Enter answers the first option of a dialog; Shift+Tab cycles the mode; Ctrl+X Ctrl+A shows or hides the plugin panel. */
+const KEYS = Object.freeze({ escape: ESC, clearLine: '\u0015', enter: CR, cycleMode: `${ESC}[Z`, up: `${ESC}[A`, pluginPanel: '\u0018\u0001' });
 
 /** The CLI's rewind dialog opens on Esc twice at an empty prompt: two writes, not one pair of bytes (a single Alt+Esc), this far apart (rewind-screen.js). */
 const REWIND_GAP_MS = 150;
@@ -36,6 +36,10 @@ function clearFrame(text = '') {
 
 /** True for a frame that only clears the box: it types nothing. */
 const isClear = (bytes) => CLEARS.test(bytes);
+
+/** One click of the left button on the cell `col`, `row` (from 1), as the CLI asks its terminal to write it (SGR mouse reports): press and release. */
+const clickAt = ({ col, row }) => `${ESC}[<0;${col};${row}M${ESC}[<0;${col};${row}m`;
+const CLICK = /^\u001b\[<0;([1-9]\d{0,3});([1-9]\d{0,3})M\u001b\[<0;\1;\2m$/;
 
 /** Bytes a frame may start with, checked again by `InputChannel` before it writes. */
 const KNOWN_KEYS = new Set(Object.values(KEYS));
@@ -85,13 +89,13 @@ function pasteParts(text) {
   return parts;
 }
 
-/** True when `bytes` is a piece Familiar may write: a fixed key, a run of Ctrl+U, a whole paste frame, or one piece of a chunked paste (no control character inside). */
+/** True when `bytes` is a piece Familiar may write: a fixed key, a run of Ctrl+U, a click on one cell, a whole paste frame, or one piece of a chunked paste (no control character inside). */
 function isKnownFrame(bytes) {
-  if (KNOWN_KEYS.has(bytes) || isClear(bytes)) return true;
+  if (KNOWN_KEYS.has(bytes) || isClear(bytes) || CLICK.test(bytes)) return true;
   let body = bytes;
   if (body.startsWith(PASTE_START)) body = body.slice(PASTE_START.length);
   if (body.endsWith(`${PASTE_END}${CR}`)) body = body.slice(0, body.length - PASTE_END.length - CR.length);
   return body.length > 0 && body === logic.sanitize(body) && !body.includes(ESC);
 }
 
-module.exports = { ESC, CR, PASTE_START, PASTE_END, KEYS, REWIND_GAP_MS, CHUNK_CHARS, clearFrame, isClear, pasteFrame, pasteParts, isKnownFrame };
+module.exports = { ESC, CR, PASTE_START, PASTE_END, KEYS, REWIND_GAP_MS, CHUNK_CHARS, clickAt, clearFrame, isClear, pasteFrame, pasteParts, isKnownFrame };

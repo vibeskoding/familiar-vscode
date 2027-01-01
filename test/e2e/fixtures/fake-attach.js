@@ -7,7 +7,7 @@
 // so a test follows one attach from its start to its end among the others: a screen reader's, or one of an earlier test that ends late):
 //   { at, job, kind: 'bytes', text }   every chunk read from stdin, exactly as received (ESC written as \u001b)
 //   { at, job, kind: 'attach' }        the process started (tty: whether stdin is a TTY)
-//   { at, job, kind: 'frame', frame, text? }   one parsed unit: paste (text), enter, escape, clearLine, cycleMode, other
+//   { at, job, kind: 'frame', frame, text? }   one parsed unit: paste (text), enter, escape, clearLine, cycleMode, pluginPanel, click (col, row), other
 // Effects on the transcript of the session (a user record with uuid, parentUuid and timestamp, like the CLI writes):
 //   paste "!cmd"   <bash-input> cmd</bash-input> (one space before the command, FC-SHL-12), then <bash-stdout>..</bash-stdout><bash-stderr>..</bash-stderr>
 //   paste "/cmd"   <command-name>/cmd</command-name><command-args>..</command-args>
@@ -17,6 +17,9 @@
 //   paste "/cmd"   a command with a screen (no argument): `waitingFor: dialog open` and no record; Esc closes it. Behind a running turn the
 //                  CLI holds it with a `queue-operation` record (as for any command it queues, CLI 2.1.357) and opens the screen when the turn ends
 //   enter          answers an open dialog (`waitingFor` names a dialog): the row goes back to `working`
+// Screen (only for a row with `mode`; a row without one shows no input box and no status line): the input box and the status line of the mode,
+// with the tree of `agentTree` running agents below and the rows of `band` (what plugins draw above the box) over it, drawn when the attach starts. cycleMode turns the row's `mode` on as Shift+Tab does.
+// With `bandHidden` the CLI's own row stands in the place of the band; pluginPanel (Ctrl+X Ctrl+A) turns it on and off, and a click on a drawn button `[ label ]` of the band makes it `[ pressed ]`.
 const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -31,11 +34,24 @@ const PASTE_START = `${ESC}[200~`;
 const PASTE_END = `${ESC}[201~`;
 const CYCLE_MODE = `${ESC}[Z`;
 const CLEAR_LINE = '\u0015';
+const PLUGIN_PANEL = '\u0018\u0001';
+const CLICK_START = `${ESC}[<`;
+const CLICK = /^\u001b\[<0;(\d+);(\d+)M\u001b\[<0;\1;\2m/;
+/** What the CLI draws in its secondary colour where the band was, and how it asks for clicks. */
+const BAND_HIDDEN = '\u001b[38;2;168;168;168m\u25b8 plugin panel hidden \u00b7 ctrl+x ctrl+a or click to show\u001b[39m';
+const MOUSE_ON = '\u001b[?1003h\u001b[?1006h';
 const INTERRUPT = '[Request interrupted by user]';
 const DEFAULT_REPLY_MS = 200;
 /** The verb of fake-claude.js that runs one piece of a session's work in a process of its own (Windows, see `FakeAttach.work`). */
 const WORK_VERB = 'fake-session-work';
 const VERSION = '2.1.353';
+/** The CLI's cycle and the status line of each mode (src/core/mode-screen.js; this file is copied into the fake machine, so they are here). */
+const STATUS_LINES = Object.freeze({
+  default: '\u23f8 manual mode on', acceptEdits: '\u23f5\u23f5 accept edits on', plan: '\u23f8 plan mode on',
+  bypassPermissions: '\u23f5\u23f5 bypass permissions on', auto: '\u23f5\u23f5 auto mode on',
+});
+const CYCLE = Object.freeze(Object.keys(STATUS_LINES));
+const DEFAULT_COLS = 80;
 
 /** Claude Code's folder name for a project: every character outside A-Za-z0-9 becomes `-`. */
 const encode = (dir) => dir.replace(/[^A-Za-z0-9]/g, '-');
@@ -137,12 +153,28 @@ class FakeAttach {
       if (submit) this.submit(text);
       return true;
     }
-    if (b.startsWith(CYCLE_MODE)) return this.single(CYCLE_MODE, 'cycleMode');
+    if (b.startsWith(CYCLE_MODE)) return this.single(CYCLE_MODE, 'cycleMode', () => this.cycleMode());
     if (b.startsWith(CLEAR_LINE)) return this.single(CLEAR_LINE, 'clearLine');
+    if (b.startsWith(PLUGIN_PANEL)) return this.single(PLUGIN_PANEL, 'pluginPanel', () => this.update((t) => { t.bandHidden = !t.bandHidden; }));
+    if (b.startsWith(CLICK_START)) return this.click(CLICK.exec(b));
     if (b.startsWith(CR)) return this.single(CR, 'enter', () => this.answerDialog());
     if (b.startsWith(ESC) && (b.length === 1 || !b.startsWith(`${ESC}[`))) return this.single(ESC, 'escape', () => this.interrupt());
     if (b.startsWith(`${ESC}[`) && b.length < PASTE_START.length) return false;
     return this.single(b[0], 'other');
+  }
+
+  /** A press and release on one cell; false while the chunk does not hold both. */
+  click(found) {
+    if (!found) return false;
+    const [bytes, col, row] = [found[0], Number(found[1]), Number(found[2])];
+    this.buffer = this.buffer.slice(bytes.length);
+    this.log({ kind: 'frame', frame: 'click', col, row });
+    this.update((t) => {
+      const line = (!t.bandHidden && t.band && t.band[row - 1]) || '';
+      const button = [...line.matchAll(/\[ [^\]]+ \]/g)].find((m) => col > m.index && col <= m.index + m[0].length);
+      if (button) t.band[row - 1] = line.replace(button[0], '[ pressed ]');
+    });
+    return true;
   }
 
   single(bytes, frame, effect) {
@@ -150,6 +182,24 @@ class FakeAttach {
     this.log({ kind: 'frame', frame });
     if (effect) effect();
     return true;
+  }
+
+  /** The screen of a row with `mode`, as the CLI lays it out. */
+  draw() {
+    const { mode, agentTree = 0, band, bandHidden } = this.row() || {};
+    if (!STATUS_LINES[mode]) return;
+    const cols = process.stdout.columns || DEFAULT_COLS;
+    const rule = '\u2500'.repeat(cols);
+    // The CLI keeps five cells at the right end of the band's first row for its mark.
+    const shown = band ? [`${band[0].padEnd(cols - 3)}[-]`, ...band.slice(1)] : [];
+    const drawn = band && bandHidden ? [BAND_HIDDEN] : shown;
+    const tree = agentTree ? ['', '\u25cf main', ...Array.from({ length: agentTree }, (_, i) => `\u25ef general-purpose  Task ${i + 1}`)] : [];
+    process.stdout.write(`${MOUSE_ON}\u001b[2J\u001b[H${[...drawn, rule, '\u276f ', rule, `  ${STATUS_LINES[mode]} (shift+tab to cycle)`, ...tree].join('\r\n')}\r\n`);
+  }
+
+  cycleMode() {
+    if (!STATUS_LINES[(this.row() || {}).mode]) return;
+    this.update((t) => { t.mode = CYCLE[(CYCLE.indexOf(t.mode) + 1) % CYCLE.length]; });
   }
 
   submit(text) {
@@ -242,6 +292,7 @@ class FakeAttach {
     return new Promise((resolve) => {
       this.log({ kind: 'attach', tty: Boolean(stdin.isTTY) });
       if (stdin.isTTY) stdin.setRawMode(true);
+      this.draw();
       stdin.setEncoding('utf8');
       stdin.on('data', (chunk) => this.feed(chunk));
       const done = () => {

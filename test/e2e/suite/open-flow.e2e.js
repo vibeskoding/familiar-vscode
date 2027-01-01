@@ -100,6 +100,8 @@ for (const { title } of rounds('open-flow.e2e.js', 'Open goes to a Familiar pane
     session.setAgent(LOGIN.id, { state: 'waiting', waitingFor: 'permission prompt' });
     const notice = await waitFor('the needs-input notice', async () => (await session.ownNotices(LOGIN.name))[0]);
     assert.ok(notice.buttons.some((b) => b.label === 'Open'), `buttons: ${JSON.stringify(notice.buttons.map((b) => b.label))}`);
+    // No listing from before the change is left: the tab of a session that still read as working would follow its turn.
+    await session.settle();
     assert.ok(await session.clickNoticeButton(LOGIN.name, 'Open'));
     // The session waits, so its tab carries the "needs you" mark (the plain title shows only until the mark is put on).
     await tabOf(`${DOT} ${LOGIN.name} (needs you)`);

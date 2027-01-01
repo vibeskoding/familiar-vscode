@@ -15,6 +15,11 @@ const MAX_CHARS = 120;
 const BYPASS = 'bypassPermissions';
 /** FC-CMP-07: the share of the context window from which the ring shows, when the setting is absent or not a number. */
 const RING_AT_DEFAULT = 0;
+/** The modes in which the user expects to be asked, at least for some calls. */
+const ASKING_MODES = Object.freeze(['default', 'acceptEdits', 'auto']);
+/** Familiar's own answer reaches the transcript within this long after it was written (a hook polls for it; the record follows the call). */
+const OWN_BEFORE_MS = 1000;
+const OWN_AFTER_MS = 5000;
 const PERCENT_MAX = 100;
 
 /** The ring threshold of the setting: a whole percent from 0 to 100, else the default. O(1). */
@@ -37,34 +42,48 @@ const modesOf = (current, hadBypass = false) => MODES.filter((m) => m !== BYPASS
 
 const ranInBypass = (records) => records.some((r) => r.permissionMode === BYPASS);
 
+const isHookAllow = ({ type, attachment }) => type === 'attachment' && Boolean(attachment) && attachment.type === 'hook_permission_decision' && attachment.hookEvent === 'PermissionRequest' && attachment.decision === 'allow';
+
 /**
- * The one step Shift+Tab may take now, or why none: `{ ok: true, next, needsConfirm }` or `{ ok: false, reason }` with `unknown` (the mode is not
- * known: nothing is pressed), `far` (`target` is not the next mode: modes change one step at a time), `same` or `bypass` (the step needs the user's
- * confirmation: it lands on Bypass, or it leaves Plan, whose next mode is Bypass in a session that allows it, which the outside cannot see).
+ * True when the transcript tail shows that a hook other than Familiar's allowed a permission request while the session was in `mode`:
+ * `since` drops what was written before the mode was seen on the screen, `ours` holds the times Familiar answered. O(records x ours).
+ */
+function hookAllowed(records, { mode, since = 0, ours = [] }) {
+  let found = false;
+  for (const record of records) {
+    const at = Date.parse(record.timestamp);
+    if ((record.type === 'permission-mode' || record.type === 'user') && typeof record.permissionMode === 'string' && record.permissionMode !== mode) found = false;
+    else if (isHookAllow(record) && at >= since && !ours.some((own) => at >= own - OWN_BEFORE_MS && at <= own + OWN_AFTER_MS)) found = true;
+  }
+  return found;
+}
+
+/**
+ * The one step Shift+Tab may take now, or why none: `{ ok: true, next }` or `{ ok: false, reason }` with `unknown` (the mode is not known: nothing
+ * is pressed), `far` (`target` is not the next mode: modes change one step at a time) or `same`. `current` is only what the transcript said last:
+ * the session may stand right before Bypass by now, seen in it or not, so the host asks before every such step.
  * Nothing is ever pressed twice from one reading: after a press the mode is unknown until a prompt shows it. O(modes).
  */
-function modeStep({ modes, current, target, confirmed = false }) {
+function modeStep({ modes, current, target }) {
   const at = modes.indexOf(current);
   if (at < 0) return { ok: false, reason: 'unknown' };
   const next = modes[(at + 1) % modes.length];
   if (target === current) return { ok: false, reason: 'same' };
   if (target !== next) return { ok: false, reason: 'far', next };
-  const needsConfirm = next === BYPASS || current === 'plan';
-  if (needsConfirm && !confirmed) return { ok: false, reason: 'bypass', next };
-  return { ok: true, next, needsConfirm };
+  return { ok: true, next };
 }
 
-/** What the page needs to offer the step: `{ modeNext, modeNeedsConfirm }`, with no next while the mode is unknown. */
+/** What the page needs to offer the step: `{ modeNext }`, null while the mode is unknown. */
 function modeOffer(modes, current) {
-  const step = modeStep({ modes, current, target: modes[(modes.indexOf(current) + 1) % modes.length] || '', confirmed: true });
-  return step.ok ? { modeNext: step.next, modeNeedsConfirm: step.needsConfirm } : { modeNext: null, modeNeedsConfirm: false };
+  const step = modeStep({ modes, current, target: modes[(modes.indexOf(current) + 1) % modes.length] || '' });
+  return { modeNext: step.ok ? step.next : null };
 }
 
 /**
  * `composer.session` payload. `row` is the session's `claude agents --json` row or undefined (not live); `records` the transcript tail;
  * `nowMs` the time; `holder` who has the session open outside Familiar (`session-state.holderOf`), `takeover` that the user chose to continue anyway (FC-SES-06); `cli` the version probe's result (`{ ok, version }`); `extensionVersion` Familiar's; `agents` the running count; `modelInfo` (`{ key, efforts }`) is what the capability snapshot says of the current model, else the seed catalogue answers.
  */
-function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agents = 0, tasks = 0, modePressAt, modeSeen, bypassSeen = false, screenModes = false, ringAt = RING_AT_DEFAULT, holder = null, takeover = false, modelInfo = {} }) {
+function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agents = 0, tasks = 0, modePressAt, modeSeen, bypassSeen = false, screenModes = false, ringAt = RING_AT_DEFAULT, holder = null, takeover = false, modelInfo = {}, ownAllows = [] }) {
   const live = Boolean(row && row.id);
   const state = row ? model.stateOf({ ...row, inPanel: false, inOtherWindow: false }) : 'saved';
   const info = probes.sessionInfo(records);
@@ -86,6 +105,7 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
     modeAny: screenModes && live,
     waiting: live && Boolean(row.waitingFor || row.status === 'waiting'),
     modePending: pending,
+    hookAnswers: ASKING_MODES.includes(mode) && hookAllowed(records, { mode, since: unwritten ? modePressAt : 0, ours: ownAllows }),
     ...modeOffer(modes, mode),
     model: models.chipName(info.model),
     modelKey: modelInfo.key !== undefined ? modelInfo.key : (models.resolve(info.model) || {}).id || null,
@@ -116,4 +136,4 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
  */
 const cacheTtlLocked = (env) => Boolean(env && (env.FORCE_PROMPT_CACHING_5M || env.CLAUDE_CODE_PROMPT_CACHE_TTL));
 
-module.exports = { cacheTtlLocked, CONTEXT_LIMIT_TOKENS, LARGE_CONTEXT_LIMIT_TOKENS, modelLabel, contextLimit, modesOf, ranInBypass, modeStep, modeOffer, ringThreshold, sessionPayload };
+module.exports = { hookAllowed, cacheTtlLocked, CONTEXT_LIMIT_TOKENS, LARGE_CONTEXT_LIMIT_TOKENS, modelLabel, contextLimit, modesOf, ranInBypass, modeStep, modeOffer, ringThreshold, sessionPayload };

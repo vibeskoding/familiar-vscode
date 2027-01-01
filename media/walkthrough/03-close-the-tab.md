@@ -2,7 +2,7 @@
 
 Click any session to open it in the Familiar panel. Send a message, close the tab and carry on: the session keeps running.
 
-A bullet's colour is the status: purple idle, orange turning running, yellow needs input, green done, red killed, grey archived. Its shape is the folder: a solid disc for a folder open here, a half-filled ring below it, a hollow ring elsewhere; breaks mean the conversation was forked.
+A bullet's colour is the status: purple idle, orange full dot running, yellow needs input, green done, pink red killed or failed, grey archived. Its shape is the folder: a solid disc for a folder open here, a half-filled ring below it, a hollow ring elsewhere; breaks mean the conversation was forked.
 
 Click a background session to open it in the Familiar panel.
 

@@ -14,4 +14,5 @@ module.exports = Object.freeze({
   ...require('./render-strings/tool-images'), ...require('./render-strings/images'), ...require('./render-strings/ansi'), ...require('./render-strings/data'),
   ...require('./render-strings/alerts'), ...require('./render-strings/notebook'), ...require('./render-strings/graphviz'), ...require('./render-strings/drawio'),
   ...require('./render-strings/excalidraw'), ...require('./render-strings/document'),
+  ...require('./render-strings/html'),
 });

@@ -1,6 +1,7 @@
 'use strict';
 // A synthetic screen of the CLI (layout observed on 2.1.348, 2026-12-23), written into the same terminal emulator the reader uses.
 const { Terminal } = require('@xterm/headless');
+const { countAsCli } = require('../../src/core/cell-widths');
 
 const fg = (rgb, text) => `\x1b[38;2;${rgb.join(';')}m${text}\x1b[39m`;
 const WHITE = [255, 255, 255];
@@ -21,7 +22,7 @@ const screen = (rows, { width = 60, working = status() } = {}) => [...rows, '', 
 
 /** A terminal `width` x `height` showing `lines`. */
 async function terminal(lines, { width = 60, height = 30 } = {}) {
-  const term = new Terminal({ cols: width, rows: height, scrollback: 0, allowProposedApi: true });
+  const term = countAsCli(new Terminal({ cols: width, rows: height, scrollback: 0, allowProposedApi: true }));
   await new Promise((resolve) => term.write(`\x1b[?1049h${lines.join('\r\n')}`, resolve));
   return term;
 }

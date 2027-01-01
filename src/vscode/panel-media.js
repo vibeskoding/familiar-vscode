@@ -4,11 +4,13 @@
 const { visibleLine } = require('../core/visible-text');
 const protocol = require('../core/panel-protocol');
 const { imageRefs, locate, readPicture } = require('./reply-images');
+const { isPosition } = require('../core/image-viewer');
+const { toolPlace } = require('./preview-entries');
 
 const NOOP = () => {};
 
 class PanelMedia {
-  /** `host`: `current(entry, msg)` (the runtime of a message of the list the page holds), `post(entry, message)`, `placeOf(entry)`, `images` (the image viewer, or undefined). */
+  /** `host`: `current(entry, msg)` (the runtime of a message of the list the page holds), `post(entry, message)`, `placeOf(entry)`, `viewer` (the viewer tab, or undefined), `wholeItem(entry, tx, item)` and `walkOf(entry)` (the list it steps through). */
   constructor(host) {
     this.host = host;
   }
@@ -34,12 +36,14 @@ class PanelMedia {
     this.answer(entry, msg, 'render.toolImageData', { epoch, item, row, n, ...(found ? { mime: found.mime, data: found.data } : {}) });
   }
 
-  /** A click on a tool's picture: the image viewer, with Previous and Next over the pictures of that result. */
+  /** A click on a tool's picture: the viewer tab, which steps through the whole chat from there. */
   async onToolImageView(entry, msg) {
     const tx = this.host.current(entry, msg);
-    if (!tx || !this.host.images) return;
-    const count = await tx.session.resultImageCount(msg.item, msg.row);
-    this.host.images.open({ n: msg.n, count, owner: entry.state.sessionId, load: (n) => tx.session.resultImageOf(msg.item, msg.row, n), back: () => entry.panel && entry.panel.reveal(undefined, false) });
+    if (!tx || !this.host.viewer) return;
+    const { row, n } = msg;
+    const item = await this.host.wholeItem(entry, tx, msg.item);
+    if (item === undefined || !isPosition(n, await tx.session.resultImageCount(item, row))) return;
+    await this.host.viewer.open(this.host.walkOf(entry), { kind: 'tool', item, row, n, key: toolPlace(item, row, n) });
   }
 
   async onReplyImage(entry, msg) {

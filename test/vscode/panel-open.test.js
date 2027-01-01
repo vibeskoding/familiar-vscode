@@ -131,12 +131,15 @@ test('a read that cannot finish shows one error; Retry reads again', async () =>
     await waitFor(() => inits(panel).length === 1, 'the first init');
     const entry = t.panels.entries.get(sid(1));
     t.panels.transcripts.drop(entry);
+    const patient = t.panels.transcripts.loadTimeoutMs;
     t.panels.transcripts.loadTimeoutMs = 1;
     const read = t.panels.transcripts.load.bind(t.panels.transcripts);
     t.panels.transcripts.load = () => new Promise((resolve) => setTimeout(resolve, 30));
     await t.panels.transcripts.onReady(entry);
     assert.equal(panel.got('transcript.status').at(-1).status, 'error');
     t.panels.transcripts.load = read;
+    // The one millisecond is for the read that cannot finish, not for the one Retry starts.
+    t.panels.transcripts.loadTimeoutMs = patient;
     panel.send({ v: 1, type: 'transcript.retry' });
     await waitFor(() => inits(panel).length === 2, 'the retried read');
     assert.equal(inits(panel).at(-1).n, 1);

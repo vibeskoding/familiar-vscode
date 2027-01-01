@@ -1,7 +1,9 @@
 'use strict';
 // Zoom, fit and pan of the preview panel's stage: a scrolling box that holds one element. A picture (an <img>, sized by the script) is
-// centred and zoomable: buttons, plus and minus, 0 and 1, Ctrl or Cmd with the wheel, dragged. A drawn node (text, a table, a tree) is
-// shown as it is, top left, and only scrolls. O(1) per step.
+// centred and zoomable: buttons, plus and minus, 0 and 1, Ctrl or Cmd with the wheel, dragged. A framed page (renderers/html) zooms as
+// one by the buttons and keys; the wheel, the drag and the keys pressed over or inside the frame belong to its sandboxed document and never
+// reach this script, so they work beside the page only. A drawn node (text, a table, a tree) is shown as it is, top left, and only scrolls.
+// O(1) per step.
 const { clampZoom, fitZoom, scrollAfterZoom, ZOOM_STEP } = require('./diagram-zoom');
 
 /** The scrolling boxes of a drawing: the stage and, for a table or a tree, its own. */
@@ -17,28 +19,36 @@ const restore = (stage, held) => scrollers(stage).forEach((box, i) => {
 const pictureOf = (element) => (element.tagName === 'IMG' ? element : element.querySelector('.rnd-paged > img'));
 /** The size an image declares (the renderer sets it before the image is drawn). */
 const declared = (image) => ({ width: Number(image.getAttribute('width')), height: Number(image.getAttribute('height')) });
+/** What the stage zooms: `{ fit(viewport), paint(zoom) }`. Fit only makes a picture smaller, never larger than its natural size. */
+const pictureSubject = (image, natural) => ({
+  fit: (viewport) => Math.min(1, fitZoom(natural, viewport)),
+  paint: (zoom) => {
+    image.style.width = `${natural.width * zoom}px`;
+    image.style.height = `${natural.height * zoom}px`;
+  },
+});
 
-/** `level` shows the percentage through `format(percent)`. */
-function createZoomStage({ stage, level, format }) {
+/** `onLevel(percent)` hears the zoom on show, undefined when nothing zooms. */
+function createZoomStage({ stage, onLevel }) {
   let content;
-  let natural;
+  let subject;
   let zoom = 1;
   let fit = true;
   let drag;
 
   let picture;
   const isPicture = () => Boolean(picture);
+  const isZoomable = () => Boolean(subject);
   const visible = () => !stage.hidden && stage.clientWidth > 0;
 
   function paint() {
-    picture.style.width = `${natural.width * zoom}px`;
-    picture.style.height = `${natural.height * zoom}px`;
-    level.textContent = format(Math.round(zoom * 100));
+    subject.paint(zoom);
+    onLevel(Math.round(zoom * 100));
   }
 
   /** `focus` is the point of the viewport that stays still, the centre by default. */
   function setZoom(next, follow, focus = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 }) {
-    if (!isPicture()) return;
+    if (!isZoomable()) return;
     const from = zoom;
     zoom = clampZoom(next);
     fit = follow;
@@ -47,23 +57,22 @@ function createZoomStage({ stage, level, format }) {
     stage.scrollTop = scrollAfterZoom(stage.scrollTop, focus.y, from, zoom);
   }
 
-  /** Fit only makes a picture smaller, never larger than its natural size. */
   function fitNow() {
-    if (!isPicture() || !visible()) return;
-    setZoom(Math.min(1, fitZoom(natural, { width: stage.clientWidth, height: stage.clientHeight })), true);
+    if (!isZoomable() || !visible()) return;
+    setZoom(subject.fit({ width: stage.clientWidth, height: stage.clientHeight }), true);
     stage.scrollLeft = 0;
     stage.scrollTop = 0;
   }
 
   stage.addEventListener('wheel', (event) => {
-    if ((!event.ctrlKey && !event.metaKey) || !isPicture()) return;
+    if ((!event.ctrlKey && !event.metaKey) || !isZoomable()) return;
     event.preventDefault();
     const box = stage.getBoundingClientRect();
     setZoom(zoom * (event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP), false, { x: event.clientX - box.left, y: event.clientY - box.top });
   }, { passive: false });
 
   stage.addEventListener('keydown', (event) => {
-    if (!isPicture() || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!isZoomable() || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === '+' || event.key === '=') setZoom(zoom * ZOOM_STEP, false);
     else if (event.key === '-') setZoom(zoom / ZOOM_STEP, false);
     else if (event.key === '0') fitNow();
@@ -72,9 +81,9 @@ function createZoomStage({ stage, level, format }) {
     event.preventDefault();
   });
 
-  // Dragging pans a picture only: in a drawn table or tree it selects text.
+  // Dragging pans what zooms only: in a drawn table or tree it selects text.
   stage.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || !isPicture()) return;
+    if (event.button !== 0 || !isZoomable()) return;
     drag = { x: event.clientX, y: event.clientY };
     stage.setPointerCapture(event.pointerId);
     stage.classList.add('dragging');
@@ -95,19 +104,23 @@ function createZoomStage({ stage, level, format }) {
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (fit) fitNow(); }).observe(stage, { box: 'border-box' });
 
   return {
-    /** Show `element` (a picture comes with its natural `size`). `keep` (a live update) holds the reader's scroll position and chosen zoom. */
-    show(element, size, { keep = false } = {}) {
+    /**
+     * Show `element`: a picture (with its natural `size`), a node that zooms by its own `framed` subject, or a node shown as it is.
+     * `keep` (a live update) holds the reader's scroll position and chosen zoom.
+     */
+    show(element, size, { keep = false, framed } = {}) {
       const held = keep && content ? scrollsOf(stage) : undefined;
       const chosen = Boolean(held) && !fit;
       content = element;
       picture = pictureOf(element) || undefined;
-      natural = size || (picture && declared(picture));
+      subject = framed || (picture && pictureSubject(picture, size || declared(picture)));
       stage.classList.toggle('dgv-picture', isPicture());
+      stage.classList.toggle('dgv-framed', Boolean(framed));
       stage.replaceChildren(element);
-      if (chosen && isPicture()) paint();
+      if (chosen && isZoomable()) paint();
       else {
         fit = true;
-        level.textContent = '';
+        onLevel(undefined);
         fitNow();
       }
       if (held) restore(stage, held);
@@ -115,18 +128,20 @@ function createZoomStage({ stage, level, format }) {
     clear() {
       content = undefined;
       picture = undefined;
+      subject = undefined;
       stage.replaceChildren();
-      level.textContent = '';
+      onLevel(undefined);
     },
     /** Fit again when the stage comes into view. */
     refresh() {
       if (fit) fitNow();
     },
     isPicture,
+    isZoomable,
     /** Another page of a drawing was put into the same element: it has its own size. */
     resized() {
       if (!picture || picture === content) return;
-      natural = declared(picture);
+      subject = pictureSubject(picture, declared(picture));
       if (fit) fitNow();
       else paint();
     },
@@ -134,6 +149,12 @@ function createZoomStage({ stage, level, format }) {
     zoomOut: () => setZoom(zoom / ZOOM_STEP, false),
     actual: () => setZoom(1, false),
     fit: fitNow,
+    /** The subject changed its own layout width: a fitted one is fitted again, a zoom the reader chose stays. */
+    relayout() {
+      if (!subject) return;
+      if (fit) fitNow();
+      else paint();
+    },
   };
 }
 

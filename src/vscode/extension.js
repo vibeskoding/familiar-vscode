@@ -116,8 +116,12 @@ function activate(context) {
   const health = new CliHealth(life);
   const store = new Store(context.globalState);
   const pendingStore = new pending.PendingStore(path.join(context.globalStorageUri.fsPath, 'pending.json'));
+  // Set once the chat panels exist: they hold the watch on the login (login-override.js).
+  let prepareStart = async (args) => args;
+  const beforeStart = (args, cwd) => prepareStart(args, cwd);
   const terminals = new Terminals({
     program: claudePath,
+    before: beforeStart,
     onError: (e) => (isMissing(e) ? health.tell() : notify.error(cliMessage(e))),
   });
   const table = new host.ProcessTable();
@@ -128,7 +132,7 @@ function activate(context) {
   const sessionEvents = new SessionEvents();
   const runClaude = async (args, cwd) => {
     try {
-      const out = await host.run(claudePath(), args, { cwd });
+      const out = await host.run(claudePath(), await prepareStart(args, cwd), { cwd });
       health.observe();
       if (args[0] === 'rm') sessionEvents.jobRemoved(args[1]);
       return out;
@@ -236,7 +240,7 @@ function activate(context) {
   };
   // The Familiar chat panel (E2): one webview tab per session. Its titles and buttons follow the views' redraws.
   const panelInput = new PanelInput({
-    life, claudePath, agents, folders, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined),
+    life, claudePath, agents, folders, beforeAttach: beforeStart, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined),
     onDelivery: (sessionId, clientId, state) => panels.composer.onDelivery(sessionId, clientId, state),
     onDrawn: (sessionId, clientId) => panels.composer.onDrawn(sessionId, clientId),
     onStep: (sessionId, what, command) => panels.composer.onStep(sessionId, what, command),
@@ -276,7 +280,9 @@ function activate(context) {
     // The /mcp view's Approve: the plain CLI in the session's folder, which asks to approve a pending .mcp.json server (mcp.md, "Server status").
     // No prompt and no flag: the user answers the CLI's own dialogs. One terminal per folder, shown again while it is open.
     openCli: (folder) => terminals.open(`cli:${folder}`, `claude · ${path.basename(folder)}`, [], folder),
+    loginChanged: () => refreshEverything(),
   });
+  prepareStart = (args, cwd) => panels.prepareStart(args, cwd);
   const activeSession = new ActiveSession({ panels, terminals, data });
   // Switch Session: the header's History popover lists this chat's messages, so sessions are switched, renamed, archived and deleted here and in the sidebar.
   const sessionPicker = new SessionPicker({
@@ -962,6 +968,7 @@ function activate(context) {
     'familiar.panel.focusComposer': () => panels.focusActive('composer'),
     'familiar.panel.history': () => panels.focusActive('history'),
     'familiar.panel.escape': () => panels.escapeActive(),
+    'familiar.panel.terminal': () => panels.terminalActive(),
     'familiar.openDrawingPreview': (uri) => panels.openDrawingPreview(uri),
     'familiar.openInChatPanel': gated(switches.OFFICIAL_PANEL, async (arg) => {
       const s = await pick(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);

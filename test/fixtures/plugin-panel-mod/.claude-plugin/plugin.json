@@ -1,0 +1,6 @@
+{
+  "name": "famspike-panel",
+  "version": "0.0.1",
+  "description": "A panel above the input box for the real-CLI contract test of Familiar.",
+  "author": { "name": "Vibeskoding" }
+}

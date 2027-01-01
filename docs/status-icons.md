@@ -21,7 +21,7 @@ Each cell is the image in `media/status/` (`<name>-light.svg` and `<name>-dark.s
 
 ## Colours
 
-The tokens are the keys of `PALETTE` in `tools/status-icons/generate.js`, the one source of the images. Each value keeps at least 3:1 against the sidebar of the default themes. High Contrast uses the dark value, High Contrast Light the light one.
+The tokens are the keys of `PALETTE` in `tools/status-icons/generate.js`, the one source of the images; after a change, `node tools/status-icons/sheet.js` draws the picture above again. Each value keeps at least 3:1 against the sidebar of the default themes. High Contrast uses the dark value, High Contrast Light the light one.
 
 <!-- colours:begin -->
 | Token | State | Colour | Dark theme | Light theme |
@@ -60,6 +60,8 @@ All shapes are small circles of the same outer diameter. In the 16 px icon box t
 | Archived | An archived session, or a conversation that a newer one replaced (rewound, or continued after a compaction; a fork also marks its original this way while the fork is the newer one) |
 
 A session open in the Claude Code panel shows its own state; the tooltip says it is open there.
+
+**Sort Sessions…** by status uses this order: needs input, running, killed, done, idle, archived. The session you are in is the selected row, with its text in orange; its bullet does not change.
 
 ## Location and fork
 

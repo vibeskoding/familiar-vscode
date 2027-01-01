@@ -1,8 +1,8 @@
 'use strict';
 // The mode picker of the chat panel in a real window: a switch that cannot end in Bypass is made at once; one that can is asked by the host in a
 // notification first (never a modal dialog); a switch that would pass a looser mode while a turn runs waits for the turn to end. Where the
-// session's screen can be read (Linux, macOS) the fake attach draws it; elsewhere a switch is the one blind step of Shift+Tab, which locks the
-// picker. Contract rules: FC-CMP-16 as superseded by D-mode-ask (docs/chat-panel-decisions.md).
+// session's screen can be read (Linux, macOS) the fake attach draws it; elsewhere a switch is the one blind step of Shift+Tab, which is
+// always asked and then locks the picker. Contract rules: FC-CMP-16 as superseded by D-mode-ask (docs/chat-panel-decisions.md).
 const assert = require('node:assert/strict');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const vscode = require('vscode');
@@ -29,6 +29,8 @@ const HELD = job(3, 'Wait for the turn');
 const UNREAD = job(4, 'A screen with no mode');
 // Familiar reads no screen on Windows: there the switch is the blind step.
 const READABLE = process.platform !== 'win32';
+/** Registers a test of what only a readable screen allows (the Node 20 runner of VS Code 1.94 takes no `skip` on a single test). */
+const itReadable = READABLE ? it : () => undefined;
 
 describe('Chat panel: the mode picker (E4)', needs('e2', 'e3', 'e4'), () => {
   let page;
@@ -83,12 +85,18 @@ describe('Chat panel: the mode picker (E4)', needs('e2', 'e3', 'e4'), () => {
   const dialogShown = () => session.cdp().evaluate(() => Boolean(document.querySelector('.monaco-dialog-box')));
   const question = async () => (await session.ownNotices(QUESTION))[0];
 
-  it('a switch that cannot end in Bypass is made at once, with no question', async () => {
+  it(`a switch that cannot end in Bypass is ${READABLE ? 'made at once, with no question' : 'asked in a notification where the screen cannot be read'}`, async () => {
     await openInMode(STEP, ['default'], 'Ask first');
     await pick('Edit freely');
+    if (!READABLE) {
+      // A blind step can land in another mode than the one shown, so it is always asked.
+      await waitFor('the host to ask', question);
+      assert.equal(presses(), 0, 'nothing is pressed before the answer');
+      await session.clickNoticeButton(QUESTION, 'Switch');
+    }
     await pressed();
     assert.equal(attachedBytes(), `${ESC}[Z`, 'exactly one press of the cycle key');
-    assert.equal(await question(), undefined, 'nothing was asked');
+    assert.equal(await question(), undefined, 'nothing is asked any more');
     assert.equal(await dialogShown(), false, 'and no dialog');
     if (READABLE) return shownMode('Edit freely');
     // Without a readable screen the press cannot be confirmed and the host holds the lock: choosing again presses nothing.
@@ -99,20 +107,20 @@ describe('Chat panel: the mode picker (E4)', needs('e2', 'e3', 'e4'), () => {
     return page.wait('what the user is told', (d) => /mode change sent|mode is not known yet/i.test(d.body.innerText));
   });
 
-  it('a safer mode picked while a turn runs waits on the button and is made when the turn ends, with agents below the status line', { skip: !READABLE }, async () => {
+  itReadable('a switch through a looser mode is refused while a turn runs and made once it is over, with agents below the status line', async () => {
     await openInMode(HELD, ['acceptEdits'], 'Edit freely', { agentTree: 2 });
     session.setAgent(HELD.id, { state: 'working', status: 'busy' });
     await pick('Ask first');
-    await shownMode('Ask first after this turn');
-    await waitPast(SETTLE_AND_CONFIRM_MS, 'a press that would be written takes up to 1 s to open its terminal');
+    await page.wait('what the user is told', (d) => d.body.innerText.includes('Wait for the turn to end: this switch passes through Bypass'));
     assert.equal(presses(), 0, 'nothing is pressed while the turn runs');
     session.setAgent(HELD.id, { state: 'done', status: 'idle' });
+    await pick('Ask first');
     await waitFor('the walk to Ask first', () => presses() === 4, { timeoutMs: SEND_BOUND_MS });
     await shownMode('Ask first');
     assert.equal(await question(), undefined, 'nothing was asked');
   });
 
-  it('a screen that says no mode gets no press: the user is told', { skip: !READABLE }, async () => {
+  itReadable('a screen that says no mode gets no press: the user is told', async () => {
     await openInMode(UNREAD, ['default'], 'Ask first', null);
     await pick('Edit freely');
     await page.wait('what the user is told', (d) => d.body.innerText.includes('The mode could not be read from the session. Try again'));

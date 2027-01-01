@@ -79,6 +79,34 @@ test('a bare program name that is nowhere on PATH is reported, not handed to the
   }
 });
 
+const ONCE_IT_RUNS = [
+  ['shows it again, which gives a first terminal of the window the keyboard', { stays: true, afterMs: 0, shown: 2 }],
+  ['leaves it be when the user has moved on', { stays: false, afterMs: 0, shown: 1 }],
+  ['leaves it be when it took a second to start', { stays: true, afterMs: 1000, shown: 1 }],
+];
+for (const [what, { stays, afterMs, shown }] of ONCE_IT_RUNS) {
+  test(`once a new terminal runs, it ${what}`, async (ctx) => {
+    const t = setup({ program: EXE, files: { [EXE]: '' } });
+    const create = t.fake.vscode.window.createTerminal;
+    let started;
+    let shows = 0;
+    t.fake.vscode.window.createTerminal = (options) => Object.assign(create(options), {
+      processId: new Promise((resolve) => { started = resolve; }), show: () => { shows += 1; },
+    });
+    try {
+      const terminal = await t.terminals.open('k', 't', [], undefined);
+      t.fake.vscode.window.activeTerminal = stays ? terminal : undefined;
+      const now = Date.now();
+      ctx.mock.method(Date, 'now', () => now + afterMs);
+      started(1);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(shows, shown);
+    } finally {
+      t.done();
+    }
+  });
+}
+
 test('a terminal is reused per key, not started twice, and refused in Restricted Mode', async () => {
   const t = setup({ program: EXE, files: { [EXE]: '' } });
   try {

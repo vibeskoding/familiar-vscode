@@ -37,7 +37,7 @@ const { createColourer } = require('./colour');
 const { decorateSource } = require('./source-view');
 const { linkCode } = require('./code-links');
 const { createCodeBlocks } = require('./code-block');
-const { createLongText } = require('./long-text');
+const { createLongText, markdownInto } = require('./long-text');
 const { showRows } = require('./table-rows');
 const { watchDialogCode } = require('./dialog-code');
 const { createPage: createRendererPage } = require('./renderers/registry');
@@ -187,6 +187,8 @@ const WINDOW_ITEMS = 60;
 
   const markdown = createMarkdown(t, { files });
   const planMarkdown = createMarkdown(t, { files, verbatim: true });
+  // A plan card (media/panel/cards.js) draws its plan as the transcript and the review tab do: the same escaping, the same long-text parts.
+  const drawPlan = (box, source, key) => markdownInto(box, source, { long: ui.long, render: planMarkdown, key, root: null });
   const renderMarkdown = (source) => markdown(source);
   const copier = createCopier({ t, clip: (text) => post('transcript.clip', { text }), announce: (text) => { live.textContent = text; } });
   /** A clipboard write that no button waits for: its answer is taken off the queue all the same. */
@@ -1410,7 +1412,7 @@ const WINDOW_ITEMS = 60;
     dialogCode.dispose();
   });
 
-  window.familiarTranscript = Object.freeze({ setFocus, setOwnCompactions, setCompacting, setContextLimit: (n) => { ui.contextLimit = Number.isFinite(n) && n > 0 ? n : undefined; }, setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd(), isPrivate });
+  window.familiarTranscript = Object.freeze({ setFocus, setOwnCompactions, setCompacting, setContextLimit: (n) => { ui.contextLimit = Number.isFinite(n) && n > 0 ? n : undefined; }, setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd(), isPrivate, drawPlan });
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // The side question popup (/btw): its answers use the same renderer and highlighter.

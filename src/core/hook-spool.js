@@ -379,6 +379,22 @@ class HookSpool {
     return this.written.has(id);
   }
 
+  /**
+   * Take back the decision of `id` that this spool wrote and no hook has read. True when none of ours is left to be read, false when the hook
+   * has it already. Rejects when the file cannot be removed.
+   */
+  async withdraw(id) {
+    if (!this.written.has(id)) return true;
+    try {
+      await this.fs.promises.unlink(this.paths.dec(id));
+    } catch (e) {
+      if (e && e.code === 'ENOENT') return false;
+      throw e;
+    }
+    this.written.delete(id);
+    return true;
+  }
+
   /** Ask the hook of request `id` to stop waiting; its terminal dialog then stays. */
   async cancel(id) {
     await this.fs.promises.writeFile(this.paths.cancel(id), '', { mode: FILE_MODE });

@@ -32,6 +32,7 @@ const panelTrust = require('../core/panel-trust');
 const sessionState = require('../core/session-state');
 const { RecordTail } = require('../core/record-tail');
 const { locateTranscript } = require('../core/panel-follow');
+const lock = require('../core/lock');
 const { readLines } = require('../core/util');
 const { isTrusted, requireTrust } = require('./cli');
 
@@ -136,7 +137,8 @@ class PanelInput {
    * `claudePath()` returns the program; `agents` is the `AgentsSource`; `configDir` the CLI's config folder; `onDelivery(sessionId, clientId,
    * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels; `showAttach(target)` opens the user's own attach terminal (core/input-channel.js). `runner`, `openTerminal`, `platform`, `sizeOf` and `sizeWatchMs` are test seams.
    */
-  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onDrawn, onStep, showAttach, runner = host.run, openTerminal, platform = process.platform, sizeOf = sessionSize, sizeWatchMs = SIZE_WATCH_MS }) {
+  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onDrawn, onStep, showAttach, runner = host.run, openTerminal, platform = process.platform, sizeOf = sessionSize, sizeWatchMs = SIZE_WATCH_MS,
+    acquireWalkLock = (sessionId) => lock.acquire(sessionId, { dir: `${lock.defaultDir()}-walk` }) }) {
     this.life = life;
     this.claudePath = claudePath;
     this.agents = agents;
@@ -169,6 +171,7 @@ class PanelInput {
       onDrawn,
       onStep,
       showAttach,
+      acquireWalkLock,
     });
     const records = (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS });
     this.openCalls = new OpenCalls({ locate: (sessionId) => this.locate(sessionId) });
@@ -367,8 +370,17 @@ class PanelInput {
     return this.channel.retry(clientId);
   }
 
-  pressMode(sessionId) {
-    return this.channel.pressMode(sessionId);
+  pressMode(sessionId, wanted) {
+    return this.channel.pressMode(sessionId, wanted);
+  }
+
+  /** Run `task` as one write of the session (input-channel.js `exclusive`). */
+  exclusive(sessionId, task, maxMs) {
+    return this.channel.exclusive(sessionId, task, maxMs);
+  }
+
+  turnStarting(sessionId) {
+    return this.channel.turnStarting(sessionId);
   }
 
   modeScreenSupported() {

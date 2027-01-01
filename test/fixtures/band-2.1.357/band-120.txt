@@ -1,0 +1,25 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+1/6 · 16% · ~16m → 13:05                                                                                            [-]
+✅ Read the config
+🔄 Write the parser     ~6m  12:55
+🔄 Update the docs      ~4m  12:53
+⏳ Run the tests        ~3m  12:58
+⏳ Review, Release (2)  ~7m  13:05
+  ⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence ov…
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Haiku 5.5 medium │ user@example.com
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 3 agents

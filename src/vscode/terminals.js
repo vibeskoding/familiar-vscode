@@ -6,6 +6,9 @@ const { host } = require('../core');
 const { requireTrust } = require('./cli');
 const loginEnv = require('../core/login-env');
 
+/** A shell that took longer than this to start does not take the keyboard back: the user may be typing elsewhere by then. */
+const SHOW_AGAIN_MS = 1000;
+
 /** Opens and reuses one terminal per key; the map is bounded by the terminals the user has open. */
 class Terminals {
   /**
@@ -39,6 +42,9 @@ class Terminals {
       });
       this.byKey.set(key, terminal);
       terminal.show();
+      // The first terminal of a window is shown before VS Code can give it the keyboard: shown again once it runs, unless the user moved on or had the time to.
+      const shownAt = Date.now();
+      terminal.processId.then(() => { if (vscode.window.activeTerminal === terminal && Date.now() - shownAt < SHOW_AGAIN_MS) terminal.show(); }, () => undefined);
       return terminal;
     } catch (e) {
       this.onError(e);

@@ -265,6 +265,7 @@ class Transcripts {
     // The page keeps its own place when the older history arrives.
     const scroll = history === undefined ? entry.state.scroll || null : null;
     const body = await session.initPayload(scroll);
+    await this.loadPlans(entry);
     if (entry.disposed || !entry.ready) return;
     tx.inited = true;
     tx.seq = 0;
@@ -289,6 +290,7 @@ class Transcripts {
    * is ever drawn beside its bubble. An update names only the items it carries (60 at most); the rest follow when the page asks, and name theirs then.
    */
   give(entry, tx, type, body, options) {
+    for (const item of body.items) if (item && item.rows) this.tellPlans(entry, item.rows);
     const { ids, done } = this.settle(entry, tx.session.inputsOf(body.items), options);
     this.post(entry, panelProtocol.message(type, { ...body, settled: ids }));
     done();
@@ -304,6 +306,7 @@ class Transcripts {
     }
     const texts = entry.stream ? await session.replyTexts(result.from) : [];
     const body = await session.appendPayload(result.from, tx.seq + 1);
+    await this.loadPlans(entry);
     if (entry.disposed || !entry.ready) return;
     tx.seq = body.seq;
     // In one message: the record is drawn and the preview it replaces is removed in the same step, never both and never neither.
@@ -378,6 +381,7 @@ class Transcripts {
     if (!tx || msg.to <= msg.from) return;
     if (msg.whole && entry.wire) entry.wire.forget();
     const { from, items } = await tx.session.window(msg.from, msg.to);
+    await this.loadPlans(entry);
     if (entry.disposed || !items.length || msg.epoch !== tx.session.epoch) return;
     this.give(entry, tx, 'transcript.items', { epoch: msg.epoch, from, items });
   }
@@ -394,7 +398,9 @@ class Transcripts {
     const tx = this.current(entry, msg);
     if (!tx || msg.to <= msg.from) return;
     const { rows, next } = await tx.session.rowsPage(msg.item, msg.from, msg.to);
+    await this.loadPlans(entry);
     if (entry.disposed || msg.epoch !== tx.session.epoch) return;
+    this.tellPlans(entry, rows);
     this.post(entry, panelProtocol.message('transcript.rowsPage', { epoch: msg.epoch, item: msg.item, from: msg.from, rows, ...(next === undefined ? {} : { next }) }));
   }
 
@@ -526,7 +532,29 @@ class Transcripts {
 
   /** The newest plan of the session with how its review ended, or undefined (the review tab and `/plan`). */
   async latestPlan(entry) {
-    return entry.tx ? entry.tx.session.latestPlan() : undefined;
+    const found = entry.tx && await entry.tx.session.latestPlan();
+    if (!found || !this.plans) return found || undefined;
+    await this.loadPlans(entry);
+    return { ...found, story: this.plans.find(entry.state.sessionId, found.use) };
+  }
+
+  /** Read how the session's plans were answered, before rows of it are drawn. */
+  loadPlans(entry) {
+    return this.plans && entry.state.sessionId ? this.plans.load(entry.state.sessionId) : undefined;
+  }
+
+  /** Put on each plan row how it was answered, when Familiar knows (core/card-outcomes.js). O(rows). */
+  tellPlans(entry, rows) {
+    if (!this.plans) return;
+    for (const row of rows) if (row.body && row.body.t === 'plan') row.body.story = this.plans.find(entry.state.sessionId, row.body.use);
+  }
+
+  /** How the newest plan was answered became known after its row was drawn (another hook): draw that item again. */
+  async refreshPlan(entry) {
+    const tx = entry.tx;
+    if (!tx || !tx.inited || !entry.ready) return;
+    const at = await tx.session.planEntry();
+    if (at >= 0) await this.onWant(entry, { epoch: tx.session.epoch, from: at, to: at + 1 });
   }
 
   /**

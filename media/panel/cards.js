@@ -31,6 +31,8 @@
   const entries = new Map();
   /** Ids of the cards the user folded to their header; kept here so a redraw (Sending…, Not sent) does not unfold them. */
   const folded = new Set();
+  /** Ids of the plan cards the user opened to their full height, kept across redraws the same way. */
+  const expanded = new Set();
   let notice = 'none';
   let barShown = false;
 
@@ -199,6 +201,7 @@
         folded.add(card.id);
       }
       toggle.setAttribute('aria-expanded', String(now));
+      measurePlan(node);
     }, { 'aria-label': t('card.details'), 'aria-expanded': String(open) });
     toggle.append(glyph('chevron-down', 'crd-fold-glyph'));
     if (!open) node.setAttribute('data-folded', '');
@@ -323,50 +326,123 @@
     return `${text(review.base) || text(review.header)}\n\n${text(review.noteHeader)}${extra}`;
   }
 
+  /** The plan drawn as the transcript draws it, hidden characters shown; as plain verbatim text where that renderer is not there. */
+  function planDoc(card) {
+    const plan = isObject(card.plan) ? card.plan : {};
+    const doc = h('div', { cls: 'crd-plan-doc md', attrs: { tabindex: '0', role: 'region', 'aria-label': t('card.plan.doc'), 'data-focus': 'plan-doc' } });
+    const draw = window.familiarTranscript && window.familiarTranscript.drawPlan;
+    if (draw) draw(doc, text(plan.text), `card:${card.id}:${text(plan.rev)}`);
+    else fill(doc, text(plan.text));
+    return doc;
+  }
+
+  /** What happened to the plan's text since it was asked about (edited, here or elsewhere), and why an approval was not sent. */
+  function planStates(plan) {
+    const edited = text(plan.source) ? [h('p', { cls: 'crd-plan-edited', text: t(`card.plan.state.${plan.source}`) })] : [];
+    if (!text(plan.note)) return edited;
+    const mark = h('span', { cls: 'crd-warn', attrs: { 'aria-hidden': 'true' } });
+    return [...edited, h('p', { cls: 'crd-risk crd-plan-why' }, [mark, h('span', { text: t(`card.plan.state.${plan.note}`) })])];
+  }
+
+  /** "Show more" shows while the plan is clipped, and "Show less" while it is open. */
+  function measurePlan(node) {
+    if (!node.plan) return;
+    const { doc, more } = node.plan;
+    more.hidden = !expanded.has(node.getAttribute('data-id')) && !(doc.scrollHeight > doc.clientHeight + 1);
+  }
+
+  function showExpanded(node, open) {
+    if (open) node.setAttribute('data-expanded', '');
+    else node.removeAttribute('data-expanded');
+    node.plan.more.textContent = t(open ? 'card.plan.less' : 'card.plan.more');
+    node.plan.more.setAttribute('aria-expanded', String(open));
+  }
+
   /**
-   * A plan: review it, approve it with the CLI's own choices, or send feedback and keep planning. The comments are made in the review tab;
-   * the note is typed here or there, and the message is shown before it is sent.
+   * A plan, answered in the card: read it (Show more, a tab for a long one and for comments, its file to edit), approve it with the CLI's own
+   * choices, or say what should change and keep planning. Comments made in the tab go along, and the whole message is shown before it is sent.
+   * Enter sends what was typed, Shift+Enter is a new line, as in the message box.
    */
   function planBody(card, node, busy) {
     const plan = isObject(card.plan) ? card.plan : {};
     const review = isObject(card.review) ? card.review : {};
     const count = Number.isInteger(review.count) ? review.count : 0;
-    const note = h('textarea', { cls: 'crd-note', attrs: { rows: '2', placeholder: t('card.plan.note'), 'aria-label': t('card.plan.note') } });
+    const note = h('textarea', { cls: 'crd-note', attrs: { rows: '1', placeholder: t('card.plan.note'), 'aria-label': t('card.plan.note'), 'data-focus': 'plan-note' } });
     note.value = text(review.note);
     note.disabled = busy;
     const message = h('pre', { cls: 'crd-message', attrs: { tabindex: '0' } });
-    const preview = h('details', { cls: 'crd-preview-message' }, [h('summary', { text: t('card.plan.preview') }), message]);
-    const open = button(t('card.plan.open'), 'crd-btn', () => post1('card.open', card));
-    const approve = button(t('card.plan.approve'), 'crd-btn crd-primary', () => choose(card, node, 'approve'));
+    const summary = h('summary', {}, [h('span', { text: t('card.plan.preview') }), h('span', { cls: 'crd-comment-count', text: t('card.plan.comments', { n: count }) })]);
+    const preview = h('details', { cls: 'crd-preview-message' }, [summary, message]);
+    const more = button(t('card.plan.more'), 'crd-btn', () => {
+      const open = !expanded.has(card.id);
+      if (open) expanded.add(card.id);
+      else expanded.delete(card.id);
+      showExpanded(node, open);
+      fitList();
+    }, { 'data-focus': 'plan-more', 'aria-expanded': 'false' });
+    const tools = [more, button(t('card.plan.open'), 'crd-btn', () => post1('card.open', card), { 'data-focus': 'plan-open' })];
+    if (plan.edit === true) {
+      const edit = button(t('card.plan.edit'), 'crd-btn', () => post1('card.plan.edit', card), { 'data-focus': 'plan-edit' });
+      edit.disabled = busy;
+      tools.push(edit);
+    }
+    // A plan file that cannot be checked is not approved here: the terminal's own dialog is the other way.
+    if (plan.note === 'unsafe' || plan.note === 'stuck') tools.push(terminalAction(card));
+    // An approval names the text it was given for; the host refuses it when the plan changed meanwhile.
+    const decide = (choice, extra) => {
+      node.heldFocus = focusIn(node);
+      choose(card, node, choice, extra);
+    };
+    const shown = text(plan.rev) ? { rev: plan.rev } : {};
+    const approve = button(t('card.plan.approve'), 'crd-btn crd-primary', () => decide('approve', shown), { 'data-focus': 'approve' });
     const autoLabel = { acceptEdits: 'card.plan.autoEdits', bypassPermissions: 'card.plan.autoBypass' }[card.autoMode] || 'card.plan.auto';
-    const auto = button(t(autoLabel), 'crd-btn', () => choose(card, node, 'auto'));
+    const auto = button(t(autoLabel), 'crd-btn', () => decide('auto', shown), { 'data-focus': 'auto' });
+    approve.disabled = busy || locked(card, 'approve');
+    auto.disabled = busy || locked(card, 'auto');
     const hasFeedback = () => count > 0 || note.value.trim() !== '';
     const keep = () => post('plan.note', { id: card.id, note: note.value });
+    const keepPlanning = () => decide('revise', { note: '' });
     // The message is composed by the host from what it holds, so the note goes first.
-    const send = button(t('card.plan.revise'), 'crd-btn', () => {
-      if (!hasFeedback()) return choose(card, node, 'revise', { note: '' });
+    const submit = () => {
+      if (!hasFeedback()) return keepPlanning();
       keep();
-      return choose(card, node, 'feedback');
-    });
+      return decide('feedback');
+    };
+    const send = button('', 'crd-btn', submit, { 'data-focus': 'plan-send' });
     const tooLong = h('p', { cls: 'crd-hint crd-large', text: t('card.plan.toolong') });
     const sync = () => {
-      send.textContent = t(hasFeedback() ? 'card.plan.feedback' : 'card.plan.revise');
+      const feedback = hasFeedback();
+      send.textContent = t(feedback ? 'card.plan.feedback' : 'card.plan.revise');
+      // Esc keeps planning while there is nothing to lose.
+      if (feedback) send.removeAttribute('aria-keyshortcuts');
+      else {
+        send.append(h('kbd', { cls: 'crd-esc', text: t('card.esc'), attrs: { 'aria-hidden': 'true' } }));
+        send.setAttribute('aria-keyshortcuts', 'Escape');
+      }
       send.disabled = busy || review.tooLong === true;
-      preview.hidden = !hasFeedback();
       message.textContent = feedbackPreview(review, note.value);
       tooLong.hidden = review.tooLong !== true;
     };
     note.addEventListener('input', sync);
     note.addEventListener('change', keep);
-    approve.disabled = busy || locked(card, 'approve');
-    auto.disabled = busy || locked(card, 'auto');
     node.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && event.target !== note && idle(node, busy)) choose(card, node, 'revise', { note: '' });
+      if (event.target === note) {
+        if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+        event.preventDefault();
+        if (hasFeedback() && !send.disabled && idle(node, busy)) submit();
+      } else if (event.key === 'Escape' && !hasFeedback() && idle(node, busy)) keepPlanning();
     });
+    const doc = planDoc(card);
+    node.plan = { doc, more, sync, rev: text(plan.rev) };
     sync();
+    if (expanded.has(card.id)) showExpanded(node, true);
     const largeNote = isObject(card.large) ? [h('p', { cls: 'crd-hint crd-large', text: `${text(card.large.text)}. ${t('card.large.title')}` })] : [];
-    const counted = count ? [h('p', { cls: 'crd-meta crd-comment-count', text: t('card.plan.comments', { n: count }) })] : [];
-    return [rowsBlock(plan.rows, plan.more, 'crd-preview crd-plan'), ...largeNote, ...counted, note, preview, tooLong, h('div', { cls: 'crd-actions' }, [open, approve, auto, send]), h('p', { cls: 'crd-hint', text: t('card.esc') })];
+    return [
+      ...largeNote, ...planStates(plan), doc, ...(count ? [preview] : []), tooLong,
+      h('div', { cls: 'crd-actions crd-plan-tools' }, tools),
+      h('div', { cls: 'crd-actions crd-approve' }, [approve, auto]),
+      h('div', { cls: 'crd-change' }, [note, send]),
+    ];
   }
 
   /** A question to read, with its options as a list; the words are the agent's, so hidden characters show as chips. */
@@ -379,7 +455,7 @@
    */
   function waitingBody(card, node, busy) {
     const out = [];
-    if (isObject(card.plan)) out.push(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'), button(t('card.plan.open'), 'crd-btn', () => post1('card.open', card)));
+    if (isObject(card.plan)) out.push(planDoc(card), button(t('card.plan.open'), 'crd-btn', () => post1('card.open', card)));
     for (const q of list(card.questions)) {
       if (!isObject(q)) continue;
       out.push(...questionLines(q));
@@ -400,7 +476,7 @@
     if (card.screen === true) buttons.push(button(t('card.screen.close'), 'crd-btn crd-primary', () => post('composer.closeScreen', {})));
     if (!keys.includes('once')) buttons.push(terminalAction(card));
     out.push(h('p', { cls: 'crd-hint', text: text(card.srcLine) || t('card.src.waiting') }), h('div', { cls: 'crd-actions' }, buttons));
-    // "Review plan" sits with the plan rows above; a card with no key says in its own line why.
+    // "Open in a tab" sits with the plan above; a card with no key says in its own line why.
     if (card.kind === 'plan' && keys.length) out.push(h('p', { cls: 'crd-hint crd-nofeedback', text: t('card.plan.nofeedback') }));
     node.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && deny && idle(node, busy)) choose(card, node, deny);
@@ -415,7 +491,7 @@
       if (!isObject(q)) continue;
       out.push(...questionLines(q));
     }
-    if (isObject(card.plan)) out.push(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'));
+    if (isObject(card.plan)) out.push(planDoc(card));
     return out;
   }
 
@@ -465,7 +541,7 @@
     const node = h('article', { cls: 'crd-card crd-readonly', attrs: { 'data-id': card.id, 'data-state': card.state, role: 'group', 'aria-label': text(card.outcome) || card.title } });
     node.append(...resultHead(card), ...askerLine(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
     if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
-    if (isObject(card.plan)) node.append(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'));
+    if (isObject(card.plan)) node.append(planDoc(card));
     for (const q of list(card.questions)) if (isObject(q)) node.append(h('p', { cls: 'crd-meta', text: text(q.question) }));
     node.append(...riskLine(card));
     return node;
@@ -537,11 +613,16 @@
   function focusIn(node) {
     const active = document.activeElement;
     if (!node || !active || !node.contains(active)) return undefined;
-    return { index: [...node.querySelectorAll(FOCUSABLE)].indexOf(active), start: active.selectionStart, end: active.selectionEnd };
+    return { index: [...node.querySelectorAll(FOCUSABLE)].indexOf(active), name: active.getAttribute('data-focus'), start: active.selectionStart, end: active.selectionEnd };
   }
 
+  /** The focus a card had when its choice was sent: the buttons go off then, and the browser drops the focus to the page. */
+  const heldBeforeSend = (node) => (node && node.heldFocus && (!document.activeElement || document.activeElement === document.body) ? node.heldFocus : undefined);
+
   function focusBack(node, held) {
-    const target = node.querySelectorAll(FOCUSABLE)[held.index];
+    const all = [...node.querySelectorAll(FOCUSABLE)];
+    // A plan card's controls are found by what they do: the rows of one drawn again can differ (Edit plan appears, the plan changed).
+    const target = (held.name && all.find((control) => control.getAttribute('data-focus') === held.name)) || all[held.index];
     if (!target || target.disabled) {
       node.tabIndex = -1;
       node.focus({ preventScroll: true });
@@ -554,10 +635,13 @@
   /** A card to answer is drawn above the composer; an answered one is one line in the popup, the newest on top. */
   function draw(entry) {
     const open = OPEN_STATES.includes(entry.card.state);
-    const held = focusIn(entry.node);
+    const held = focusIn(entry.node) || heldBeforeSend(entry.node);
+    const was = entry.node && entry.node.plan;
+    const scrolled = was ? was.doc.scrollTop : 0;
     const node = open ? openCard(entry.card) : collapsed(entry);
     if (open) restoreDraft(node, entry.card.id);
     else dropDraft(entry.card.id);
+    if (node.plan) node.plan.sync();
     const moved = Boolean(entry.node) && entry.drawnOpen !== open;
     if (entry.node && !moved) entry.node.replaceWith(node);
     else {
@@ -567,10 +651,14 @@
     }
     entry.node = node;
     entry.drawnOpen = open;
+    // The same text keeps its place; a changed one starts at its top and takes the focus, so it is read before it is answered.
+    const changed = Boolean(was && node.plan) && was.rev !== node.plan.rev;
+    if (was && node.plan && !changed) node.plan.doc.scrollTop = scrolled;
     fitList();
     refresh();
     if (!held) return;
-    if (!moved) focusBack(node, held);
+    if (!moved && changed) node.plan.doc.focus({ preventScroll: true });
+    else if (!moved) focusBack(node, held);
     // The focused card left for the popup. Never to another card: a second press there would answer a request nobody read.
     else byId('cmp-text')?.focus();
   }
@@ -595,10 +683,12 @@
   function fitList() {
     const at = el.list.scrollTop;
     el.list.removeAttribute('data-flow');
-    if (!(el.list.scrollHeight > el.list.clientHeight + 1)) return;
-    el.list.setAttribute('data-flow', 'true');
-    for (const node of el.list.children) markTall(node);
-    el.list.scrollTop = at;
+    if (el.list.scrollHeight > el.list.clientHeight + 1) {
+      el.list.setAttribute('data-flow', 'true');
+      for (const node of el.list.children) markTall(node);
+      el.list.scrollTop = at;
+    }
+    for (const node of el.list.children) measurePlan(node);
   }
 
   /** What the pinned choices must leave of the list: the letters of one line of the request, so it can be read by scrolling under them. Four plain
@@ -608,6 +698,8 @@
   /** Choices that would cover the request (a wrapped rule in a short or narrow panel) are not pinned: the card is laid out as one with a long rule. A card can
    *  have two such rows (a file edit: its editor button, then the choices), both held at the bottom: the tallest one counts. O(rows of the card). */
   function markTall(node) {
+    // A plan card pins nothing (cards.css): its plan is the part that gives way.
+    if (node.plan) return;
     const covered = Math.max(0, ...[...node.children].filter((part) => /\bcrd-(options|actions)\b/.test(part.className)).map((part) => part.offsetHeight));
     if (covered && el.list.clientHeight - covered < READ_PX) node.setAttribute('data-tall', 'true');
     else node.removeAttribute('data-tall');
@@ -675,6 +767,7 @@
   function upsert(card) {
     if (!isObject(card) || typeof card.id !== 'string' || !STATES.includes(card.state) || !KINDS.includes(card.kind) || typeof card.title !== 'string') return;
     const before = entries.get(card.id);
+    const drawn = before && planSays(before.card);
     const entry = before || { card, node: undefined, open: false };
     entry.card = card;
     entries.set(card.id, entry);
@@ -686,7 +779,17 @@
       }
     }
     draw(entry);
-    if (before && !OPEN_STATES.includes(card.state)) announce(card);
+    if (!before) return;
+    if (!OPEN_STATES.includes(card.state)) announce(card);
+    else if (planSays(card) !== drawn) announcePlan(card.plan);
+  }
+
+  /** The text of a plan card and what is said about it, to tell when either changed. */
+  const planSays = (card) => (isObject(card.plan) ? [card.plan.rev, card.plan.source, card.plan.note].join('|') : '');
+
+  function announcePlan(plan) {
+    const key = text(plan.note) || text(plan.source);
+    if (key) el.live.textContent = t(`card.plan.state.${key}`);
   }
 
   function remove(id) {

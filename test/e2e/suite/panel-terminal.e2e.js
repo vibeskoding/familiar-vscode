@@ -1,7 +1,9 @@
 'use strict';
-// Open in Terminal by the keyboard in a real window: Ctrl+T (Cmd+T on a Mac) in the chat attaches that chat's own session in a terminal
-// that takes the focus, and pressing it again shows the same terminal; with Open in Terminal off the key keeps its job in VS Code.
+// Open in Terminal by the keyboard in a real window: Ctrl+Shift+T (Cmd+Shift+T on a Mac) in the chat attaches that chat's own session in a
+// terminal that takes the focus, and pressing it again shows the same terminal; with Open in Terminal off it keeps
+// its job in VS Code, Reopen Closed Editor.
 const assert = require('node:assert/strict');
+const path = require('path');
 const vscode = require('vscode');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const session = require('../lib/session');
@@ -12,21 +14,32 @@ const { waitFor, waitPast } = require('../lib/wait');
 
 const CTRL = 2;
 const META = 4;
-const TERMINAL_KEY = { key: 't', code: 'KeyT', windowsVirtualKeyCode: 84, modifiers: process.platform === 'darwin' ? META : CTRL };
+const SHIFT = 8;
+const COMMAND_KEY = process.platform === 'darwin' ? META : CTRL;
+const T_KEY = { code: 'KeyT', windowsVirtualKeyCode: 84 };
+const TERMINAL_KEY = { ...T_KEY, key: 'T', modifiers: COMMAND_KEY | SHIFT };
 /** A character typed on the keyboard, wherever the focus is. */
 const TYPED = { key: 'q', code: 'KeyQ', windowsVirtualKeyCode: 81, text: 'q' };
 const SETTING = 'attachInTerminal.enabled';
 const NOTHING_HAPPENS_MS = 1500;
 
+/** One key press. The terminal it opens covers the chat, whose page (and connection) can be gone before the key is up again (Windows CI): that is no failure. */
 async function press(cdp, event) {
-  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...event });
-  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...event, text: undefined });
+  let gone = false;
+  cdp.closed.then(() => { gone = true; });
+  try {
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...event });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...event, text: undefined });
+  } catch (e) {
+    if (!gone) throw e;
+  }
 }
 
 const terminalsOfLogin = () => vscode.window.terminals.filter((t) => t.name.includes(LOGIN.name));
 const focusBox = (page) => page.inner((d) => d.getElementById('cmp-text').focus());
+const fileTab = (file) => vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.input?.uri?.fsPath === file.fsPath);
 
-describe('Chat panel: Ctrl+T opens the session of the chat in a terminal', needs('e2', 'e3', 'e4', 'e8'), () => {
+describe('Chat panel: Ctrl+Shift+T opens the session of the chat in a terminal', needs('e2', 'e3', 'e4', 'e8'), () => {
   let page;
 
   before(() => session.open());
@@ -73,15 +86,18 @@ describe('Chat panel: Ctrl+T opens the session of the chat in a terminal', needs
     assert.deepEqual(terminalsOfLogin(), [first]);
   });
 
-  it('is left to VS Code while Open in Terminal is off: its own Ctrl+T answers and no terminal starts', async () => {
+  it('is left to VS Code while Open in Terminal is off: Reopen Closed Editor answers and no terminal starts', async () => {
     await session.familiar().update(SETTING, false, vscode.ConfigurationTarget.Global);
     await openChat();
+    const file = vscode.Uri.file(path.join(session.fixture.work, 'alpha', 'reopened.txt'));
+    await vscode.workspace.fs.writeFile(file, Buffer.from('closed once\n'));
+    // Beside the chat, which stays in view with its page; the file's own tab is closed, whatever has the focus.
+    await vscode.window.showTextDocument(file, { preview: false, viewColumn: vscode.ViewColumn.Two });
+    await vscode.window.tabGroups.close(await waitFor('the tab of the file', () => fileTab(file)));
+    await waitFor('the file to go', () => !fileTab(file));
+    await focusBox(page);
     await press(page.cdp, TERMINAL_KEY);
-    // Go to Symbol in Workspace: the quick input with the symbol prefix.
-    await waitFor('the quick input of VS Code', () => session.cdp().evaluate(() => {
-      const input = document.querySelector('.quick-input-widget input');
-      return Boolean(input) && input.offsetParent !== null && input.value.startsWith('#');
-    }));
+    await waitFor('the closed file back', () => vscode.window.activeTextEditor?.document.uri.fsPath === file.fsPath);
     await waitPast(NOTHING_HAPPENS_MS, 'a terminal of the session would have opened by now');
     assert.deepEqual(terminalsOfLogin(), []);
   });

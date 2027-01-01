@@ -10,6 +10,9 @@ const SIZES = Object.freeze({
   'crd-min-height': '130px',
   // What the request's own scroll area keeps when the choices need the room: three lines.
   'crd-scroll-min': '48px',
+  // A plan card: the plan's own height at rest, and what the card region grows to for a plan (also the plan's limit after "Show more").
+  'crd-plan-max': 'min(220px, 28vh)',
+  'crd-plan-room': '70vh',
   // LC-065: one pixel accent border (radius 12, the composer's, UI overhaul); LC-066: rows 25 high, selected row radius 5; LC-175: bar 32 high, radius 8; LC-177: collapsed line 28 high.
   'crd-radius': '12px',
   // Controls of the UI standard (docs/ui-standard.md section 4): 26 high on a 4 radius. The card keeps the composer's 12 corner it stands on.

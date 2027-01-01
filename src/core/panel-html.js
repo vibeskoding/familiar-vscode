@@ -100,7 +100,7 @@ const MENU = Object.freeze([
 ]);
 
 /** The shortcut of Open in Terminal on its item: hidden until the page says which platform it runs on (webview/session-menu.js). */
-const terminalKey = (t) => `<kbd class="smn-key" aria-hidden="true" data-other="${escapeHtml(t('smn.terminal.key'))}" data-mac="${escapeHtml(t('smn.terminal.key.mac'))}" hidden></kbd>`;
+const terminalKey = (t) => `<span class="smn-key" aria-hidden="true" data-other="${escapeHtml(t('smn.terminal.key'))}" data-mac="${escapeHtml(t('smn.terminal.key.mac'))}" hidden></span>`;
 
 /** The session menu (the page switches items off with the reasons below, fills in the shortcut of one and posts the item's name). */
 function sessionMenu(t) {

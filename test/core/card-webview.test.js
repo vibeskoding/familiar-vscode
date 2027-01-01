@@ -129,6 +129,13 @@ class Node {
   byClass(cls) {
     return this.all((n) => n.has(cls));
   }
+
+  /** The node itself or its nearest parent with the class of `selector` (`.name`). */
+  closest(selector) {
+    let node = this;
+    while (node && !node.has(selector.slice(1))) node = node.parent;
+    return node;
+  }
 }
 
 /** The page's region with the script loaded. `host(message)` plays a message from the extension; `posted` is what the page sent. */
@@ -443,34 +450,96 @@ test('an edit card offers Open in editor; a cut preview says so; a whole preview
   assert.equal(bash.article(3).byClass('crd-actions').every((n) => !n.children.some((b) => b.textContent === 'Open in editor')), true, 'a command card has no editor button');
 });
 
-test('a plan card: Review plan, the two approvals, and one button that sends feedback or keeps planning', () => {
-  const page = load();
-  page.upsert({ id: ID(1), kind: 'plan', state: 'pending', t: 1, subject: 'p', title: 'Plan ready for review · 2 steps', plan: { rows: ['1. a', '2. b'], more: 3 } });
-  const card = page.article(1);
-  assert.equal(card.byClass('crd-title')[0].textContent, 'Plan ready for review · 2 steps');
-  assert.equal(card.byClass('crd-more')[0].textContent, '+3');
-  const [open, approve, auto, revise] = card.byClass('crd-actions')[0].children;
-  assert.deepEqual([open, approve, auto, revise].map((b) => b.textContent), ['Review plan', 'Approve, ask before edits', 'Approve, use auto mode', 'Keep planning']);
-  open.click();
-  assert.deepEqual(page.posted.pop(), { id: ID(1), type: 'card.open' });
-  revise.click();
-  assert.deepEqual(page.posted.pop(), { id: ID(1), choice: 'revise', note: '', type: 'card.answer' });
-  const noted = load();
-  noted.upsert({ id: ID(1), kind: 'plan', state: 'pending', t: 1, subject: 'p', title: 'P', plan: { rows: ['x'], more: 0 } });
-  noted.article(1).byClass('crd-note')[0].value = 'smaller steps';
-  noted.article(1).byClass('crd-actions')[0].children[3].click();
-  assert.deepEqual(noted.posted, [{ id: ID(1), note: 'smaller steps', type: 'plan.note' }, { id: ID(1), choice: 'feedback', type: 'card.answer' }], 'the note goes first; the message is composed by the host');
+const planCard = (n, plan = {}, extra = {}) => ({ id: ID(n), kind: 'plan', state: 'pending', t: n, subject: 'p', title: 'P', plan: { text: '1. a\n2. b', rev: 'r1', ...plan }, ...extra });
+const labelsOf = (card, cls) => card.byClass(cls)[0].children.map((b) => b.textContent);
+const sendOf = (card) => card.byClass('crd-change')[0].children[1];
+const noteOf = (card) => card.byClass('crd-note')[0];
+const key = (node, name, more = {}) => node.emit('keydown', { key: name, preventDefault() {}, ...more });
 
+test('a plan card: the whole plan, a tab, the two approvals with the mark of the text shown, and one field with its button', () => {
+  const page = load();
+  page.upsert(planCard(1, { text: '# Plan\n1. say \u202E this' }, { title: 'Plan ready for review · 1 steps' }));
+  const card = page.article(1);
+  assert.equal(card.byClass('crd-title')[0].textContent, 'Plan ready for review · 1 steps');
+  assert.equal(card.byClass('crd-plan-doc')[0].textContent, '# Plan\n1. say U+202E this', 'with no renderer the text is drawn verbatim, hidden characters shown');
+  assert.deepEqual(labelsOf(card, 'crd-plan-tools'), ['Show more', 'Open in a tab']);
+  assert.equal(card.byClass('crd-plan-tools')[0].children[0].hidden, true, 'nothing is clipped');
+  assert.deepEqual(labelsOf(card, 'crd-approve'), ['Approve, ask before edits', 'Approve, use auto mode']);
+  assert.equal(noteOf(card).getAttribute('placeholder'), 'What should change?');
+  assert.deepEqual([sendOf(card).textContent, sendOf(card).getAttribute('aria-keyshortcuts')], ['Keep planningEsc', 'Escape']);
+  card.byClass('crd-plan-tools')[0].children[1].click();
+  assert.deepEqual(page.posted.pop(), { id: ID(1), type: 'card.open' });
+  card.byClass('crd-approve')[0].children[0].click();
+  assert.deepEqual(page.posted.pop(), { id: ID(1), choice: 'approve', rev: 'r1', type: 'card.answer' });
   const other = load();
-  other.upsert({ id: ID(2), kind: 'plan', state: 'pending', t: 1, subject: 'p', title: 'P', plan: { rows: ['x'], more: 0 } });
-  other.article(2).byClass('crd-actions')[0].children[1].click();
-  other.upsert({ id: ID(3), kind: 'plan', state: 'pending', t: 2, subject: 'p', title: 'P', plan: { rows: ['x'], more: 0 }, review: { count: 2, note: 'n', base: 'BASE', header: 'H', noteHeader: 'N:', tooLong: false } });
-  const reviewed = other.article(3);
-  reviewed.byClass('crd-actions')[0].children[2].click();
-  assert.equal(reviewed.byClass('crd-comment-count')[0].textContent, 'Comments: 2');
-  assert.equal(reviewed.byClass('crd-message')[0].textContent, 'BASE\n\nN:n', 'the message is shown before it is sent');
-  assert.equal(reviewed.byClass('crd-actions')[0].children[3].textContent, 'Send feedback');
-  assert.deepEqual(other.posted, [{ id: ID(2), choice: 'approve', type: 'card.answer' }, { id: ID(3), choice: 'auto', type: 'card.answer' }]);
+  other.upsert(planCard(2));
+  other.article(2).byClass('crd-approve')[0].children[1].click();
+  assert.deepEqual(other.posted, [{ id: ID(2), choice: 'auto', rev: 'r1', type: 'card.answer' }]);
+});
+
+test('a plan card: Enter sends what was typed, Shift+Enter is a new line, and an empty field keeps planning with its button or Esc', () => {
+  const page = load();
+  page.upsert(planCard(1));
+  const card = page.article(1);
+  for (const more of [{}, { shiftKey: true }]) key(noteOf(card), 'Enter', more);
+  noteOf(card).value = 'smaller steps';
+  noteOf(card).emit('input');
+  assert.deepEqual([sendOf(card).textContent, sendOf(card).getAttribute('aria-keyshortcuts')], ['Send feedback', null]);
+  for (const more of [{ shiftKey: true }, { isComposing: true }]) key(noteOf(card), 'Enter', more);
+  key(card, 'Escape');
+  assert.deepEqual(page.posted, [], 'an empty field, a new line, a composed character and Esc over typed words send nothing');
+  key(noteOf(card), 'Enter');
+  assert.deepEqual(page.posted, [{ id: ID(1), note: 'smaller steps', type: 'plan.note' }, { id: ID(1), choice: 'feedback', type: 'card.answer' }], 'the note goes first; the message is composed by the host');
+  for (const press of [(c) => sendOf(c).click(), (c) => key(c, 'Escape')]) {
+    const empty = load();
+    empty.upsert(planCard(2));
+    press(empty.article(2));
+    assert.deepEqual(empty.posted, [{ id: ID(2), choice: 'revise', note: '', type: 'card.answer' }]);
+  }
+});
+
+test('a plan card: comments of the tab go along and the whole message is shown; Esc does not drop them', () => {
+  const page = load();
+  page.upsert(planCard(1, {}, { review: { count: 2, note: 'n', base: 'BASE', header: 'H', noteHeader: 'N:', tooLong: false } }));
+  const card = page.article(1);
+  assert.equal(card.byClass('crd-comment-count')[0].textContent, 'Comments: 2');
+  assert.equal(card.byClass('crd-message')[0].textContent, 'BASE\n\nN:n', 'the message is shown before it is sent');
+  key(card, 'Escape');
+  assert.deepEqual(page.posted, []);
+  assert.equal(sendOf(card).textContent, 'Send feedback');
+  sendOf(card).click();
+  assert.deepEqual(page.posted.map((m) => m.choice || m.type), ['plan.note', 'feedback']);
+});
+
+test('a plan card says when the text was edited and why an approval was not sent, and offers Edit plan only for a plan with a file', () => {
+  const page = load();
+  page.upsert(planCard(1));
+  assert.equal(labelsOf(page.article(1), 'crd-plan-tools').includes('Edit plan'), false);
+  page.upsert(planCard(1, { edit: true, text: 'new text', rev: 'r2', source: 'you', note: 'changed' }));
+  const card = page.article(1);
+  assert.equal(card.byClass('crd-plan-doc')[0].textContent, 'new text');
+  assert.equal(card.byClass('crd-plan-edited')[0].textContent, 'Edited by you');
+  assert.equal(card.byClass('crd-plan-why')[0].textContent, 'The plan changed. Read it again, then approve.');
+  assert.equal(page.live, 'The plan changed. Read it again, then approve.', 'announced');
+  const edit = card.byClass('crd-plan-tools')[0].children[2];
+  assert.equal(edit.textContent, 'Edit plan');
+  edit.click();
+  assert.deepEqual(page.posted.pop(), { id: ID(1), type: 'card.plan.edit' });
+  card.byClass('crd-approve')[0].children[0].click();
+  assert.deepEqual(page.posted.pop(), { id: ID(1), choice: 'approve', rev: 'r2', type: 'card.answer' });
+});
+
+test('a plan file that cannot be checked: the card says so and offers the terminal beside keep planning', () => {
+  const page = load();
+  page.upsert(planCard(2, { note: 'stuck' }));
+  assert.match(page.cards()[page.cards().length - 1].byClass('crd-plan-why')[0].textContent, /was not sent again/);
+  page.upsert(planCard(1, { note: 'unsafe' }));
+  const card = page.article(1);
+  assert.match(card.byClass('crd-plan-why')[0].textContent, /cannot be approved here\. Keep planning here, or open the terminal\.$/);
+  const terminal = card.byClass('crd-plan-tools')[0].children.at(-1);
+  assert.equal(terminal.textContent, 'Open terminal');
+  terminal.click();
+  assert.deepEqual(page.posted.pop(), { id: ID(1), type: 'card.terminal' });
 });
 
 test('a large card says how much is not shown, keeps Allow off until the host reports the text opened, and never offers the terminal as the only way', () => {

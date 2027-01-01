@@ -1,0 +1,108 @@
+'use strict';
+// A mod's band above the input box (claude-crew's progress band on CLI 2.1.357, captured 2027-01-01; the samples hold no personal data):
+// no reader takes it for the conversation, and it hides nothing the readers are after.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { readScreen, parseReply, parseStatus } = require('../../src/core/screen-reply');
+const { modeOfRows } = require('../../src/core/mode-screen');
+const { boxText } = require('../../src/core/prompt-box');
+const { readRewound } = require('../../src/core/rewound');
+const { effortOnScreen } = require('../../src/core/input-probe');
+const { closableScreen } = require('../../src/core/cli-screens');
+const f = require('./screen-fixture');
+
+/** `{ lines, width }` of a captured screen. */
+function sample(name) {
+  const lines = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'band-2.1.357', `${name}.txt`), 'utf8').replace(/\n$/, '').split('\n');
+  return { lines, width: Number((/-(\d+)$/.exec(name) || [])[1]) || 120 };
+}
+
+/** The rows the readers get for `lines` drawn on a terminal `width` wide. */
+async function rowsOf(lines, width) {
+  const term = await f.terminal(lines, { width, height: Math.max(lines.length, 20) });
+  const { rows } = readScreen(term);
+  term.dispose();
+  return rows;
+}
+
+const isRule = (line) => /^─{20,}/.test(line);
+
+/** The band of a sample and what stands under it: the rows from its first one to the upper rule, then the box and the lines below it. */
+function parts(name) {
+  const { lines, width } = sample(name);
+  const top = lines.findIndex((line) => line.endsWith('[-]'));
+  const rule = lines.findIndex((line, i) => i > top && isRule(line));
+  return { width, band: lines.slice(top, rule), foot: lines.slice(rule) };
+}
+
+const REPLY = [f.said('The sea is wide and deep.'), f.more('It keeps the light until evening.')];
+const TEXT = 'The sea is wide and deep.\nIt keeps the light until evening.';
+const SPINNER = [f.status('Billowing… (4s · ↓ 285 tokens · thinking)'), f.tool('Tip: esc twice to rewind the code')];
+const PLACES = [['directly under it, with no spinner', []], ['under it after a blank row', ['']], ['under its spinner and tip', ['', ...SPINNER]]];
+const BANDS = [['band-120', 'bypassPermissions', null], ['table-110', 'bypassPermissions', null], ['table-working-110', 'plan', '285']];
+
+for (const [name, mode, tokens] of BANDS) {
+  test(`${name}: the mode, the empty box and the spinner are read, and the band is no reply`, async () => {
+    const { lines, width } = sample(name);
+    const rows = await rowsOf(lines, width);
+    assert.deepEqual([modeOfRows(rows), boxText(rows), parseStatus(rows, width), parseReply(rows, width)], [mode, '', tokens, null]);
+  });
+
+  for (const [how, between] of PLACES) {
+    test(`${name}: a reply being written shows without the band's text, the band ${how}`, async () => {
+      const { width, band, foot } = parts(name);
+      const reply = parseReply(await rowsOf([...REPLY, ...between, ...band, ...foot], width), width);
+      assert.equal(reply.text, TEXT);
+    });
+  }
+
+  test(`${name}: a long reply whose head left the screen is put together again above the band`, async () => {
+    const { width, band, foot } = parts(name);
+    const before = ['The first line.', 'The second line.', 'The third line.', 'The fourth line.'];
+    const lines = [f.more(before[2]), f.more(before[3]), f.more('The fifth line.'), ...band, ...foot];
+    const reply = parseReply(await rowsOf(lines, width), width, before);
+    assert.deepEqual(reply.lines, [...before, 'The fifth line.']);
+  });
+
+  test(`${name}: with the agent tree under the status line the mode is read, and so is the line of a level set above the band`, async () => {
+    const { width, band, foot } = parts(name);
+    const rows = await rowsOf(['  ⎿  Set effort level to high (this session only)', ...band, ...foot, '', '● main', '◯ general-purpose  Task 1'], width);
+    assert.deepEqual([modeOfRows(rows), effortOnScreen(rows)], [mode, 'high']);
+  });
+
+  test(`${name}: what the rewind reads of the conversation holds nothing of the band`, async () => {
+    const { width, band, foot } = parts(name);
+    const typed = foot.map((line) => (line.startsWith('❯') ? '❯ the text back in the box' : line));
+    const seen = readRewound(await rowsOf([f.prompt('Tell me about the sea'), '', ...REPLY, ...band, ...typed], width));
+    assert.deepEqual([seen.box, seen.prompts], ['the text back in the box', ['Tell me about the sea']]);
+    assert.equal(seen.reply.trim(), '● The sea is wide and deep.\n  It keeps the light until evening.');
+  });
+}
+
+test('the band is told by its place and mark: rows in it that look like a reply, a prompt or the spinner are still its own', async () => {
+  const { width, foot } = parts('band-120');
+  const band = [`a mod of any kind${' '.repeat(width - 20)}[-]`, '● not a reply', '❯ not a prompt', '✻ Fake… (1s · ↓ 9 tokens)'];
+  const rows = await rowsOf([...REPLY, ...band, ...foot], width);
+  assert.equal(parseReply(rows, width).text, TEXT);
+  assert.equal(parseStatus(rows, width), null);
+});
+
+test('the mark counts at the right edge and in column 0 only: a reply that writes it stays whole', async () => {
+  const { width, foot } = parts('band-120');
+  const atTheEdge = `${'x '.repeat((width - 8) / 2)} [-]`;
+  for (const second of ['then go on [-]', atTheEdge]) {
+    const reply = parseReply(await rowsOf([f.said('press [-]'), f.more(second), '', ...foot], width), width);
+    assert.equal(reply.lines.length, 2, second);
+  }
+});
+
+for (const [name, closable] of [['dialog-model-120', 'model'], ['dialog-plan-110', undefined], ['dialog-trust', undefined]]) {
+  test(`${name}: with a dialog open there is no box, mode, spinner or reply to read`, async () => {
+    const { lines, width } = sample(name);
+    const rows = await rowsOf(lines, width);
+    assert.deepEqual([boxText(rows), modeOfRows(rows), parseStatus(rows, width), parseReply(rows, width)], [undefined, undefined, null, null]);
+    assert.equal(closableScreen(rows), closable);
+  });
+}

@@ -16,7 +16,6 @@ const STATUS = /^\s*(?:⏵⏵|⏸)\s+(bypass permissions|auto mode|manual mode|a
 const RULE = /^─{20,}/;
 const SOLID_RULE = /^─{20,}\s*$/;
 const PROMPT = '❯';
-const BYPASS = 'bypassPermissions';
 
 /** How much a mode lets run without asking; a step through a mode above both ends is a step the user did not ask for. */
 const LOOSENESS = Object.freeze({ plan: 0, default: 1, acceptEdits: 2, auto: 3, bypassPermissions: 4 });
@@ -132,27 +131,31 @@ async function pressUntil({ from, arrived, mayPress = () => true, read, press, s
   return { result: 'stuck', mode, pressed };
 }
 
+/** The loosest mode on the way from `from` to `target` that `looser` names, or undefined. O(modes log modes). */
+const loosestOnTheWay = (from, target, looser) => wayFrom(from, target).filter(looser).sort((a, b) => LOOSENESS[b] - LOOSENESS[a])[0];
+
 /**
  * Press Shift+Tab (`press()`, resolves `sent` or the reason it was not) until `read()` shows `target`, starting from the mode `from` read just
  * before. `mayEnter()` is asked before a press that leaves the modes no looser than both ends for a looser one: false stops the walk there.
- * A walk that fails while it stands in a looser mode goes on until it is out of it. Resolves `{ result, mode, stray }`: `result` is `done`;
- * `absent` (a full turn without the target: the session does not offer it); `stuck` (two presses changed nothing); `lost` (the screen says no
- * mode any more); `busy` (`mayEnter` said no); or the reason of `press`. `mode` is what the screen said last, undefined when unknown. `stray`
- * is the looser mode the session may have been left in, to be told to the user, or undefined. At most 2 x MAX_PRESSES presses.
+ * A walk that fails while it stands in a looser mode goes on until it is out of it. Resolves `{ result, mode, mayBeLooser, stray }`: `result`
+ * is `done`; `absent` (a full turn without the target: the session does not offer it); `stuck` (two presses changed nothing); `lost` (the
+ * screen says no mode any more); `busy` (`mayEnter` said no); or the reason of `press`. `mode` is what the screen said last, undefined when
+ * unknown. `mayBeLooser` says that the session is not known to stand in a mode no looser than both ends; `stray` then names the loosest
+ * mode it may be in, undefined when no mode on the way is looser. At most 2 x MAX_PRESSES presses.
  */
 async function walkTo({ from, target, read, press, mayEnter = async () => true, sleep = delay, now = Date.now }) {
-  if (from === target) return { result: 'done', mode: from };
+  if (from === target) return { result: 'done', mode: from, mayBeLooser: false };
   const looser = (mode) => LOOSENESS[mode] > limitOf(from, target);
   const io = { read, press, sleep, now };
   const walk = await pressUntil({ ...io, from, arrived: (mode) => mode === target, mayPress: (mode) => looser(mode) || !looser(nextOf(mode)) || mayEnter() });
-  if (walk.result === 'done') return { result: 'done', mode: walk.mode };
-  const passedBypass = wayFrom(from, target).includes(BYPASS) ? BYPASS : undefined;
-  if (walk.mode === undefined) return { result: walk.result, mode: undefined, stray: walk.pressed ? passedBypass : undefined };
-  if (!looser(walk.mode)) return { result: walk.result, mode: walk.mode };
-  const { mode } = await pressUntil({ ...io, from: walk.mode, arrived: (next) => !looser(next) });
-  if (mode === target) return { result: 'done', mode };
-  const stray = mode === undefined ? passedBypass || walk.mode : looser(mode) ? mode : undefined;
-  return { result: walk.result, mode, stray };
+  if (walk.result === 'done') return { result: 'done', mode: walk.mode, mayBeLooser: false };
+  const back = walk.mode !== undefined && looser(walk.mode) ? await pressUntil({ ...io, from: walk.mode, arrived: (mode) => !looser(mode) }) : undefined;
+  const mode = back ? back.mode : walk.mode;
+  if (mode === target) return { result: 'done', mode, mayBeLooser: false };
+  // Unknown after a press: any mode of the way, or one more, may be the one the session is in.
+  const mayBeLooser = mode === undefined ? walk.pressed : looser(mode);
+  const stray = mayBeLooser ? mode || loosestOnTheWay(from, target, looser) : undefined;
+  return { result: walk.result, mode, mayBeLooser, stray };
 }
 
 module.exports = { modeOfRows, modeReader, walkTo, looserOnTheWay, CHANGE_MS, MAX_PRESSES };

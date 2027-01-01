@@ -8,31 +8,43 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [2.5.3] - 2027-01-01
 
-Switching the permission mode no longer asks first, except where it can end in Bypass, and no question opens a system dialog any more, Ctrl+T (Cmd+T on a Mac) opens the session of a chat in a terminal, and the command menu shows your plan limits and who you are signed in as. 75 commands and 27 settings in total.
+A plan can be approved, edited or sent back from one card, switching the permission mode asks only where it can end in Bypass, and Ctrl+Shift+T (Cmd+Shift+T on a Mac) opens the session of a chat in a terminal. The command menu shows your plan limits and who you are signed in as. No question opens a system dialog any more. 75 commands and 27 settings in total.
 
 ### Added
 
+- Chat panel: **Ctrl+Shift+T** (**Cmd+Shift+T** on a Mac) opens the session of the chat you are in in a terminal, on that session's own Claude Code screen, and you can type at once; the chat stays open. It is the keyboard way to **Open in Terminal** of the chat's `⋯` menu, which now names the key, and a command of its own, **Open This Session in Terminal**. When it cannot work, a notice says why. With `familiar.attachInTerminal.enabled` off, and everywhere outside a Familiar chat, the key does what it always did in Visual Studio Code: Reopen Closed Editor.
+- Chat panel: **Edit plan** on a plan card and in the review tab opens the plan's file beside the chat. The card shows what you save, marked **Edited by you**, and approving continues with that text.
 - Chat panel: **Usage** in the command menu (`/usage`) shows your plan limits: each limit with a meter, the percent used and when it resets in your local time, extra usage when there is any, and the session's own figures below. The last answer shows at once with its age and is then read again; Claude Code is asked at most once a minute, only when you open the view or press **Refresh**. A reading can take about 10 seconds. The row in the menu shows the last known figure of the limit that applies now, such as **17% of the week**. Needs a subscription login (claude.ai) and Claude Code 2.1.273 or later; otherwise the view says why.
 - Familiar notices a change of login (a new stored login, or other login variables in your user `settings.json`) and reads the model list, the plan limits and the account again at once. It reads no token: only file times, variable names and what Claude Code says about the account. What Familiar starts no longer gets a token, key, address or custom header that a Visual Studio Code started from a session's shell passed on and your settings no longer hold; what your own shell exports stays.
 - Chat panel: **Status** (`/status`) shows who you are signed in as: e-mail, organization, plan, how (subscription login, API key, gateway token with its host, or a cloud provider) and when the login ends if Claude Code says so. The e-mail and the organization are shown in that view only; Familiar stores, logs and reports neither.
 
-- Chat panel: **Ctrl+T** (**Cmd+T** on a Mac) opens the session of the chat you are in in a terminal, on that session's own Claude Code screen, and you can type at once; the chat stays open. It is the keyboard way to **Open in Terminal** of the chat's `⋯` menu, which now names the key, and a command of its own, **Open This Session in Terminal**. When it cannot work, a notice says why. With `familiar.attachInTerminal.enabled` off, and everywhere outside a Familiar chat, the key does what it always did in Visual Studio Code.
-
 ### Changed
 
+- Chat panel: a plan that waits is shown whole on its card, drawn as Markdown, with **Show more**. Below it are three clear answers: approve, write what should change (**Enter** sends it), or keep planning. The review tab uses the same words.
+- Chat panel: after the answer the plan's row in the chat says what happened: approved and into which mode, sent back with your text, or **Approved by a hook on this computer, you were not asked**.
 - Chat panel: a switch between Ask first, Edit freely, Plan only and Auto, from the mode menu or with Shift+Tab, happens at once. So do **Approve, use auto mode** and **Approve, edit freely** on a plan.
-- Chat panel: a question stays where it matters: a switch to Bypass, **Approve, bypass permissions**, and, where Familiar cannot read the session's screen (always on Windows), the step out of Plan, whose next mode may be Bypass. It is an ordinary Visual Studio Code notification, like every other question: no dialog of the operating system, and no answer within 60 seconds means no.
+- Chat panel: a question stays where it matters: a switch to Bypass, **Approve, bypass permissions**, and, where Familiar cannot read the session's screen (always on Windows), every step, because the session may be further along than the button says and the next mode may be Bypass. It is an ordinary Visual Studio Code notification, like every other question: no dialog of the operating system, and no answer within 60 seconds means no.
 - Chat panel: the mode menu lists Bypass last.
-- Chat panel: while a turn runs, a switch whose way passes a looser mode, for example from Edit freely to Ask first, is no longer refused. The mode button says **Ask first after this turn** and Familiar makes the switch when the turn has ended. Another pick replaces it, the current mode takes it back, and it ends with the tab.
+- Chat panel: while a turn runs, or agents or background commands still run, a switch whose way passes a looser mode is refused and says which: **Wait for the turn to end: this switch passes through Bypass**.
 - Chat panel: on Linux and macOS, opening the mode menu reads the session's screen once, so the button shows a mode you changed in the terminal, or one a plan approval set.
 - Chat panel: in Ask first, Edit freely and Auto, the mode menu says **A hook on this computer answers requests for you** when a hook of your own has been answering permission requests, so that no card reaches you.
 
 ### Fixed
 
+- Chat panel: **Open in Terminal** was off for a saved session of a folder that is not open in this window, as if the session did not exist. It now continues that session in its own folder; when its folder or its saved conversation is gone, a notice says so and nothing is started.
+- The first terminal Familiar opened in a window did not take the keyboard until you clicked it.
+- Chat panel: on a narrow or short panel the buttons of a plan card covered the message preview, and some had no visible shape.
+- Chat panel: an approval could continue with a text that was not on screen: the CLI reads the plan's file, which may have changed. The file is now read again before every approval, **Retry** included.
+- Chat panel: a plan presented outside plan mode, which Claude Code refuses itself, was shown as **Kept planning**.
 - Chat panel: in a session that is not running, the mode menu said "One step at a time" and offered a switch that could only fail. Every other mode is now off and says why, also in a session that is open elsewhere.
+- Chat panel: a `!` command that Claude Code did not run, for example because its folder is gone, stayed on "Running…", and the reason showed below it as a message of yours with its `<bash-stderr>` tags. The reason is now the command's output.
+- A session's state could stay behind when Claude Code wrote it twice within a few milliseconds, where file times move in coarse steps, as on Windows: a session that had just started to work still read as idle until its next change.
 - Chat panel: with agents running, switching the mode failed with "The mode changes one step at a time". Claude Code draws the list of agents under its status line, and Familiar looked for the mode in the last lines of the screen only. A command's screen is closed again with agents running, too.
 - Chat panel: where the screen can be read but says no mode, Familiar no longer presses Shift+Tab without knowing where it is; it says **The mode could not be read from the session. Try again**.
-- Chat panel: a switch that stops half-way no longer leaves the session, without a word, in a looser mode than the one it started from and the one you picked. Familiar steps on out of it, and warns **The session may now be in Bypass. Pick a mode again** when it cannot. Closing the tab does not cut a switch off half-way, and a turn that cannot be checked counts as running.
+- Chat panel: a switch that stops half-way no longer leaves the session, without a word, in a looser mode than the one it started from and the one you picked. Familiar steps on out of it, and when it cannot, warns **The session may now be in Bypass. Pick a mode again**. Closing the tab does not cut a switch off half-way, and a turn that cannot be checked counts as running. A message that waited behind such a switch comes back as **Not sent** with Retry.
+- Chat panel: a message sent from the same window while the mode is being switched is written after the switch, so no turn starts in a mode the switch only passes through. While another Visual Studio Code window switches the mode of a session, a second switch says **Another window is switching the mode**.
+- Chat panel: a command's screen is closed again when a reply above it says "main".
+- Chat panel: a band that a mod of Claude Code draws above its input box is never read as part of the reply.
 
 ## [2.5.2] - 2026-12-31
 

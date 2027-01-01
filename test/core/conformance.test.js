@@ -18,7 +18,11 @@ const IMPLEMENTATIONS = { ...model, ...shellRecord, cacheClock: cacheClock.cache
 const PENDING = {};
 
 // Cases where we differ from the corpus on purpose: our result and the reason. A stale entry fails.
-const DIFFERENCES = {};
+const ONE_STREAM = 'CLI 2.1.357 writes one stream alone for a command it did not run (its working folder was gone, 2027-01-01)';
+const DIFFERENCES = {
+  'shellRecord/output-stdout-tags-missing': { ours: { ok: { kind: 'output', stdout: '', stderr: 'e' } }, why: ONE_STREAM },
+  'shellRecord/output-stderr-tags-missing': { ours: { ok: { kind: 'output', stdout: 'a', stderr: '' } }, why: ONE_STREAM },
+};
 
 const suites = loadCorpus();
 

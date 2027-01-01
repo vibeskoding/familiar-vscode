@@ -232,12 +232,12 @@ for (const height of [220, 250, 300, 350, 600]) {
 
 const COMMAND = Array.from({ length: 40 }, (_, i) => `echo "step ${i}"`).join('\n');
 const card = (n, extra) => ({ id: `17660000000000000${String(n).padStart(3, '0')}-${n}`, kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'echo', title: 'Run this command?', input: COMMAND, options: [{ key: 'once', label: 'Allow once' }, { key: 'no', label: 'Deny' }, { key: 'tell', label: 'Deny and say what to do instead…' }], risks: [], fields: [], ...extra });
-const PLAN = { kind: 'plan', toolName: 'ExitPlanMode', title: 'Plan ready for review', input: '', options: [], plan: { rows: Array.from({ length: 40 }, (_, i) => ({ k: ' ', text: `${i}. a step` })), more: 0 } };
+const PLAN = { kind: 'plan', toolName: 'ExitPlanMode', title: 'Plan ready for review', input: '', options: [], plan: { text: Array.from({ length: 40 }, (_, i) => `${i}. a step`).join('\n'), rev: 'r1' } };
 const scrollers = (page, root) => page.evaluate(`[...document.querySelectorAll('${root}, ${root} *')].filter((n) => n.getClientRects().length && /auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight + 1).map((n) => n.id || n.className)`);
 
 for (const [what, height, cards, draft] of [
   ['a command, 700 px high', 700, [card(1)], 1], ['a command, 380 px high', 380, [card(1)], 1], ['a command beside a 16-line draft', 700, [card(1)], 16],
-  ['a plan, 700 px high', 700, [card(1, PLAN)], 1], ['a plan, 380 px high', 380, [card(1, PLAN)], 1], ['two commands', 700, [card(1), card(2)], 1],
+  ['a plan, 700 px high', 700, [card(1, PLAN)], 1], ['two commands', 700, [card(1), card(2)], 1],
 ]) {
   test(`approval card, ${what}: one thing scrolls, and its last line can be read above the choices`, { skip }, () => withPage([600, height], async (page) => {
     await typeText(page, LINES(draft));
@@ -246,7 +246,7 @@ for (const [what, height, cards, draft] of [
     await page.frames();
     assert.equal((await scrollers(page, '#crd-list')).length, 1, JSON.stringify(await scrollers(page, '#crd-list')));
     const end = await page.evaluate(`(() => {
-      const node = document.querySelector('.crd-card'); const text = node.querySelector('.crd-input, .crd-preview'); const press = node.querySelector('.crd-options, .crd-actions');
+      const node = document.querySelector('.crd-card'); const text = node.querySelector('.crd-input, .crd-preview, .crd-plan-doc'); const press = node.querySelector('.crd-options, .crd-actions');
       const inner = node.querySelector('.crd-scroll'); const list = document.getElementById('crd-list');
       for (const s of [inner, list]) s.scrollTop += text.getBoundingClientRect().bottom - press.getBoundingClientRect().top;
       const view = list.getBoundingClientRect(); const p = press.getBoundingClientRect();
@@ -254,6 +254,28 @@ for (const [what, height, cards, draft] of [
     })()`);
     assert.ok(end.text <= end.press + 1, `the last line is above the choices: ${JSON.stringify(end)}`);
     assert.ok(end.bottom <= end.view + 1, `the choices are in view: ${JSON.stringify(end)}`);
+  }));
+}
+
+/** Where the parts of the plan card are: apart from each other, none pinned, and the answers on screen as it opens. */
+const PLAN_PARTS = `(() => {
+  const list = document.getElementById('crd-list'); const parts = [...document.querySelectorAll('.crd-plan-doc, .crd-actions, .crd-change')];
+  const boxes = parts.map((p) => p.getBoundingClientRect()); const view = list.getBoundingClientRect();
+  const answers = [...document.querySelectorAll('.crd-approve button, .crd-change button, .crd-change textarea')];
+  const shown = () => answers.map((b) => { const r = b.getBoundingClientRect(); return r.top >= view.top - 1 && r.bottom <= view.bottom + 1; });
+  const atRest = shown().every(Boolean);
+  const reach = answers.map((b) => { b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return r.top >= view.top - 1 && r.bottom <= view.bottom + 1; });
+  return { apart: boxes.every((r, i) => !i || r.top >= boxes[i - 1].bottom - 0.5), pinned: parts.some((p) => getComputedStyle(p).position === 'sticky'), atRest, reach: reach.length === 4 && reach.every(Boolean) };
+})()`;
+
+for (const [width, height, atRest] of [[600, 800, true], [320, 568, true], [600, 420, true], [600, 280, false]]) {
+  test(`plan card, ${width} x ${height}: nothing is pinned over the plan, and every answer is ${atRest ? 'on screen as it opens' : 'one scroll away'}`, { skip }, () => withPage([width, height], async (page) => {
+    await page.post({ type: 'card.init', notice: 'none' });
+    await page.post({ type: 'card.upsert', card: card(1, PLAN) });
+    await page.frames();
+    const m = await page.evaluate(PLAN_PARTS);
+    assert.deepEqual(m, { apart: true, pinned: false, atRest, reach: true });
+    assert.equal(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), true);
   }));
 }
 

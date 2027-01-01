@@ -93,6 +93,8 @@ test('the words: by a hook only when a record says so, the mode of an approval, 
   assert.deepEqual(of('approved'), { key: 'tool.plan.ok' });
   assert.deepEqual(of('rejected'), { key: 'tool.plan.revise' });
   assert.deepEqual(of('rejected', { feedback: 'f' }), { key: 'tool.plan.sent' });
+  assert.deepEqual(of('failed', { story: { by: 'hook' } }), { key: 'tool.plan.failed' }, 'refused by the CLI: no one answered it');
+  assert.ok(COPY['tool.plan.failed']);
   for (const [mode, key] of [['default', 'ask'], ['auto', 'auto'], ['acceptEdits', 'edits'], ['bypassPermissions', 'bypass']]) assert.deepEqual(of('approved', { story: { by: 'you', mode } }), { key: `tool.plan.ok.${key}` });
   assert.deepEqual(of('approved', { story: { by: 'hook' } }), { key: 'tool.plan.hook.ok' });
   assert.deepEqual(of('rejected', { story: { by: 'hook', asked: true } }), { key: 'tool.plan.hook.revise.asked' });

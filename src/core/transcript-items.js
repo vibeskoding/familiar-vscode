@@ -239,7 +239,7 @@ function cleanRow(row) {
 
 /**
  * The plan of an ExitPlanMode call (FC-CRD-04): the whole Markdown text, like a reply, and the outcome once the call has a result: `approved`, or
- * `rejected` when the result is an error (the user kept planning). No result: still waiting. An approved plan shows the text the CLI went on
+ * `rejected` when the result is an error (the user kept planning), `failed` when the CLI refused the call itself. No result: still waiting. An approved plan shows the text the CLI went on
  * with (`edited` when it is not the one asked about); `use` is how the host finds how it was answered (core/card-outcomes.js).
  */
 function planBody(row, input, res) {
@@ -274,10 +274,14 @@ function timePlan(use, from, to) {
 
 const timeOf = (doc) => (doc && typeof doc.timestamp === 'string' && Date.parse(doc.timestamp)) || undefined;
 
-/** How the review ended: `approved`, or `rejected` with the user's feedback when the reason of the refusal is one Familiar sent. */
+/** The wrapper the CLI puts on a call it refused itself ("You are not in plan mode", an input it could not read): nobody was asked about it. */
+const CLI_REFUSAL_RE = /^<tool_use_error>/;
+
+/** How the review ended: `approved`, `rejected` with the user's feedback when the reason of the refusal is one Familiar sent, or `failed` when the CLI refused the call before asking. */
 function planOutcome(result) {
   if (result.is_error !== true) return { outcome: 'approved' };
   const reason = Array.isArray(result.content) ? result.content.map((b) => str(b && b.text)).join('\n') : str(result.content);
+  if (CLI_REFUSAL_RE.test(reason.trim())) return { outcome: 'failed' };
   return { outcome: 'rejected', ...(isFeedback(reason) ? { feedback: reason } : {}) };
 }
 

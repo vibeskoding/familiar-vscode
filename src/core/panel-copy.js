@@ -436,6 +436,7 @@ const COPY = Object.freeze({
   'tool.plan.ok.edits': 'Plan approved, edit freely',
   'tool.plan.ok.bypass': 'Plan approved, bypass permissions',
   'tool.plan.revise': 'Kept planning',
+  'tool.plan.failed': 'Not presented, you were not asked',
   'tool.plan.sent': 'Sent back',
   'tool.plan.hook.ok': 'Approved by a hook on this computer, you were not asked',
   'tool.plan.hook.ok.asked': 'Approved by a hook on this computer',

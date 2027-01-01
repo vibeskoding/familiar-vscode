@@ -6,6 +6,7 @@ const MODE_KEYS = Object.freeze({ default: 'tool.plan.ok.ask', auto: 'tool.plan.
 
 function outcomeKey(outcome, story, feedback) {
   if (!outcome) return 'tool.plan.waiting';
+  if (outcome === 'failed') return 'tool.plan.failed';
   const approved = outcome === 'approved';
   if (story && story.by === 'hook') return `tool.plan.hook.${approved ? 'ok' : 'revise'}${story.asked ? '.asked' : ''}`;
   if (approved) return (story && MODE_KEYS[story.mode]) || 'tool.plan.ok';

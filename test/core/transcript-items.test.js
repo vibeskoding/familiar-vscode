@@ -677,10 +677,14 @@ test('plan: an ExitPlanMode call is a plan row with its Markdown, open, and an o
   const rejected = t.tool('ExitPlanMode', { plan: 'no' });
   t.result(rejected.id, 'The user does not want to proceed', { isError: true });
   const big = t.tool('ExitPlanMode', { plan: long });
+  // Outside plan mode the CLI refuses the call itself and asks nobody (docs/chat-panel/spikes/requests-by-mode.md).
+  const refused = t.tool('ExitPlanMode', { plan: 'early' });
+  t.result(refused.id, '<tool_use_error>You are not in plan mode. To enter plan mode, call the EnterPlanMode tool first.</tool_use_error>', { isError: true });
   assert.ok(waiting.id && big.id);
   const { s } = await sessionOf(t);
   const rows = (await all(s))[1].rows;
-  assert.deepEqual(rows.map((r) => r.kind), ['plan', 'plan', 'plan', 'plan']);
+  assert.deepEqual(rows.map((r) => r.kind), ['plan', 'plan', 'plan', 'plan', 'plan']);
+  assert.deepEqual([rows[4].outcome, rows[4].feedback], ['failed', undefined], 'not "kept planning": nobody was asked');
   assert.deepEqual([rows[0].body.t, rows[0].body.md, rows[0].open, rows[0].outcome], ['plan', '# Plan\n1. one\n2. two', true, undefined]);
   assert.deepEqual([rows[0].body.use.call, rows[0].body.use.to], [waiting.id, undefined]);
   assert.ok(rows[1].body.use.from < rows[1].body.use.to, 'the call and its result: which answer was about it');

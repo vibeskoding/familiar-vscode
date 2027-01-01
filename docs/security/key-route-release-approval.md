@@ -2,7 +2,7 @@
 
 Approved: 2027-01-01
 Owner: ifundeasy
-Commit: 653aadcf
+Commit: 2d9f422c
 CLI range: 2.1.348 to 2.2.0
 
 Recorded by Claude Code for the owner's release request of 2027-01-01 ("rilis", and "Hanya ada 1 rilis ya di hari ini", about version 2.5.3 with every
@@ -18,7 +18,7 @@ Each draw of a command view numbers its actions anew, so a late click runs what 
 Review by two separate reviewers, 2027-01-01: security NO-GO on the first form (two regressions of existing guards, none High or Critical: on Windows a
 mode step without a question could reach Bypass), both fixed, then GO at f93eaac6, 453a1c0c, 42610bc0, d9537161 (plugin panel), 09eb0909 (viewer),
 d0a86f80 (login of new sessions), 185acff0 (plugin rows that are set in)
-and 653aadcf (plugin panel keys and clicks; NO-GO on their first form, one Medium, fixed); code review GO for the same parts.
+and 2d9f422c (plugin panel keys and clicks; NO-GO on their first form, one Medium, fixed); code review GO for the same parts.
 
 Notes new in 2.5.3:
 - Sign in types /login into the session's terminal, only on a click; Familiar sees no credential.
@@ -40,7 +40,8 @@ Notes new in 2.5.3:
 - A click on a plugin's drawn button writes one mouse click on its cell. A click that lands on a permission dialog would choose the option there (real CLI),
   so it is written only in a session listed as idle, with no running turn on the screen looked at last, one press at a time, and only while the panel still
   says what the page showed. Left open: a dialog that someone opens in another terminal within about 100 ms. A taken-over chat page can press a plugin's buttons.
-- Low (CWE-367): a plugin's question that changed only in a share, a duration or a time of day still takes the press that was meant for the one before.
+- Low (CWE-367): a plugin's panel that changed only in a clock outside a question, or in the figures of a progress bar, still takes the press that was
+  meant for the one before.
 - Low (CWE-451): a grey row of a reply that ends in a mark like the CLI's at the right edge, with no status row under it, can show a part of the reply
   in the plugin panel. No key route reads those rows, and no rewind is concluded above them.
 - Low (CWE-451, as in 2.5.2): a reply that imitates a CLI screen above a question, plan or trust dialog can be read as the rewind screen

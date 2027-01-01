@@ -1,8 +1,9 @@
 'use strict';
-// familiar.panel.terminal (Ctrl+T, Cmd+T on a Mac) in the real extension: the session of the active chat tab in a terminal, under
+// familiar.panel.terminal (Ctrl+Shift+T, Cmd+Shift+T on a Mac) in the real extension: the session of the active chat tab in a terminal, under
 // the same checks as Open in Terminal of the chat's menu, with one notice that says why when it cannot be done.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
 const { window, job, sid, FOLDER, DEAD_PID } = require('./folders-fixture');
 const { waitFor } = require('./harness');
 
@@ -72,8 +73,8 @@ test('a saved session: it is continued in the background under its id once and a
   try {
     const terminals = watched(t);
     t.write(FOLDER, sid(2));
-    // The views of the saved sessions never showed, so no row of this one is read yet: the key reads them.
-    await chatOf(t, { sessionId: sid(2), name: 'Saved', cwd: FOLDER }, 'none');
+    // The views of the saved sessions never showed, so no row of this one is read yet: the key finds it by its id.
+    await chatOf(t, { sessionId: sid(2), name: 'Saved', cwd: FOLDER }, 'enabled');
     await Promise.all([t.command(COMMAND), t.command(COMMAND)]);
     assert.equal(starts(t).length, 1);
     assert.equal(starts(t)[0][1], sid(2));
@@ -86,7 +87,7 @@ test('a saved session: it is continued in the background under its id once and a
 
 for (const [what, options, session, state, said] of [
   ['a session open in another window', { rows: [running({ inOtherWindow: true })] }, running(), 'none', 'Not available for a session that is open somewhere else'],
-  ['a session that is neither listed nor saved', {}, { sessionId: sid(9), name: 'Gone', cwd: FOLDER }, 'none', 'This session is not listed'],
+  ['a session whose transcript is not found', {}, { sessionId: sid(9), name: 'Gone', cwd: FOLDER }, 'enabled', 'The saved conversation of this session was not found, so nothing was started'],
   ['the setting turned off', { rows: [running()], settings: { 'familiar.attachInTerminal.enabled': false } }, running(), 'off', 'Open in Terminal is off. Turn on the setting familiar.attachInTerminal.enabled to use it.'],
 ]) {
   test(`${what}: one notice says why and nothing is started`, async () => {
@@ -104,6 +105,63 @@ for (const [what, options, session, state, said] of [
     }
   });
 }
+
+test('a running session of a folder that is not open in this window is attached', async () => {
+  const rows = [];
+  const t = window({ rows });
+  try {
+    const other = { cwd: t.dir('elsewhere') };
+    rows.push(running(other));
+    await t.command('familiar.refresh');
+    const terminals = watched(t);
+    await chatOf(t, running(other), 'enabled');
+    await t.command(COMMAND);
+    assert.deepEqual(terminals.map((x) => x.args), [['attach', 'ab12cd01']]);
+    assert.deepEqual(starts(t), []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+for (const [what, press] of [
+  ['the key, pressed twice at once', (t) => Promise.all([t.command(COMMAND), t.command(COMMAND)])],
+  ['the menu item', (t, panel) => panel.send({ v: 1, type: 'menu.run', item: 'terminal' })],
+]) {
+  test(`a saved session of a folder that is not open in this window is continued there once and attached: ${what}`, async () => {
+    const t = window();
+    try {
+      const terminals = watched(t);
+      const elsewhere = t.dir('elsewhere');
+      t.write(elsewhere, sid(3));
+      const panel = await chatOf(t, { sessionId: sid(3), name: 'Other', cwd: elsewhere }, 'enabled');
+      const notices = noticesFrom(t);
+      await press(t, panel);
+      await waitFor(() => terminals.length, 'the terminal');
+      assert.deepEqual([starts(t).length, starts(t)[0][1]], [1, sid(3)]);
+      assert.deepEqual(terminals.map((x) => x.args), [['attach', sid(3).slice(0, 8)]]);
+      assert.deepEqual(notices().filter((m) => !/claude|session/i.test(m)), []);
+    } finally {
+      t.cleanup();
+    }
+  });
+}
+
+test('a saved session whose folder was deleted starts nothing, and the notice says why', async () => {
+  const t = window();
+  try {
+    const terminals = watched(t);
+    const gone = t.dir('deleted');
+    t.write(gone, sid(4));
+    await chatOf(t, { sessionId: sid(4), name: 'Deleted', cwd: gone }, 'enabled');
+    fs.rmSync(gone, { recursive: true, force: true });
+    const notices = noticesFrom(t);
+    await t.command(COMMAND);
+    await waitFor(() => notices().some((m) => /its folder .* no longer exists/.test(m)), 'the notice');
+    assert.deepEqual([starts(t), terminals], [[], []]);
+  } finally {
+    t.cleanup();
+  }
+});
 
 test('an untrusted window: the notice asks for trust and nothing is started', async () => {
   const t = window({ rows: [running()], trusted: false });

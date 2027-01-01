@@ -53,13 +53,13 @@ test('a link of a Familiar page adds Copy Link, or Copy Path and Copy Relative P
   }
 });
 
-test('the default keybindings: Find (Ctrl+F, Cmd+F on a Mac) for History, Ctrl+T (Cmd+T) for Open in Terminal, and Esc for the tab whose page lost the focus; all only while a Familiar tab is active; no webview brings its own find', () => {
+test('the default keybindings: Find (Ctrl+F, Cmd+F on a Mac) for History, Ctrl+Shift+T (Cmd+Shift+T) for Open in Terminal, and Esc for the tab whose page lost the focus; all only while a Familiar tab is active; no webview brings its own find', () => {
   assert.deepEqual(contributes.keybindings, [{
     command: 'familiar.panel.history', key: 'ctrl+f', mac: 'cmd+f',
     when: "activeWebviewPanelId == 'familiar.panel' && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
   }, {
-    // Never inside a terminal (the CLI uses Ctrl+T), and with Open in Terminal off the key keeps its VS Code job.
-    command: 'familiar.panel.terminal', key: 'ctrl+t', mac: 'cmd+t',
+    // Never inside a terminal, whose keys are its own, and with Open in Terminal off the key keeps its VS Code job.
+    command: 'familiar.panel.terminal', key: 'ctrl+shift+t', mac: 'cmd+shift+t',
     when: "activeWebviewPanelId == 'familiar.panel' && !sideBarFocus && !auxiliaryBarFocus && !panelFocus && !terminalFocus && config.familiar.attachInTerminal.enabled",
   }, {
     // Esc of every other place keeps its job: a quick pick, a notification, a text editor, a view, a field, the webview's find.

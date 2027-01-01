@@ -8,11 +8,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [2.5.3] - 2027-01-01
 
-Switching the permission mode no longer asks first, except where it can end in Bypass, and no question opens a system dialog any more, and Ctrl+T (Cmd+T on a Mac) opens the session of a chat in a terminal. 75 commands and 27 settings in total.
+Switching the permission mode no longer asks first, except where it can end in Bypass, and no question opens a system dialog any more, and Ctrl+Shift+T (Cmd+Shift+T on a Mac) opens the session of a chat in a terminal. 75 commands and 27 settings in total.
 
 ### Added
 
-- Chat panel: **Ctrl+T** (**Cmd+T** on a Mac) opens the session of the chat you are in in a terminal, on that session's own Claude Code screen, and you can type at once; the chat stays open. It is the keyboard way to **Open in Terminal** of the chat's `⋯` menu, which now names the key, and a command of its own, **Open This Session in Terminal**. When it cannot work, a notice says why. With `familiar.attachInTerminal.enabled` off, and everywhere outside a Familiar chat, the key does what it always did in Visual Studio Code.
+- Chat panel: **Ctrl+Shift+T** (**Cmd+Shift+T** on a Mac) opens the session of the chat you are in in a terminal, on that session's own Claude Code screen, and you can type at once; the chat stays open. It is the keyboard way to **Open in Terminal** of the chat's `⋯` menu, which now names the key, and a command of its own, **Open This Session in Terminal**. When it cannot work, a notice says why. With `familiar.attachInTerminal.enabled` off, and everywhere outside a Familiar chat, the key does what it always did in Visual Studio Code: Reopen Closed Editor.
 
 ### Changed
 
@@ -25,6 +25,8 @@ Switching the permission mode no longer asks first, except where it can end in B
 
 ### Fixed
 
+- Chat panel: **Open in Terminal** was off for a saved session of a folder that is not open in this window, as if the session did not exist. It now continues that session in its own folder; when its folder or its saved conversation is gone, a notice says so and nothing is started.
+- The first terminal Familiar opened in a window did not take the keyboard until you clicked it.
 - Chat panel: in a session that is not running, the mode menu said "One step at a time" and offered a switch that could only fail. Every other mode is now off and says why, also in a session that is open elsewhere.
 - A session's state could stay behind when Claude Code wrote it twice within a few milliseconds, where file times move in coarse steps, as on Windows: a session that had just started to work still read as idle until its next change.
 - Chat panel: with agents running, switching the mode failed with "The mode changes one step at a time". Claude Code draws the list of agents under its status line, and Familiar looked for the mode in the last lines of the screen only. A command's screen is closed again with agents running, too.

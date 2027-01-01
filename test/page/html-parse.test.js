@@ -92,6 +92,17 @@ test('the document a page is written into runs no script, fires no handler and l
   });
 });
 
+test('one enormous style attribute is left out, and the rest of the page keeps its styles', { skip }, async () => {
+  await withModule(async (page) => {
+    const found = await page.evaluate(`(async () => {
+      const big = 'color: red; '.repeat(100000);
+      const html = await FamiliarHtml.htmlDocument('<p id="big" style="' + big + '">a</p><p style="color: blue">b</p>', 'abcdef0123456789');
+      return { length: html.length, kept: html.includes('color: blue'), dropped: !html.includes('color: red') };
+    })()`);
+    assert.deepEqual([found.kept, found.dropped, found.length < 2000], [true, true, true]);
+  });
+});
+
 /** Shapes that hold the parser or the tidying for seconds to minutes in one go. */
 const SAMPLES = {
   'nested elements': "'<b>'.repeat(100000)",

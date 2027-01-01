@@ -24,6 +24,8 @@ const PIECE_CHARS = 16384;
 const MIN_PIECE_CHARS = 1024;
 /** Elements and attributes tidied between two looks at the clock. */
 const LOOK_EVERY = 2000;
+/** The browser reads one `style` attribute in one step (1 MB takes seconds): a longer one than this is left out, the page is not refused. */
+const MAX_STYLE_CHARS = 256 * 1024;
 /** A real element has some tens of attributes; each is looked for among the others when one is removed. Read from the element. */
 const MAX_ATTRIBUTES = 1000;
 
@@ -159,8 +161,10 @@ async function styleAttributeRules(doc, step) {
   const declarations = sheet.cssRules[0].style;
   const classes = new Map();
   await inSteps(doc.querySelectorAll('[style]'), step, (element) => {
-    declarations.cssText = element.getAttribute('style');
+    const written = element.getAttribute('style');
     element.removeAttribute('style');
+    if (written.length > MAX_STYLE_CHARS) return;
+    declarations.cssText = written;
     // Written into a style element: no text of a value may close it.
     const text = declarations.cssText.replaceAll('<', '\\3c ');
     if (!text) return;

@@ -9,7 +9,7 @@ const fs = require('fs');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const session = require('../lib/session');
 const { PanelPage, panelTabs } = require('../lib/panel');
-const { BILLING, seed, basicConversation, listedIdle, frames, attachedBytes, attachActivity } = require('../lib/panel-fixture');
+const { BILLING, seed, basicConversation, listedIdle, frames, attachedBytes, inputActivity, isScreenRead, writers } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
 
@@ -26,7 +26,7 @@ const endingCalls = () => session.callsSinceReset().filter((c) => ENDING_VERBS.h
 /** The CLI's own idle: a live process, `blocked`, `idle`, nothing it waits for. */
 const cliIdle = (row) => session.setAgent(row.id, (job) => { Object.assign(job, { state: 'blocked', status: 'idle' }); delete job.waitingFor; });
 /** Anything written into the session: bytes or frames. A refusal may still open the hidden `claude attach` (kind `attach`), which writes nothing. */
-const written = () => attachActivity().filter((e) => e.kind !== 'attach');
+const written = inputActivity;
 const sendEnabled = (page) => page.inner((d) => !d.getElementById('cmp-send').hidden && d.getElementById('cmp-send').getAttribute('aria-disabled') === 'false');
 
 describe('Chat panel: idle accepts sends, waiting refuses, no limits, /exit (E8, E4)', needs('e2', 'e3', 'e4', 'e8'), () => {
@@ -62,7 +62,9 @@ describe('Chat panel: idle accepts sends, waiting refuses, no limits, /exit (E8,
     await page.key('Enter');
     await waitFor('the paste', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
     assert.equal(attachedBytes(), PASTE('Carry on'));
-    assert.deepEqual(session.callsSinceReset().filter((c) => c.args[0] === 'attach').map((c) => c.args), [['attach', BILLING.id]]);
+    // The tab of a session at rest may read its screen once (panel-stream.js, `lookOnce`): an attach of its own that writes nothing.
+    assert.equal(writers().length, 1, 'one attach was written to');
+    assert.ok(session.callsSinceReset().filter((c) => c.args[0] === 'attach').every((c) => isScreenRead(c.args) && c.args[1] === BILLING.id), 'every attach is to that job');
   });
 
   it('the same session with waitingFor set refuses: nothing written', async () => {
@@ -110,7 +112,7 @@ describe('Chat panel: idle accepts sends, waiting refuses, no limits, /exit (E8,
     page.close();
     page = undefined;
     await waitPast(SETTLE_AND_CONFIRM_MS, 'a typed /exit or a stop on close would show within the input channel\'s open and confirm delays');
-    assert.deepEqual(attachActivity(), [], '/exit is never typed into the session');
+    assert.deepEqual(written(), [], '/exit is never typed into the session');
     assert.deepEqual(endingCalls(), []);
     assert.deepEqual(jobOf(BILLING), was, 'the job is untouched');
     assert.ok((await session.backgroundTexts()).some((t) => t.includes(BILLING.name)));
@@ -130,7 +132,7 @@ describe('Chat panel: idle accepts sends, waiting refuses, no limits, /exit (E8,
       await waitFor(`tab ${i + 1} to close`, () => panelTabs().length === 0);
       page.close();
       page = undefined;
-      assert.deepEqual(attachActivity(), [], `try ${i + 1}: /exit is never typed into the session: ${JSON.stringify(attachActivity())}`);
+      assert.deepEqual(written(), [], `try ${i + 1}: /exit is never typed into the session`);
       await session.reset();
     }
     assert.deepEqual(endingCalls(), []);

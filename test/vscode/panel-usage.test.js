@@ -36,9 +36,9 @@ function planUsage({ who = () => 'claude', limits = () => ({ report: normalizeRe
   return { service, clock, calls, dir };
 }
 
-async function open(options = {}) {
+async function open({ typed = [], ...options } = {}) {
   const made = planUsage(options);
-  const t = setup({ input: input(), planUsage: made.service });
+  const t = setup({ input: { ...input(), send: async (sessionId, text) => { typed.push(text); return { status: 'sent' }; } }, planUsage: made.service });
   const panel = await t.open(1);
   await waitFor(() => panel.got('composer.session').length > 0, 'the footer facts');
   return { t, panel, ...made };
@@ -50,6 +50,50 @@ const ask = (panel, name) => panel.send({ v: 1, type: 'command.run', name });
 const settled = (panel, from = 0) => waitFor(() => views(panel).length > from && !views(panel)[views(panel).length - 1].more && views(panel)[views(panel).length - 1], 'the answer');
 const section = (view, heading) => view.sections.find((s) => s.heading === heading);
 const usageRow = (panel) => panel.got('composer.menu').at(-1)?.sections.flatMap((s) => s.rows).find((r) => r.id === 'usage');
+
+test('a click on the first view that arrives after the answer was drawn does what the first view said', async () => {
+  // Its one button opens the terminal; in the answer the first button is Refresh (found by CI on a slow machine, 2027-01-01).
+  const typed = [];
+  const { t, panel, calls } = await open({ typed });
+  try {
+    ask(panel, 'usage');
+    const answer = await settled(panel);
+    const [first] = views(panel);
+    assert.deepEqual([first.buttons.map((b) => b.label), answer.buttons.map((b) => b.label)], [['Open /usage in a terminal'], ['Refresh', 'Open /usage in a terminal']]);
+    const act = (action) => panel.send({ v: 1, type: 'command.act', seq: first.seq, id: action });
+    act(first.buttons[0].action);
+    await waitFor(() => typed.length > 0, 'the command in the session');
+    act(first.buttons[0].action);
+    act(answer.buttons[1].action);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(typed, ['/usage'], 'once per view');
+    assert.equal(calls.probe, 1, 'nothing was refreshed');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a step draws the view again with new numbers: a late click on the view before it does nothing', async () => {
+  const typed = [];
+  const { t, panel } = await open({ typed });
+  try {
+    ask(panel, 'usage');
+    const answer = await settled(panel);
+    const [refresh, terminal] = answer.buttons;
+    const from = views(panel).length;
+    panel.send({ v: 1, type: 'command.act', seq: answer.seq, id: refresh.action });
+    const again = await settled(panel, from + 1);
+    const numbers = [...answer.buttons, ...again.buttons].map((b) => b.action);
+    assert.equal(new Set(numbers).size, numbers.length, 'no number is used twice');
+    panel.send({ v: 1, type: 'command.act', seq: answer.seq, id: terminal.action });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(typed, []);
+    panel.send({ v: 1, type: 'command.act', seq: again.seq, id: again.buttons[1].action });
+    await waitFor(() => typed.length > 0, 'the button of the view on screen');
+  } finally {
+    t.cleanup();
+  }
+});
 
 test('/usage says it is reading, then shows each limit with its meter and the session\'s own figures', async () => {
   const { t, panel, calls } = await open();

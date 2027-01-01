@@ -46,6 +46,7 @@ A plan can be approved, edited or sent back from one card, switching the permiss
 - Chat panel: where the screen can be read but says no mode, Familiar no longer presses Shift+Tab without knowing where it is; it says **The mode could not be read from the session. Try again**.
 - Chat panel: a switch that stops half-way no longer leaves the session, without a word, in a looser mode than the one it started from and the one you picked. Familiar steps on out of it, and when it cannot, warns **The session may now be in Bypass. Pick a mode again**. Closing the tab does not cut a switch off half-way, and a turn that cannot be checked counts as running. A message that waited behind such a switch comes back as **Not sent** with Retry.
 - Chat panel: a message sent from the same window while the mode is being switched is written after the switch, so no turn starts in a mode the switch only passes through. While another Visual Studio Code window switches the mode of a session, a second switch says **Another window is switching the mode**.
+- Chat panel: a click in an open command view that was drawn again at the same moment runs what you clicked, or nothing. It could run the button that took its place.
 - Chat panel: a command's screen is closed again when a reply above it says "main".
 - Chat panel: a band that a mod of Claude Code draws above its input box is never read as part of the reply.
 

@@ -18,7 +18,7 @@
 | "My sessions are spread over many projects and windows." | One sidebar lists them all. Open any of them right where you are. |
 | "The terminal is heavy. I want a real chat." | A chat panel for every session, with as many tabs as you like. |
 | "I have to go to the terminal just to approve something." | Approve from a card in the panel.\* |
-| "How much may it do without asking?" | Pick **Ask first**, **Edit freely**, **Plan only**, **Auto** or **Bypass** (in a session started with it) in the chat. It asks only where a switch can end in Bypass. <!-- CHECK: held mode --> A safer mode picked while a turn runs is applied when the turn ends. |
+| "How much may it do without asking?" | Pick **Ask first**, **Edit freely**, **Plan only**, **Auto** or **Bypass** (in a session started with it) in the chat. It asks only where a switch can end in Bypass. |
 | "I want to check the plan first." | Review it in one card in the chat: read it drawn, approve it, edit it in the editor before you approve, or say what should change and send it back.\* <!-- CHECK: plan card --> |
 | "I want to try another approach without losing this one." | **Fork** copies the conversation into a new session, from the chat or the sidebar. |
 | "Sometimes I need the terminal." | **Ctrl+Shift+T** (**Cmd+Shift+T** on a Mac) opens the chat's session there. The chat stays open. |

@@ -6,6 +6,7 @@ const { PROTOCOL_VERSION } = require('./panel-protocol');
 const { toCss } = require('./panel-tokens');
 const { lineHeightCss } = require('./line-height');
 const { svg } = require('./panel-icons');
+const { normalizeWidth } = require('./chat-width');
 const { webviewCopy, transcriptCopy } = require('./panel-copy');
 const { bootCss, bootScript, bootMarkup } = require('./panel-boot');
 const { storeScript } = require('./client-store');
@@ -92,22 +93,31 @@ const menuButton = (t) => iconButton({ id: 'session-menu-button', icon: 'ellipsi
 
 /** The items of the session menu in order; `null` is a separator. `gate` names the `controls` field that can switch the item off. */
 const MENU = Object.freeze([
-  ['terminal', 'terminal'], ['rename', 'session'], ['fork', 'fork'], ['dismiss', 'dismiss'], ['changeDir', 'move'], ['addDir', 'addDir'], ['manageDir', 'session'], null,
+  ['terminal', 'terminal'], ['shell'], ['rename', 'session'], ['fork', 'fork'], ['dismiss', 'dismiss'], ['changeDir', 'move'], ['addDir', 'addDir'], ['manageDir', 'session'], ['wideChat'], ['fullWidth'], null,
   ['compact', 'compact'], null,
   ['copyTitle'], ['copyId'], ['copyDir'], null,
   ['report'],
   ['delete', 'session'],
 ]);
 
-/** The shortcut of Open in Terminal on its item: hidden until the page says which platform it runs on (webview/session-menu.js). */
+/** The shortcut of Open Claude TUI on its item: hidden until the page says which platform it runs on (webview/session-menu.js). */
 const terminalKey = (t) => `<span class="smn-key" aria-hidden="true" data-other="${escapeHtml(t('smn.terminal.key'))}" data-mac="${escapeHtml(t('smn.terminal.key.mac'))}" hidden></span>`;
 
+/** The two rows that give the chat another width: checked while it has it, and one press takes it back to normal. */
+const WIDTH_ITEMS = Object.freeze({ wideChat: 'wide', fullWidth: 'full' });
+
+/** One row of the session menu. */
+function menuItem(t, [name, gate], width) {
+  const choice = WIDTH_ITEMS[name];
+  const role = choice ? `role="menuitemcheckbox" aria-checked="${choice === width}" data-choice="${choice}"` : 'role="menuitem"';
+  const end = choice ? svg('check', 'smn-check') : name === 'terminal' ? terminalKey(t) : '';
+  return `<button type="button" ${role} tabindex="-1" class="ui-row smn-item${name === 'delete' ? ' smn-danger' : ''}" data-item="${name}"${name === 'report' ? ' data-report="other" hidden' : ''}${gate ? ` data-gate="${gate}"` : ''}>${escapeHtml(t(`smn.${name}`))}${end}</button>`;
+}
+
 /** The session menu (the page switches items off with the reasons below, fills in the shortcut of one and posts the item's name). */
-function sessionMenu(t) {
+function sessionMenu(t, width) {
   const reasons = ['notBackground', 'terminal', 'elsewhere', 'session', 'noLive', 'soon', 'compact', 'fork', 'untrusted', 'outside', 'forking'].map((name) => ` data-off-${name.toLowerCase()}="${escapeHtml(t(`smn.off.${name}`))}"`).join('');
-  const items = MENU.map((row) => (row
-    ? `<button type="button" role="menuitem" tabindex="-1" class="ui-row smn-item${row[0] === 'delete' ? ' smn-danger' : ''}" data-item="${row[0]}"${row[0] === 'report' ? ' data-report="other" hidden' : ''}${row[1] ? ` data-gate="${row[1]}"` : ''}>${escapeHtml(t(`smn.${row[0]}`))}${row[0] === 'terminal' ? terminalKey(t) : ''}</button>`
-    : '<div role="separator" class="smn-sep"></div>')).join('');
+  const items = MENU.map((row) => (row ? menuItem(t, row, width) : '<div role="separator" class="smn-sep"></div>')).join('');
   return `<div class="session-menu" id="session-menu" role="menu" aria-label="${escapeHtml(t('smn.button'))}" hidden${reasons}>${items}</div>
     <p class="smn-toast" id="smn-toast" role="status" aria-live="polite" data-copied="${escapeHtml(t('smn.copied'))}"></p>`;
 }
@@ -148,12 +158,13 @@ function historyPopover(t) {
  * `csp` is the optional widening of `policy`; `client` names the chat's copy on the client (client-store.js `storeScript`), without it the page keeps none.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false, starting = false, lineHeight, client }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false, starting = false, lineHeight, width = 'normal', client }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
   for (const value of [scriptUri, styleUri, ...Object.values(composerUris), ...Object.values(cardUris), ...(sqStyleUri === undefined ? [] : [sqStyleUri]), ...(agentsStyleUri === undefined ? [] : [agentsStyleUri]), ...extraUris, ...(historyUri === undefined ? [] : [historyUri]), ...(motionUri === undefined ? [] : [motionUri])]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
   const t = (key) => copy[key];
+  const chosen = normalizeWidth(width);
   const bookmark = iconButton({
     id: 'bookmark', icon: 'bookmark', label: t('hdr.bookmark'),
     extra: ` aria-pressed="false" aria-controls="pane" data-label="${escapeHtml(t('hdr.bookmark'))}" data-label-on="${escapeHtml(t('hdr.bookmark.on'))}"`,
@@ -177,7 +188,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
     extra: ` aria-disabled="true" data-label="${escapeHtml(t('hdr.new'))}" data-label-soon="${escapeHtml(t('hdr.new.soon'))}"`,
   });
   const page = `<!DOCTYPE html>
-<html lang="${escapeHtml(lang)}">
+<html lang="${escapeHtml(lang)}"${chosen === 'normal' ? '' : ` data-width="${chosen}"`}>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${policy(cspSource, nonce, csp)}">
@@ -216,7 +227,7 @@ ${bootMarkup({ aria: escapeHtml(t('st.loading.aria') || ''), line: escapeHtml(t(
       </div>
     </div>
     ${historyPopover(t)}
-    ${sessionMenu(t)}
+    ${sessionMenu(t, chosen)}
     <div class="load-bar" id="load-bar" role="progressbar" aria-label="${escapeHtml(copy['st.loading.aria'] || '')}" hidden></div>
   </header>
   <div class="body">

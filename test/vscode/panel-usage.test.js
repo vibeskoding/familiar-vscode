@@ -59,7 +59,7 @@ test('a click on the first view that arrives after the answer was drawn does wha
     ask(panel, 'usage');
     const answer = await settled(panel);
     const [first] = views(panel);
-    assert.deepEqual([first.buttons.map((b) => b.label), answer.buttons.map((b) => b.label)], [['Open /usage in a terminal'], ['Refresh', 'Open /usage in a terminal']]);
+    assert.deepEqual([first.buttons.map((b) => b.label), answer.buttons.map((b) => b.label)], [['Open /usage in Claude TUI'], ['Refresh', 'Open /usage in Claude TUI']]);
     const act = (action) => panel.send({ v: 1, type: 'command.act', seq: first.seq, id: action });
     act(first.buttons[0].action);
     await waitFor(() => typed.length > 0, 'the command in the session');
@@ -107,7 +107,7 @@ test('/usage says it is reading, then shows each limit with its meter and the se
     assert.deepEqual(section(view, 'Plan limits').rows.map((r) => [r.label, r.value, r.meter.used]), [['5-hour limit', '0%', 0], ['Weekly limit', '17%', 17], ['Weekly limit · Fable', '0%', 0]]);
     assert.ok(section(view, 'Plan limits').rows.every((r) => /(Resets|Was due to reset) \{when\}/.test(r.hint) && Number.isFinite(r.when)));
     assert.deepEqual(section(view, 'This session').rows.map((r) => r.label), ['Model', 'Context used']);
-    assert.deepEqual(view.buttons.map((b) => b.label), ['Refresh', 'Open /usage in a terminal']);
+    assert.deepEqual(view.buttons.map((b) => b.label), ['Refresh', 'Open /usage in Claude TUI']);
     assert.equal(calls.probe, 1);
   } finally {
     t.cleanup();

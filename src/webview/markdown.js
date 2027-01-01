@@ -15,7 +15,7 @@ const { fenceHtml, markdownExtensions } = require('./renderers/registry');
 const { codeBox } = require('./renderers/code');
 const { langOf } = require('./renderers/detect-input');
 const { drawReferences } = require('./char-refs');
-const { columnAlignment, cellText } = require('./table-columns');
+const { columnAlignment, cellText, lengthClass } = require('./table-columns');
 const limits = require('./markdown-limits');
 const { verbatimExtension, headerInfo, seal, visibleInput, markedInput } = require('./markdown-verbatim');
 
@@ -194,9 +194,10 @@ function createRenderer(t, { parse, files: fileLinks, breaks = false, nested = f
         const derived = token.header.map((c, i) => (c.align ? '' : columnAlignment(cellText(c.tokens), token.rows.map((row) => cellText(row[i].tokens)))));
         const cell = (c, tag, i) => {
           const align = c.align || (tag === 'th' ? 'center' : derived[i]);
+          const classes = [align && `align-${align}`, lengthClass(cellText(c.tokens))].filter(Boolean).join(' ');
           inCell = true;
           try {
-            return `<${tag}${align ? ` class="align-${align}"` : ''}>${breakAtSlashes(this.parser.parseInline(c.tokens))}</${tag}>`;
+            return `<${tag}${classes ? ` class="${classes}"` : ''}>${breakAtSlashes(this.parser.parseInline(c.tokens))}</${tag}>`;
           } finally {
             inCell = false;
           }

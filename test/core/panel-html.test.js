@@ -93,6 +93,22 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
   assert.match(page, /id="bookmark"[^>]*aria-pressed="false"[^>]*aria-controls="pane"/);
 });
 
+test('the width of the chat is in the page from its first paint: the root carries it and the menu row is checked', () => {
+  const rows = (page) => ['wide', 'full'].map((choice) => new RegExp(`role="menuitemcheckbox" aria-checked="(\\w+)" data-choice="${choice}"`).exec(page)[1]);
+  for (const other of [undefined, 'normal', 'huge', true]) {
+    const page = html({ width: other });
+    assert.match(page, /<html lang="en">/, String(other));
+    assert.deepEqual(rows(page), ['false', 'false'], String(other));
+  }
+  for (const [width, checked] of [['wide', ['true', 'false']], ['full', ['false', 'true']]]) {
+    const page = html({ width });
+    assert.match(page, new RegExp(`<html lang="en" data-width="${width}">`));
+    assert.deepEqual(rows(page), checked);
+  }
+  const names = [...html().matchAll(/data-item="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(names.slice(names.indexOf('manageDir'), names.indexOf('manageDir') + 3), ['manageDir', 'wideChat', 'fullWidth'], 'directly under Manage Directory');
+});
+
 test('the tooltips are the catalogue strings, including the toggled and disabled variants', () => {
   const page = html();
   for (const text of ['Bookmarks', 'Hide bookmarks', 'Chat history', 'New session', 'Session actions', 'Close bookmarks']) {

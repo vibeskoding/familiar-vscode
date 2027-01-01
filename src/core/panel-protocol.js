@@ -13,6 +13,7 @@ const card = require('./card-protocol');
 const sq = require('./sq-protocol');
 const digest = require('./digest-protocol');
 const { FEATURE_IDS } = require('./report-features');
+const { WIDTHS } = require('./chat-width');
 
 /** Version of every message. A message of another version is refused, never half understood. */
 const PROTOCOL_VERSION = 1;
@@ -99,7 +100,7 @@ const CONTROLS = Object.freeze({
   compact: { optional: { enum: ['enabled', 'none'] } }, fork: { optional: { enum: ['enabled', 'none', 'untrusted', 'outside', 'busy'] } },
 });
 /** The items of the session menu that the host carries out (Add and Manage Directory have messages of their own). */
-const MENU_ITEMS = Object.freeze(['terminal', 'rename', 'fork', 'dismiss', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete', 'compact']);
+const MENU_ITEMS = Object.freeze(['terminal', 'shell', 'rename', 'fork', 'dismiss', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete', 'compact']);
 // `short` is the path as it is shown (`~/...` under the home folder); `path` stays the whole one.
 const DIR_ROW = Object.freeze({ path: { string: 32767 }, short: { optional: { string: 32767 } }, source: { enum: ['session', 'settings'] } });
 
@@ -150,7 +151,9 @@ const LINE_NO = { optional: { int: [1, 2147483647] } };
 const MAX_TEXT_CHARS = 67108864;
 const MAX_ITEMS_PER_MESSAGE = 100;
 /** The anchor of a restored scroll: the entry at the top of the view and how far its top lies above the view's top edge. */
-const SCROLL = { anchor: { int: [0, MAX_INDEX] }, offset: { int: [-1000000, 1000000] }, stick: 'boolean' };
+/** The line at the top of the view, for a page drawn in another width (webview/list.js `saved`): child numbers down from the anchor item, its top against the view's and its height. */
+const SCROLL_LINE = { path: { array: { int: [0, 1000000] }, max: 64 }, above: { int: [-1000000000, 1000000000] }, height: { int: [1, 1000000000] } };
+const SCROLL = { anchor: { int: [0, MAX_INDEX] }, offset: { int: [-1000000, 1000000] }, stick: 'boolean', line: { optional: { shape: SCROLL_LINE } } };
 /** The cut fields of a row that can be asked for whole: a tool output, a command, a message to another agent, a hook's text, a description. */
 const PARTS = Object.freeze(['out', 'err', 'cmd', 'msg', 'hook', 'desc', 'plan']);
 const EPOCH = { int: [0, 2147483647] };
@@ -188,6 +191,8 @@ const INBOUND = Object.freeze({
   'plugin.fold': { folded: 'boolean' },
   'plugin.press': { label: { string: MAX_BUTTON_CHARS }, n: { int: [0, MAX_PANEL_BLOCKS] }, sign: { string: PANEL_SIGN_CHARS } },
   'bookmarks.toggle': { open: 'boolean' },
+  // Wide Chat and Full Width of the session menu: the width this session keeps; the host answers with `panel.width`.
+  'panel.setWidth': { width: { enum: WIDTHS } },
   'history.open': {},
   'history.query': { query: { string: MAX_TEXT_CHARS }, rows: { optional: { int: [1, HISTORY_MAX_N] } } },
   'history.choose': { i: { int: [0, 10000000] } },
@@ -277,6 +282,8 @@ const OUTBOUND = Object.freeze({
   // The chat line height (setting `familiar.chatLineHeight`) in hundredths of the font size, sent when the setting changes; the page takes a value out of
   // 120 to 180 as the default (line-height.js `normalize`).
   'panel.lineHeight': { percent: { int: [0, 1000] } },
+  // The width of the chat (the session's choice, else `familiar.chatWidth`), sent when it changes; a page drawn later has it from its first paint.
+  'panel.width': { width: { enum: WIDTHS } },
   'file.stat': { results: { array: { shape: { path: PATH, state: { enum: ['exists', 'dir', 'missing'] }, real: { optional: PATH } } }, max: MAX_PATHS_PER_MESSAGE } },
   'file.notice': { kind: { enum: ['missing', 'pending', 'refused'] }, path: PATH },
   title: { title: { string: MAX_TITLE_CHARS } },

@@ -14,7 +14,7 @@ test('Q1: with familiar.otherFolderOpen = currentWindow a session of another fol
     t.write(other, sid(1));
     await t.command('familiar.openInChatPanel', { session: { sessionId: sid(1), cwd: other, title: 'Saved' } });
     await waitFor(() => t.run.fake.state.terminals.length === 1, 'the terminal');
-    const notice = t.messages('info').find((m) => /opens in a terminal/.test(m.message));
+    const notice = t.messages('info').find((m) => /opens in Claude TUI/.test(m.message));
     assert.ok(notice, 'a notice');
     assert.match(notice.message, /"Saved" belongs to .*other, which is not open in this window/);
     assert.deepEqual(notice.items, ['Move to This Project', 'Change Directory…']);
@@ -30,7 +30,7 @@ test('Q1: the button of the move offer moves the session into this project', asy
     const handoff = t.make({ deps: { moveHere: async (s, options) => moved.push([s.sessionId, options]) } });
     t.fake.state.folders.push(__dirname); // the first button exists only when this window has a folder
     t.fake.state.answers.push('Move to This Project');
-    handoff.offerMove({ ...t.session, name: 'Chat' }, '"Chat" belongs to elsewhere, which is not open in this window, so it opens in a terminal.');
+    handoff.offerMove({ ...t.session, name: 'Chat' }, '"Chat" belongs to elsewhere, which is not open in this window, so it opens in Claude TUI.');
     await waitFor(() => moved.length === 1, 'the move');
     assert.equal(moved[0][0], t.session.sessionId);
   } finally {

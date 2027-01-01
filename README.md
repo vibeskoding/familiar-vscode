@@ -23,7 +23,8 @@
 | "I want to try another approach without losing this one." | **Fork** copies the conversation into a new session, from the chat or the sidebar. |
 | "How much of my plan is left?" | **Usage** in the command menu shows each limit and when it resets; **Status** shows which account is signed in. |
 | "My plugin shows its progress only in the terminal." | The **Plugin panel**, a tray behind the message box, shows what plugins draw there (Linux and macOS). |
-| "Sometimes I need the terminal." | **Ctrl+Shift+T** (**Cmd+Shift+T** on a Mac) opens the chat's session there. The chat stays open. |
+| "My table scrolls, and half the panel is empty." | **Wide Chat** and **Full Width** in the chat's menu give each session the width its tables need. |
+| "Sometimes I need the terminal." | **Ctrl+Shift+T** (**Cmd+Shift+T** on a Mac) opens the chat's session in Claude TUI; **Open Terminal** opens a plain terminal in its folder. The chat stays open. |
 | "I can't type while it is busy." | Send or queue the next message. **Esc** stops the turn. |
 | "Which one is waiting for me?" | A colour for every state, and one notice per wait when a session needs input. |
 | "I fell behind and don't know what to decide." | The **Decisions** button lists open questions; answer with one click.\*\* |
@@ -47,7 +48,7 @@ You need Visual Studio Code 1.94 or newer and the [Claude Code](https://code.cla
 |---|---|
 | **Ctrl+K** (**Cmd+K**) | Command menu |
 | **Ctrl+F** (**Cmd+F**) | Chat history |
-| **Ctrl+Shift+T** (**Cmd+Shift+T**) | This session in a terminal (`familiar.attachInTerminal.enabled` turns it off) |
+| **Ctrl+Shift+T** (**Cmd+Shift+T**) | This session in Claude TUI (`familiar.attachInTerminal.enabled` turns it off) |
 | **Shift+Tab** | Next permission mode |
 | **Esc** | Close a popup, or stop the turn |
 | **Esc Esc** | Session at rest: clear the draft, or rewind if the box is empty |
@@ -60,7 +61,7 @@ Agent view can be off: `disableAgentView` in a Claude Code settings file (yours,
 
 | | |
 |---|---|
-| **Still works** | Projects, Search, bookmarks and every transcript. **Open in Terminal** continues a chat as a normal `claude --resume` session; **New Session** opens in a terminal. |
+| **Still works** | Projects, Search, bookmarks and every transcript. **Open Claude TUI** continues a chat as a normal `claude --resume` session; **New Session** opens in Claude TUI. |
 | **Needs it** | Sending from the chat panel, approval cards, Stop, Restart, Dismiss, Show Recent Output, Rename and moving a session. Each says why in one line. |
 | **Turn On Agent View** | Offered only when the switch is in your own `~/.claude/settings.json` and Familiar can edit it safely. On your click it writes `"disableAgentView": false` there and nothing else, after a backup (`settings.json.familiar-bak`). A file that is a link out of the Claude Code folder, or starts with a byte order mark, is opened for you instead. |
 | **Keep It Off** | Remembered in every window: the card shrinks to one line. **Familiar: Set Up Agent View** brings the choice back. |

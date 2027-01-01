@@ -1,6 +1,6 @@
 'use strict';
 // The confirmation of a rewind (panel-rewind.js): the message, what leaves, what can be restored, then the choice goes to the host, which
-// drives the CLI's own dialog. A refusal or a failure stays in the dialog with its reason and "Open in Terminal"; nothing is silent.
+// drives the CLI's own dialog. A refusal or a failure stays in the dialog with its reason and "Open Claude TUI"; nothing is silent.
 const { h, markup } = require('./dom');
 const { createModal } = require('./modal');
 const { closeButton } = require('./glyph');

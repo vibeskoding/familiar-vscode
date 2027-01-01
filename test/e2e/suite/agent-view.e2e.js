@@ -1,7 +1,7 @@
 'use strict';
 // Agent view off in a real VS Code window (fake CLI with the real CLI's refusals, fixtures/fake-claude.js): the Background card for each state,
 // a real click on its buttons (Turn On writes the user settings file, Keep It Off writes nothing and is remembered, Set Up undoes it), every
-// change picked up by the next poll without a restart, the chat tab's line with Continue in Terminal and Set up, and no command that throws,
+// change picked up by the next poll without a restart, the chat tab's line with Continue in Claude TUI and Set up, and no command that throws,
 // spins or starts a background session while it is off. FAMILIAR_E2E_SHOTS names a folder that receives a screenshot of each state.
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -146,7 +146,7 @@ describe('Agent view off: onboarding and graceful behaviour', () => {
     }
   });
 
-  it('with it off: the chat tab of a saved session says why with Continue in Terminal and Set up; no command throws or starts a background session', async () => {
+  it('with it off: the chat tab of a saved session says why with Continue in Claude TUI and Set up; no command throws or starts a background session', async () => {
     fs.writeFileSync(USER_FILE, USER_TEXT);
     await vscode.commands.executeCommand('familiar.refresh');
     await cardSays('the offUser card', (c) => c.buttons.length > 0);
@@ -158,7 +158,7 @@ describe('Agent view off: onboarding and graceful behaviour', () => {
         return slot && !slot.hidden && slot.querySelector('.ses-slot-text') ? { text: slot.querySelector('.ses-slot-text').textContent, buttons: [...slot.querySelectorAll('.ses-button')].map((b) => b.textContent) } : null;
       });
       assert.equal(line.text, 'Agent view is off, so this chat cannot continue here.');
-      assert.deepEqual(line.buttons, ['Continue in Terminal', 'Set up']);
+      assert.deepEqual(line.buttons, ['Continue in Claude TUI', 'Set up']);
       // A webview frame cannot be captured on its own: the whole window, with the tab in it.
       await shot('chat-tab');
       await page.click('#ses-slot .ses-button');

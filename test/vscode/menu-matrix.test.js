@@ -73,6 +73,12 @@ function expectedInline(view, value) {
 
 /** The context-menu commands the change adds on top of the baseline for a value: only where a row or group could not use them before. */
 function expectedAdded(value) {
+  // Open Terminal is on every session row; a matched sentence, a folder and a group have none.
+  const shell = isParent(value) || value === 'projects.openGroup' || value === 'search.hit' ? [] : ['familiar.openTerminal'];
+  return [...shell, ...addedBeforeOpenTerminal(value)];
+}
+
+function addedBeforeOpenTerminal(value) {
   // Open covers an archived row too (Open in Familiar Panel is gone); Add and Manage Directory are on every row with a running process.
   const dirs = /\.bg\.running|^archived\.running$/.test(value) ? DIRS : [];
   if (value === 'archived') return [DELETE, OPEN, FORK];

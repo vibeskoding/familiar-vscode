@@ -574,7 +574,7 @@ test('N-96: the off switch knob is #989899, 10.6 across, 3.9 from the left end, 
   }
 });
 
-test('N-101, N-103 to N-106: Effort (High) with the level muted; Open Claude in Terminal with a 12.2 glyph at the right; Connected tools; a header to its first row; every row a 32 pitch, the toggle rows too', { skip }, async () => {
+test('N-101, N-103 to N-106: Effort (High) with the level muted; Open Claude TUI with a 12.2 glyph at the right; Connected tools; a header to its first row; every row a 32 pitch, the toggle rows too', { skip }, async () => {
   const page = await open();
   try {
     await page.evaluate("document.body.classList.add('vscode-dark'), true");
@@ -586,7 +586,7 @@ test('N-101, N-103 to N-106: Effort (High) with the level muted; Open Claude in 
       const centre = (n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; };
       const byText = (t) => rows.find((r) => r.textContent.startsWith(t));
       const effort = byText('Effort');
-      const term = byText('Open Claude in Terminal');
+      const term = byText('Open Claude TUI');
       const glyph = term.querySelector('.cmp-row-value svg').getBoundingClientRect();
       const pop = document.getElementById('cmp-pop').getBoundingClientRect();
       const heights = rows.filter((r) => r.classList.contains('cmp-row')).map((r) => [r.querySelector('.cmp-row-label').textContent, Math.round(r.getBoundingClientRect().height * 10) / 10]);

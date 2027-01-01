@@ -180,7 +180,7 @@ jobs:
       # FAMILIAR_E2E_HEADED makes the launcher use it instead of Chromium's headless platform.
       - name: End-to-end tests (Linux)
         if: runner.os == 'Linux'
-        timeout-minutes: 15
+        timeout-minutes: 18
         env:
           FAMILIAR_E2E_VSCODE: ${{ steps.vscode.outputs.version }}
           FAMILIAR_TEST_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

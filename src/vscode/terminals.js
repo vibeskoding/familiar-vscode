@@ -2,12 +2,29 @@
 // One reusable terminal per key, started only where the CLI may run and never through cmd.exe.
 const fs = require('fs');
 const vscode = require('vscode');
-const { host } = require('../core');
+const { host, ids, text } = require('../core');
 const { requireTrust } = require('./cli');
 const loginEnv = require('../core/login-env');
+const panelCopy = require('../core/panel-copy');
+const notify = require('./notify');
 
 /** A shell that took longer than this to start does not take the keyboard back: the user may be typing elsewhere by then. */
 const SHOW_AGAIN_MS = 1000;
+
+/** Show a terminal just created and give it the keyboard. */
+function showWithKeyboard(terminal) {
+  terminal.show();
+  // The first terminal of a window is shown before VS Code can give it the keyboard: shown again once it runs, unless the user moved on or had the time to.
+  const shownAt = Date.now();
+  terminal.processId.then(() => { if (vscode.window.activeTerminal === terminal && Date.now() - shownAt < SHOW_AGAIN_MS) terminal.show(); }, () => undefined);
+}
+
+/** True, after one notice that says why, when `folder` cannot be given to a terminal (`ids.holdsVariable`). */
+function refuseVariableFolder(folder) {
+  if (!ids.holdsVariable(folder)) return false;
+  notify.info(panelCopy.copy('smn.shell.variable', { folder: text.forNotice(folder) }));
+  return true;
+}
 
 /** Opens and reuses one terminal per key; the map is bounded by the terminals the user has open. */
 class Terminals {
@@ -32,7 +49,7 @@ class Terminals {
       existing.show();
       return existing;
     }
-    if (this.starting.has(key) || !requireTrust('Opening a terminal')) return undefined;
+    if (this.starting.has(key) || !requireTrust('Opening a terminal') || refuseVariableFolder(cwd)) return undefined;
     this.starting.add(key);
     try {
       await this.before(args, cwd);
@@ -43,10 +60,7 @@ class Terminals {
         location: panel ? vscode.TerminalLocation.Panel : vscode.TerminalLocation.Editor,
       });
       this.byKey.set(key, terminal);
-      terminal.show();
-      // The first terminal of a window is shown before VS Code can give it the keyboard: shown again once it runs, unless the user moved on or had the time to.
-      const shownAt = Date.now();
-      terminal.processId.then(() => { if (vscode.window.activeTerminal === terminal && Date.now() - shownAt < SHOW_AGAIN_MS) terminal.show(); }, () => undefined);
+      showWithKeyboard(terminal);
       return terminal;
     } catch (e) {
       this.onError(e);
@@ -79,4 +93,4 @@ class Terminals {
   }
 }
 
-module.exports = { Terminals };
+module.exports = { Terminals, showWithKeyboard, refuseVariableFolder };

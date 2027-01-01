@@ -69,6 +69,8 @@ const SIZES = Object.freeze({
   // The one reading column of header, transcript and composer (owner, 2026-12-23, UI overhaul): capped at 720, about 100 characters of the 14 px body; below
   // the cap the panel minus 25 on each side, with the same left and right edge for all three.
   'column-max': '720px',
+  // Wide Chat of the session menu; Full Width takes the panel.
+  'column-wide': '1080px',
   'column-margin': '25px',
   // Header (LC-010 to LC-023, LC-025).
   // LC-276: the header block is 34.4 in the reference against 35.6 measured for our 36; LC-274: title 14, weight 600.
@@ -213,8 +215,10 @@ const SIZES = Object.freeze({
   'tx-code-radius': 'var(--familiar-ui-radius)',
   // Copy button of a table: its gap to the box's top and right edge, so one action pitch (25) sits centred on the 28 high header row.
   'tx-cell-pad-y': '3px',
-  'tx-cell-min-width': '10ch',
+  'tx-cell-min-width': '16ch',
   'tx-cell-path-width': '20ch',
+  // The width of the fade at a table's edge that has more columns.
+  'tx-table-more-width': '24px',
   // Inline code chip, N-84 (spec-diff3): 3.9 CSS px from the fill edge to the glyph ink on both sides; with the 1 px border and the glyph's side bearing that is 2 of padding,
   // in a paragraph, a list and a table cell alike.
   'tx-cell-chip-pad-x': '2px',
@@ -546,6 +550,8 @@ const COLOURS = Object.freeze({
   // that the edge is solid there. In a dark theme the stylesheet lifts the fill towards the text colour (`float-keep`).
   'float-bg': 'var(--vscode-editorWidget-background)',
   'float-border': 'var(--vscode-contrastBorder, var(--vscode-editorWidget-border))',
+  // The line at a table's edge that has more columns: only a high-contrast theme draws it.
+  'table-more-border': 'var(--vscode-contrastBorder)',
   'list-active-bg': 'var(--vscode-list-activeSelectionBackground)',
   'list-active-fg': 'var(--vscode-list-activeSelectionForeground)',
   'input-bg': 'var(--vscode-input-background)',

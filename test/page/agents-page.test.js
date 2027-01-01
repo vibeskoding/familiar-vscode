@@ -278,7 +278,7 @@ test('the empty state shows only its words; at 320 px the dialog is the panel mi
   }
 });
 
-test('the agent detail: back arrow, mark, title, status, time, tokens and tool calls, type, model and mode; a Report section clamped to five lines with Show more and Show as written; Prompt collapsed; one row of actions: Open transcript and Stop in terminal, no dead button', { skip }, async () => {
+test('the agent detail: back arrow, mark, title, status, time, tokens and tool calls, type, model and mode; a Report section clamped to five lines with Show more and Show as written; Prompt collapsed; one row of actions: Open transcript and Stop in Claude TUI, no dead button', { skip }, async () => {
   const { page, sent, done } = await open(plain());
   try {
     await openAgent(page, { detail: { ...DETAIL, report: REPORT, reportAt: Date.now() } });
@@ -317,7 +317,7 @@ test('the agent detail: back arrow, mark, title, status, time, tokens and tool c
     assert.equal(await count(page, '.agt-call, .agt-calls'), 0, 'the calls themselves are in the trace view; their count is in the header');
     assert.equal(await count(page, '.agt-dialog [aria-disabled="true"], .agt-dialog button[disabled]'), 0, 'no dead button');
     assert.deepEqual(await page.evaluate("(() => { const b = document.querySelector('.agt-terminal'); const tip = document.getElementById(b.getAttribute('aria-describedby')); return [b.hidden, b.textContent, b.title, tip.textContent]; })()"),
-      [false, 'Stop in terminal', 'Opens the session terminal. Stopping one agent from here is not available yet', 'Opens the session terminal. Stopping one agent from here is not available yet'], 'the way to stop it, explained in its tooltip and to a screen reader');
+      [false, 'Stop in Claude TUI', 'Opens the session in Claude TUI. Stopping one agent from here is not available yet', 'Opens the session in Claude TUI. Stopping one agent from here is not available yet'], 'the way to stop it, explained in its tooltip and to a screen reader');
     await click(page, '[data-act="terminal"]');
     await page.frames();
     assert.equal(sent.filter((m) => /stop/.test(m.type)).length, 0);
@@ -356,7 +356,7 @@ test('a detail field the data lacks is left out with its dot: no model, no mode,
   }
 });
 
-test('a background command: the title is the command, then the shell icon and the time, an Output box 384 high kept at its end and as wide as the view, "No output yet", Stop in terminal with its reason', { skip }, async () => {
+test('a background command: the title is the command, then the shell icon and the time, an Output box 384 high kept at its end and as wide as the view, "No output yet", Stop in Claude TUI with its reason', { skip }, async () => {
   const { page, sent, done } = await open(plain());
   try {
     await openAgent(page, { index: 4, detail: undefined });
@@ -386,8 +386,8 @@ test('a background command: the title is the command, then the shell icon and th
     await click(page, '[data-act="output-refresh"]');
     await page.frames();
     assert.deepEqual(kinds(sent, 'agents.output').slice(1).map((m) => m.bytes), [400, 100]);
-    assert.deepEqual(await page.evaluate("[document.querySelector('.agt-terminal').hidden, document.querySelector('.agt-action').hidden, document.querySelector('.agt-terminal').getAttribute('aria-disabled')]"), [false, true, null], 'only Stop in terminal, and it works');
-    assert.deepEqual(await text(page, '#agt-stop-tip'), ['Opens the session terminal. Stopping one background task from here is not available yet']);
+    assert.deepEqual(await page.evaluate("[document.querySelector('.agt-terminal').hidden, document.querySelector('.agt-action').hidden, document.querySelector('.agt-terminal').getAttribute('aria-disabled')]"), [false, true, null], 'only Stop in Claude TUI, and it works');
+    assert.deepEqual(await text(page, '#agt-stop-tip'), ['Opens the session in Claude TUI. Stopping one background task from here is not available yet']);
     await post(page, 'agents.outputText', { ref: 'a5', state: 'gone', text: '', bytes: 0, size: 0, more: false });
     await page.waitFor("document.querySelector('.agt-output-status')?.textContent === 'The output file is not available'", { what: 'the gone state' });
     await click(page, '[data-act="output-toggle"]');
@@ -545,7 +545,7 @@ test('live: a second-by-second update patches the same nodes, keeps the focus, c
   }
 });
 
-test('live detail: a running agent says it is still working; a new tool call moves the header count and reads the detail again without rebuilding the body; as it ends Stop in terminal leaves and the report takes the working line\'s place', { skip }, async () => {
+test('live detail: a running agent says it is still working; a new tool call moves the header count and reads the detail again without rebuilding the body; as it ends Stop in Claude TUI leaves and the report takes the working line\'s place', { skip }, async () => {
   const { page, sent, done } = await open(plain());
   try {
     await openAgent(page);
@@ -563,7 +563,7 @@ test('live detail: a running agent says it is still working; a new tool call mov
     assert.deepEqual(await page.evaluate("[document.querySelector('.agt-sec-report').dataset.same, document.activeElement.className, document.querySelector('.agt-prompt').hidden]"), ['1', 'agt-toggle agt-prompt-toggle', false], 'not rebuilt: the focus and the open prompt stay');
     const ended = more.map((r) => (r.ref === 'a2' ? { ...r, state: 'done' } : r));
     await post(page, 'agents.rows', { rev: 3, rows: ended, running: runningOf(ended) });
-    await page.waitFor("document.querySelector('.agt-terminal').hidden", { what: 'Stop in terminal leaving' });
+    await page.waitFor("document.querySelector('.agt-terminal').hidden", { what: 'Stop in Claude TUI leaving' });
     assert.equal(kinds(sent, 'agents.detail').length, 3, 'read once more as it ends');
     assert.deepEqual(await text(page, '.agt-report-state'), ['Still working. The report appears here when it ends'], 'nothing claims a missing report before the answer is in');
     assert.deepEqual(await page.evaluate("[document.querySelector('.agt-footer').hidden, document.querySelector('.agt-action').hidden]"), [false, false], 'Open transcript stays');

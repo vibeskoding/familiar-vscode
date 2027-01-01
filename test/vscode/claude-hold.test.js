@@ -352,7 +352,7 @@ test('a copy made when a chat tab closed is removed and said in one sentence', a
   }
 });
 
-test('Open in Terminal: a copy is removed and not attached', async () => {
+test('Open Claude TUI: a copy is removed and not attached', async () => {
   const opened = [];
   const w = world({ deps: { terminals: { open: (...args) => opened.push(args) } } });
   try {
@@ -365,7 +365,7 @@ test('Open in Terminal: a copy is removed and not attached', async () => {
   }
 });
 
-test('Open in Terminal: a session whose job runs is attached, never resumed next to it', async () => {
+test('Open Claude TUI: a session whose job runs is attached, never resumed next to it', async () => {
   const opened = [];
   const w = world({ deps: { terminals: { open: (...args) => opened.push(args) } } });
   try {

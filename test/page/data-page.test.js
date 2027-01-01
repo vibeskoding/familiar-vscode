@@ -49,7 +49,7 @@ for (const width of [320, 600]) {
 
 test('a small CSV wraps to the box, headers aligned with their column, with amounts end aligned and no sideways scroll', { skip }, async () => {
   const small = `item,path,cost\ndisk,/srv/data/projects/a-very-long-folder-name/and/another/one/file.txt,"12,345.67 USD"\ncpu,/tmp/x,3.00 USD`;
-  const view = await openTranscript(context.chrome, context.server, reply(['csv', small]), { width: 320 });
+  const view = await openTranscript(context.chrome, context.server, reply(['csv', small]), { width: 420 });
   const { page } = view;
   try {
     await page.waitFor(`document.querySelectorAll('${DATA} .data-table tbody tr[data-row]').length === 2`, { what: 'the table' });
@@ -57,6 +57,24 @@ test('a small CSV wraps to the box, headers aligned with their column, with amou
     assert.ok(m.scrollBy <= 0, `no sideways scroll (${m.scrollBy})`);
     assert.deepEqual(m.aligns, ['start', 'start', 'end']);
     assert.equal(m.head, 'start');
+    await assertClean(view, context.server);
+  } finally {
+    await view.done();
+  }
+});
+
+test('a wide CSV keeps dates and names on one line, scrolls in its box and only then takes the keyboard', { skip }, async () => {
+  const head = ['team', 'owner', 'started', 'due', 'budget', 'spent', 'share', 'latency', 'build', 'region'];
+  const cells = ['Team A', 'Ana Dewi', '2027-01-08', '2027-02-28', '12500 USD', '9120 USD', '72.9%', '120 ms', 'ab12-cd34', 'North hub'];
+  const view = await openTranscript(context.chrome, context.server, reply(['csv', `${head.join(',')}\n${cells.join(',')}`]), { width: 400 });
+  const { page } = view;
+  try {
+    await page.waitFor(`document.querySelector('${DATA}.more-end, .data-view.more-end')`, { what: 'the mark of more columns' });
+    const m = await page.evaluate(`(() => { const s = document.querySelector('${DATA} .data-scroll'); return { scrollBy: s.scrollWidth - s.clientWidth, tab: s.getAttribute('tabindex'), name: s.getAttribute('aria-label'), heights: new Set([...s.querySelectorAll('th, td')].map((c) => Math.round(c.getBoundingClientRect().height))).size }; })()`);
+    assert.ok(m.scrollBy > 0, 'the box scrolls');
+    assert.equal(m.tab, '0');
+    assert.ok(m.name, 'the box is named');
+    assert.equal(m.heights, 1, 'every cell is one line high');
     await assertClean(view, context.server);
   } finally {
     await view.done();

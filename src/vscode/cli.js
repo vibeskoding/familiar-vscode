@@ -94,9 +94,9 @@ class CliHealth {
 const isTrusted = () => vscode.workspace.isTrusted !== false;
 
 /** Explain Restricted Mode for `what` and offer the trust dialog; always returns false. */
-function explainRestricted(what) {
+function explainRestricted(what, does = 'starts the claude CLI in a workspace folder') {
   notify.info(
-    `${what} starts the claude CLI in a workspace folder, which Restricted Mode does not allow. Trust this workspace to use it.`,
+    `${what} ${does}, which Restricted Mode does not allow. Trust this workspace to use it.`,
     MANAGE_TRUST,
   ).then((choice) => {
     if (choice === MANAGE_TRUST) vscode.commands.executeCommand('workbench.trust.manage');
@@ -105,7 +105,7 @@ function explainRestricted(what) {
 }
 
 /** True when allowed to start the CLI or a terminal; otherwise explains why and returns false. */
-const requireTrust = (what) => isTrusted() || explainRestricted(what);
+const requireTrust = (what, does) => isTrusted() || explainRestricted(what, does);
 
 module.exports = {
   INSTALL_GUIDE_URL, MISSING_TEXT, OPEN_SETTINGS, INSTALL_GUIDE,

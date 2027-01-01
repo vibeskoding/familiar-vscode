@@ -80,11 +80,12 @@
     pop.style.left = '0px';
     pop.style.maxWidth = `${room}px`;
     if (fit !== 'content') pop.style.width = `${Math.min(token('pop-width'), room)}px`;
+    // Before the width is read: a popover that scrolls is wider by its scrollbar.
+    pop.style.maxHeight = `${POP_HEIGHT_SHARE * box.height}px`;
     const width = pop.offsetWidth;
     const right = Math.min(Math.max(at.right, box.left + margin + width), box.right - margin);
     pop.style.left = `${right - width - head.left}px`;
     pop.style.top = `${at.bottom - head.top + token('pop-gap')}px`;
-    pop.style.maxHeight = `${POP_HEIGHT_SHARE * box.height}px`;
   }
 
   /** Place the shown popover `pop` (a child of the header) under `anchor`; `fit: 'content'` keeps its own width (a menu of short rows). */
@@ -233,6 +234,21 @@
     window.dispatchEvent(new CustomEvent('familiar:pane', { detail: { open } }));
   }
 
+  /**
+   * The width of the chat, as the host says (the session's choice or the setting). The transcript takes `familiar:width` to keep the reader's place around the change; without one the
+   * change is made here. The column changed and the window did not, so what measures or places by width is told as for a new size: `resize` (popovers,
+   * composer, cards, Copy link) and `familiar:layout` (header popovers, selection bar, the end of the chat).
+   */
+  function showWidth(width) {
+    for (const row of document.querySelectorAll('#session-menu [data-choice]')) row.setAttribute('aria-checked', String(row.dataset.choice === width));
+    const apply = () => {
+      if (width === 'normal') delete document.documentElement.dataset.width;
+      else document.documentElement.dataset.width = width;
+    };
+    if (window.dispatchEvent(new CustomEvent('familiar:width', { cancelable: true, detail: { apply } }))) apply();
+    for (const type of ['resize', 'familiar:layout']) window.dispatchEvent(new CustomEvent(type));
+  }
+
   function togglePane(open) {
     showPane(open, true);
     remember({ bookmarksOpen: open });
@@ -280,6 +296,9 @@
       if (typeof msg.title === 'string') showTitle(msg.title);
     },
     controls: (msg) => showControls(msg),
+    'panel.width'(msg) {
+      if (['normal', 'wide', 'full'].includes(msg.width)) showWidth(msg.width);
+    },
     // The host moved something the page keeps for a reload (a folder, a job id): save it, show nothing.
     state(msg) {
       if (!isObject(msg.state) || typeof msg.state.title !== 'string') return;

@@ -24,6 +24,10 @@ const PIN_SEARCH = 400;
 const REVEAL_ITEMS = 4;
 const REVEAL_SETTLE_MS = 800;
 const ARRIVAL_TOP_PX = 8;
+/** Frames after a new width in which the reader's line is put back: a table is fitted again one to two frames later (table-fit.js). */
+const REFIT_FRAMES = 3;
+/** Steps down from an item to the reader's line: the bound of the saved path (panel-protocol.js SCROLL). */
+const LINE_DEPTH = 64;
 
 class VirtualList {
   /**
@@ -66,12 +70,16 @@ class VirtualList {
     this.drawn.clear();
     this.setItems(from, items, false);
     this.spacer.style.height = `${this.fen.total}px`;
+    this.line = undefined;
     this.stick = !scroll || scroll.stick;
     this.settledAt = performance.now() + REVEAL_SETTLE_MS;
-    // The view goes to its place before the first draw, so the first frame holds the right rows and never the top of the list or a placeholder.
-    this.place(scroll);
+    // The view goes to its place before the first draw, so the first frame holds the right rows and never the top of the list or a placeholder. With
+    // a saved line it goes to the top of that item: the pixels into it may be another width's, and could lead past it.
+    const line = !this.stick && scroll.line ? { ...scroll.line, index: Math.min(scroll.anchor, this.n - 1) } : undefined;
+    this.place(line ? { anchor: scroll.anchor, offset: 0 } : scroll);
     this.syncNow();
-    this.place(scroll);
+    if (line && this.nodeOf(line)) this.keepLine(line);
+    else this.place(scroll);
     this.schedule();
   }
 
@@ -174,8 +182,99 @@ class VirtualList {
   holdAnchor({ anchor, offset }) {
     if (!this.n) return;
     this.syncing = true;
-    this.scroller.scrollTop = this.fen.prefix(Math.min(anchor, this.n - 1)) + offset;
+    this.own(() => { this.scroller.scrollTop = this.fen.prefix(Math.min(anchor, this.n - 1)) + offset; });
     this.syncing = false;
+  }
+
+  /**
+   * Run `change`, which gives the rows another width, and keep the reader's place in the same frame: a view at the end stays at the end, else the
+   * line at the top of the view stays there. O(k log n + depth x children) for the k drawn items.
+   */
+  keepPlace(change) {
+    this.catchUp();
+    const held = this.stick ? undefined : this.lineAtTop();
+    this.line = undefined;
+    change();
+    this.syncNow();
+    if (held) this.keepLine(held);
+  }
+
+  /** Where what the reader sees starts: under the header the scroller pads for. */
+  viewTop() {
+    return this.scroller.getBoundingClientRect().top + (parseFloat(getComputedStyle(this.scroller).paddingTop) || 0);
+  }
+
+  /**
+   * The innermost element in the flow that crosses the top of the view (or the first below it), as `{ index, path, above, height }`: its item, the
+   * child numbers down to it (a row drawn again has other nodes in the same places), its top against the view's and its height.
+   */
+  lineAtTop() {
+    const edge = this.viewTop();
+    // A stuck or floating part stays where it is whatever the width does, so it says nothing about the place.
+    const shows = (node) => {
+      const box = node.getBoundingClientRect();
+      return box.height > 0 && box.bottom > edge && !/sticky|absolute|fixed/.test(getComputedStyle(node).position);
+    };
+    let node = [...this.drawn.values()].filter((el) => el.dataset.filled && el.getBoundingClientRect().bottom > edge)
+      .sort((a, b) => Number(a.dataset.i) - Number(b.dataset.i))[0];
+    if (!node) return undefined;
+    const index = Number(node.dataset.i);
+    const path = [];
+    while (path.length < LINE_DEPTH && node.getBoundingClientRect().top < edge) {
+      const at = Array.prototype.findIndex.call(node.children, shows);
+      if (at < 0) break;
+      path.push(at);
+      node = node.children[at];
+    }
+    const box = node.getBoundingClientRect();
+    return { index, path, above: Math.round(box.top - edge), height: Math.max(1, Math.round(box.height)) };
+  }
+
+  /** The element of `{ index, path }` as it is drawn now, or undefined. */
+  nodeOf({ index, path }) {
+    let node = this.drawn.get(index);
+    if (!node || !node.dataset.filled) return undefined;
+    for (const at of path) {
+      node = node.children[at];
+      if (!node) return undefined;
+    }
+    return node;
+  }
+
+  /** Put `line` back where it was, in this frame and the next ones, for as long as nobody else scrolls. */
+  keepLine(line) {
+    this.line = { ...line, left: this.scroller.scrollTop };
+    this.settleLine(this.line, REFIT_FRAMES);
+  }
+
+  settleLine(line, frames) {
+    if (this.disposed || this.line !== line) return;
+    // The view is not where the list left it: the reader scrolled, and the reader's place wins.
+    if (Math.abs(this.scroller.scrollTop - line.left) >= 1) {
+      this.line = undefined;
+      return;
+    }
+    this.own(() => this.putLine(line));
+    if (frames > 0) this.frame(() => this.settleLine(line, frames - 1));
+    else this.line = undefined;
+  }
+
+  /** Scroll so `line` is where it was; of an element cut by the top edge the same share stays above it. */
+  putLine(line) {
+    const node = this.nodeOf(line);
+    if (!node) return;
+    const box = node.getBoundingClientRect();
+    const want = line.above < 0 ? line.above * (box.height / line.height) : line.above;
+    const by = box.top - this.viewTop() - want;
+    if (Math.abs(by) >= 1) this.scroller.scrollTop += by;
+  }
+
+  /** A write of the list's own to the scroll position, which is no scroll of the reader's for a line being kept. */
+  own(write) {
+    const line = this.line;
+    const ours = line && Math.abs(this.scroller.scrollTop - line.left) < 1;
+    write();
+    if (ours) line.left = this.scroller.scrollTop;
   }
 
   onScrolled() {
@@ -227,7 +326,7 @@ class VirtualList {
     if (this.saving !== undefined) this.clearDelay(this.saving);
     this.saving = this.delay(() => {
       this.saving = undefined;
-      this.onScroll(this.position());
+      this.onScroll(this.saved());
     }, SCROLL_SAVE_MS);
   }
 
@@ -236,6 +335,15 @@ class VirtualList {
     const top = this.scroller.scrollTop;
     const anchor = Math.max(0, this.fen.indexAt(top));
     return { anchor, offset: Math.round(top - this.fen.prefix(anchor)), stick: this.stick };
+  }
+
+  /** The position to keep for a page drawn later, maybe in another width: with the line at the top of the view. */
+  saved() {
+    const place = this.position();
+    const line = place.stick ? undefined : this.lineAtTop();
+    if (!line || line.index !== place.anchor) return place;
+    const { path, above, height } = line;
+    return { ...place, line: { path, above, height } };
   }
 
   schedule() {
@@ -249,6 +357,10 @@ class VirtualList {
 
   /** One pass: draw what is near the view, measure it, correct the position, ask for what is missing. */
   syncNow() {
+    this.own(() => this.draw());
+  }
+
+  draw() {
     if (!this.n) {
       this.rows.replaceChildren();
       this.drawn.clear();
@@ -371,6 +483,10 @@ class VirtualList {
    * position by what changed above the view, now, so the first visible row does not move; the rest follows on the next pass.
    */
   onResized(entries) {
+    this.own(() => this.correct(entries));
+  }
+
+  correct(entries) {
     if (this.syncing || this.disposed || !this.n) return;
     const firstVisible = this.fen.indexAt(this.scroller.scrollTop);
     let shiftAbove = 0;

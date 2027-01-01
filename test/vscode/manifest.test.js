@@ -28,10 +28,10 @@ function whenClauses() {
 const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filter((f) => f.endsWith('.js'))
   .map((f) => fs.readFileSync(path.join(REPO, 'src', 'vscode', f), 'utf8'));
 
-test('the manifest has 75 commands and 27 settings', () => {
-  assert.equal(commandIds.length, 75);
-  assert.equal(new Set(commandIds).size, 75, 'command ids are unique');
-  assert.equal(settingKeys.length, 27);
+test('the manifest has 76 commands and 28 settings', () => {
+  assert.equal(commandIds.length, 76);
+  assert.equal(new Set(commandIds).size, 76, 'command ids are unique');
+  assert.equal(settingKeys.length, 28);
 });
 
 test('a link of a Familiar page adds Copy Link, or Copy Path and Copy Relative Path, to the webview context menu and keeps its Cut, Copy and Paste', () => {
@@ -53,12 +53,12 @@ test('a link of a Familiar page adds Copy Link, or Copy Path and Copy Relative P
   }
 });
 
-test('the default keybindings: Find (Ctrl+F, Cmd+F on a Mac) for History, Ctrl+Shift+T (Cmd+Shift+T) for Open in Terminal, and Esc for the tab whose page lost the focus; all only while a Familiar tab is active; no webview brings its own find', () => {
+test('the default keybindings: Find (Ctrl+F, Cmd+F on a Mac) for History, Ctrl+Shift+T (Cmd+Shift+T) for Open Claude TUI, and Esc for the tab whose page lost the focus; all only while a Familiar tab is active; no webview brings its own find', () => {
   assert.deepEqual(contributes.keybindings, [{
     command: 'familiar.panel.history', key: 'ctrl+f', mac: 'cmd+f',
     when: "activeWebviewPanelId == 'familiar.panel' && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
   }, {
-    // Never inside a terminal, whose keys are its own, and with Open in Terminal off the key keeps its VS Code job.
+    // Never inside a terminal, whose keys are its own, and with Open Claude TUI off the key keeps its VS Code job.
     command: 'familiar.panel.terminal', key: 'ctrl+shift+t', mac: 'cmd+shift+t',
     when: "activeWebviewPanelId == 'familiar.panel' && !sideBarFocus && !auxiliaryBarFocus && !panelFocus && !terminalFocus && config.familiar.attachInTerminal.enabled",
   }, {
@@ -77,8 +77,8 @@ test('the panel commands show in the palette only while a Familiar tab is active
   }
 });
 
-test('Open This Session in Terminal is a Familiar command with its own title', () => {
-  assert.deepEqual(contributes.commands.find((c) => c.command === 'familiar.panel.terminal'), { command: 'familiar.panel.terminal', title: 'Open This Session in Terminal', category: 'Familiar' });
+test('Open Claude TUI of This Session is a Familiar command with its own title', () => {
+  assert.deepEqual(contributes.commands.find((c) => c.command === 'familiar.panel.terminal'), { command: 'familiar.panel.terminal', title: 'Open Claude TUI of This Session', category: 'Familiar' });
 });
 
 test('contributed commands equal the commands the extension registers', async () => {

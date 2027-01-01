@@ -2,7 +2,7 @@
   "name": "familiar",
   "displayName": "Familiar",
   "description": "Works with Claude Code: open any session in Familiar's own chat panel, close the tab and it keeps working. Search, organise and restore every session from one sidebar. Unofficial, no telemetry.",
-  "version": "2.5.3",
+  "version": "2.5.4",
   "publisher": "vibeskoding",
   "license": "MIT",
   "private": true,
@@ -176,7 +176,7 @@
       },
       {
         "view": "familiar.background",
-        "contents": "Agent view is off. Open in Terminal still continues a chat.\n[Set Up Agent View](command:familiar.agentViewSetUp)",
+        "contents": "Agent view is off. Open Claude TUI still continues a chat.\n[Set Up Agent View](command:familiar.agentViewSetUp)",
         "when": "familiar.agentViewOff && familiar.agentViewKeptOff"
       },
       {
@@ -273,7 +273,7 @@
       },
       {
         "command": "familiar.panel.terminal",
-        "title": "Open This Session in Terminal",
+        "title": "Open Claude TUI of This Session",
         "category": "Familiar"
       },
       {
@@ -309,8 +309,14 @@
         "category": "Familiar"
       },
       {
+        "command": "familiar.openTerminal",
+        "title": "Open Terminal",
+        "category": "Familiar",
+        "icon": "$(terminal)"
+      },
+      {
         "command": "familiar.attach",
-        "title": "Open in Terminal",
+        "title": "Open Claude TUI",
         "category": "Familiar",
         "icon": "$(terminal)"
       },
@@ -461,7 +467,7 @@
       },
       {
         "command": "familiar.openAgentView",
-        "title": "Open Agent View in Terminal",
+        "title": "Open Agent View in Claude TUI",
         "category": "Familiar",
         "icon": "$(terminal)"
       },
@@ -825,6 +831,11 @@
           "group": "1_open@2"
         },
         {
+          "command": "familiar.openTerminal",
+          "when": "(viewItem =~ /^(active|projects|background|search)\\.(panelHere|panelOther|bg\\.|saved)/ || viewItem =~ /^archived(\\.running)?$/) && isWorkspaceTrusted",
+          "group": "1_open@2.5"
+        },
+        {
           "command": "familiar.addDirectory",
           "when": "viewItem =~ /^(projects|background|search)\\.bg\\.running|^archived\\.running$/ && isWorkspaceTrusted",
           "group": "1_open@7"
@@ -1146,6 +1157,10 @@
           "when": "isWorkspaceTrusted && config.familiar.attachInTerminal.enabled"
         },
         {
+          "command": "familiar.openTerminal",
+          "when": "isWorkspaceTrusted"
+        },
+        {
           "command": "familiar.sendToBackground",
           "when": "isWorkspaceTrusted && config.familiar.officialPanel.enabled"
         },
@@ -1287,7 +1302,7 @@
         "familiar.attachInTerminal.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Offer **Open in Terminal**: it opens a session in a terminal tab of this window, attached to its background session. On by default. While it is off the command, its menu entries and every other way to start it are hidden or refused."
+          "markdownDescription": "Offer **Open Claude TUI**: it opens a session in a terminal tab of this window, attached to its background session. On by default. While it is off the command, its menu entries and every other way to start it are hidden or refused."
         },
         "familiar.composer.attachOpenFile": {
           "type": "boolean",
@@ -1300,6 +1315,14 @@
           "minimum": 1.2,
           "maximum": 1.8,
           "markdownDescription": "Line height of the text in Familiar's chat panel, as a multiple of its font size (1.4: 20 px lines on the 14 px text). The space between paragraphs, list items, tool rows, messages and turns grows or shrinks with it; font sizes stay. From 1.2 to 1.8; open panels follow at once."
+        },
+        "familiar.chatWidth": {
+          "type": "string",
+          "enum": ["normal", "wide", "full"],
+          "enumDescriptions": ["A column of at most 720 px.", "A column of at most 1080 px.", "The whole panel."],
+          "default": "normal",
+          "scope": "application",
+          "markdownDescription": "The width of the messages, tables, code and message box in Familiar's chat panel, for sessions that have no choice of their own. **Wide Chat** and **Full Width** in a chat's menu choose for that session."
         },
         "familiar.composer.attachSelection": {
           "type": "boolean",
@@ -1403,7 +1426,7 @@
           ],
           "default": "ask",
           "enumDescriptions": [
-            "Start nothing and ask in one notification with three buttons: Open Its Project (primary), Move to This Project and Open in Terminal. Closing it, or no answer within 60 seconds, does nothing. The notification hides by itself after a few seconds and stays under the bell.",
+            "Start nothing and ask in one notification with three buttons: Open Its Project (primary), Move to This Project and Open Claude TUI. Closing it, or no answer within 60 seconds, does nothing. The notification hides by itself after a few seconds and stays under the bell.",
             "Open it in a terminal tab of this window, attached to its background session (closing the tab only detaches), and offer Move to This Project and Change Directory….",
             "Open (or focus) the VS Code window of its folder and resume it in that window's chat panel.",
             "Move the session into this project with Claude Code's /cd (the session id stays the same) and resume it in this window's chat panel. Asks once."

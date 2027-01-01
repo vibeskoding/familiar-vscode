@@ -102,10 +102,10 @@ thing to show (`waitPast`, with the timer it outwaits named) and no retries. A f
 
 | File | Test | Needs | Negative or edge check |
 |---|---|---|---|
-| `open-flow.e2e.js` | One notification with three buttons in order: Open Its Project (the only primary one), Move to This Project, Open in Terminal | open-flow | Exactly one notification; clicking the row starts nothing |
+| `open-flow.e2e.js` | One notification with three buttons in order: Open Its Project (the only primary one), Move to This Project, Open Claude TUI | open-flow | Exactly one notification; clicking the row starts nothing |
 | | Closing the notification does nothing | open-flow | No terminal, no `claude` call but the listing, no request for another window (`pending.json`), no chat panel URI |
 | | Leaving it until the toast hides by itself does nothing | open-flow | Same checks |
-| | Open in Terminal opens a terminal and the fake CLI receives `attach <job id>` | open-flow | That is the only call; no other window, no chat panel |
+| | Open Claude TUI opens a terminal and the fake CLI receives `attach <job id>` | open-flow | That is the only call; no other window, no chat panel |
 | `active-session.e2e.js` | The active session is the selected row in Projects and Background and follows a tab switch | e2, e8 | The sidebar takes no focus; a text editor changes nothing |
 | | A closed folder is selected in place of the row in it, and the row when the user opens the folder; a closed section and another view container are not opened either | e2, e8 | The folder and the section stay closed over the polls |
 | | A row or several rows the user selects stay until another session is active | e2, e8 | Checked over the polls |
@@ -256,7 +256,7 @@ Choices and their reasons:
 - **`stable` leg on Linux only**, because the cost is one more download (about 350 MB, not cached since it moves) and about two minutes.
   The pinned version lives in `test/e2e/version.js`; CI reads it from there, so a bump is one edit.
 - **The three pinned legs block** (Familiar is verified on all three operating systems); only the moving `stable` leg does not.
-- **Hangs fail fast.** Every step has a bound: the E2E CI step 15 minutes (18 on macOS and Windows), the whole run 20, the suite 13 (`FAMILIAR_E2E_SUITE_WATCHDOG_MS`
+- **Hangs fail fast.** Every step has a bound: the E2E CI step 18 minutes, the whole run 20, the suite 13 (`FAMILIAR_E2E_SUITE_WATCHDOG_MS`
   shortens it to see the report), the reload check 3, the VS Code download 8, each DevTools call and each activation step in the suite.
   A hung suite prints `progress.log` (one line per stage), saves `hung-window.png`, asks the window to quit and exits 1; the run
   folder is uploaded. The first hosted macOS run printed nothing after the extension host started and ended in the 25 minute

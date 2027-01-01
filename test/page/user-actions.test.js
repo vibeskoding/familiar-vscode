@@ -166,7 +166,7 @@ test('the rewind confirmation: the message and what leaves, code choices off wit
     assert.deepEqual(stand.received.filter((m) => m.type === 'transcript.rewindRun').map((m) => [m.item, m.choice]), [[0, 'conversation']]);
     await page.post({ type: 'transcript.rewindResult', epoch: epochOf(stand), item: 0, result: 'notFound' });
     await page.waitFor("document.querySelector('.rw-layer [role=alert]')", { what: 'the reason' });
-    await page.evaluate("[...document.querySelectorAll('.rw-layer .dgs-btn')].find((b) => b.textContent === 'Open in Terminal').click(), true");
+    await page.evaluate("[...document.querySelectorAll('.rw-layer .dgs-btn')].find((b) => b.textContent === 'Open Claude TUI').click(), true");
     await stand.idle();
     assert.ok(stand.received.some((m) => m.type === 'composer.terminal'));
   } finally {

@@ -15,6 +15,7 @@ const { cliMessage, isTrusted, requireTrust } = require('./cli');
 const notify = require('./notify');
 const { REASONS, queuedLine } = require('../core/session-events');
 const switches = require('./switches');
+const { openFolderTerminal } = require('./folder-terminal');
 const fs = require('fs');
 const path = require('path');
 
@@ -23,6 +24,8 @@ const DISMISS = 'Dismiss';
 /** A CLI answer that means the job was kept: it offers one of the two flags that force the removal, which Familiar never passes. */
 const KEPT = /--discard-unpushed|--force-remove-worktree|not removed|\bkept\b/i;
 const MAX_NOTICE_CHARS = 600;
+/** How long after Open Terminal the page's next request of that panel is ignored. */
+const SHELL_COOLDOWN_MS = 1000;
 const WORKTREE_SEGMENT = `${path.sep}.claude${path.sep}worktrees${path.sep}`;
 
 /** The folder of the job's own git worktree, when the session folder is one: under `.claude/worktrees`, or a folder whose `.git` is a file. */
@@ -79,7 +82,7 @@ class PanelMenu {
     };
   }
 
-  /** The keyboard's Open in Terminal: what the menu item does, under the same `controls` state, with the reason said when it is off. */
+  /** The keyboard's Open Claude TUI: what the menu item does, under the same `controls` state, with the reason said when it is off. */
   async openTerminal(entry) {
     if (this.controls(entry).terminal === 'enabled') return this.run(entry, 'terminal');
     this.sayNoTerminal(entry);
@@ -92,11 +95,11 @@ class PanelMenu {
     const row = this.rowOf(entry);
     if (!entry.state.sessionId) notify.info(panelCopy.copy('cmd.starting'));
     else if (row && (row.inPanel || row.inOtherWindow)) notify.info(panelCopy.copy('smn.off.elsewhere'));
-    else requireTrust('Opening a session in a terminal');
+    else requireTrust('Opening Claude TUI');
   }
 
   /**
-   * Open in Terminal for the tab's session: its listed row, else the saved conversation of whatever folder. The command's own checks follow
+   * Open Claude TUI for the tab's session: its listed row, else the saved conversation of whatever folder. The command's own checks follow
    * (trust, a folder that is gone, open elsewhere, one start at a time).
    */
   async openInTerminal(entry) {
@@ -107,6 +110,19 @@ class PanelMenu {
       return undefined;
     }
     return vscode.commands.executeCommand('familiar.attach', { session: row });
+  }
+
+  /** Open Terminal for the page: one at a time per panel, then a short pause, so a page cannot pile up terminals that take the keyboard. */
+  async openShell(entry) {
+    const since = Date.now() - entry.shellAt;
+    if (entry.shellBusy || (since >= 0 && since < SHELL_COOLDOWN_MS)) return;
+    entry.shellBusy = true;
+    try {
+      await openFolderTerminal(() => folderOf(entry), this.panels.folders());
+    } finally {
+      entry.shellBusy = false;
+      entry.shellAt = Date.now();
+    }
   }
 
   /** Whether `/compact` can be typed into this session: the composer's own rule (a running job that is not read only). O(1). */
@@ -120,6 +136,7 @@ class PanelMenu {
     if (item === 'fork') return this.fork.run(entry.state, entry);
     if (item === 'copyTitle' || item === 'copyId' || item === 'copyDir') return this.copy(entry, item);
     if (item === 'terminal') return this.openInTerminal(entry);
+    if (item === 'shell') return this.openShell(entry);
     const row = this.rowOf(entry);
     if (!row) {
       notify.info(panelCopy.copy('smn.gone'));

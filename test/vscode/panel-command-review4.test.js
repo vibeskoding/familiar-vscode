@@ -55,7 +55,7 @@ test('/mcp: no message from the page makes the panel approve a project server; A
     await s.click('tool');
     const detail = s.view();
     // mcp.md "Server status" (read 2026-12-25): a pending server is approved by running `claude` in the project folder and approving when asked.
-    assert.equal(detail.sections[0].rows.find((r) => r.label === 'Approval').hint, 'Approve opens the CLI in a new terminal in this folder: approve the server when it asks, then type /exit');
+    assert.equal(detail.sections[0].rows.find((r) => r.label === 'Approval').hint, 'Approve opens Claude TUI in this folder: approve the server when it asks, then type /exit');
     await s.click('Approve');
     assert.deepEqual([s.cliOpened, s.typed], [[s.cwd], []], 'the plain CLI in the session\'s folder; nothing typed into the session');
     assert.deepEqual(written(s), [], 'nothing written');
@@ -65,7 +65,7 @@ test('/mcp: no message from the page makes the panel approve a project server; A
         assert.notEqual(json.enableAllProjectMcpServers, true, `all approved after ${JSON.stringify(steps)}`);
       }
     });
-    // Only on, off, reconnect, and Manage in a terminal (the list's `/mcp`) type into the session; none of them approves a project server.
+    // Only on, off, reconnect, and Manage in Claude TUI (the list's `/mcp`) type into the session; none of them approves a project server.
     assert.ok(s.typed.every((line) => line === 'mcp' || /^mcp (enable|disable|reconnect) /.test(line)), JSON.stringify(s.typed));
     assert.ok(s.cliOpened.every((folder) => folder === s.cwd));
   } finally {

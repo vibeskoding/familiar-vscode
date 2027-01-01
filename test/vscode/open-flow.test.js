@@ -15,7 +15,7 @@ const { window, dataTransfer, job, sid, FOLDER } = require('./folders-fixture');
 
 const OPEN_ITS_PROJECT = 'Open Its Project';
 const MOVE_HERE = 'Move to This Project';
-const ATTACH = 'Open in Terminal';
+const ATTACH = 'Open Claude TUI';
 const EXPIRED = /That question expired, so nothing was done/;
 const MIME = 'application/vnd.code.tree.familiar.session';
 const TITLE = 'Fix the login bug';

@@ -1,24 +1,23 @@
-# Key route release approval, 2.5.3
+# Key route release approval, 2.5.4
 
-Approved: 2027-01-01
+Approved: 2027-01-02
 Owner: ifundeasy
-Commit: 2d9f422c
+Commit: 2d00135b
 CLI range: 2.1.348 to 2.2.0
 
-Recorded by Claude Code for the owner's release request of 2027-01-01 ("rilis", and "Hanya ada 1 rilis ya di hari ini", about version 2.5.3 with every
-requested item in it), given with the owner's own settings at confirmation "yolo" and agent decision "auto". The owner did not type this file, was not
-asked about it and did not re-read the key-route changes. The terms and accepted risks are those of 2.1.0 (owner's answer "A" of 2026-12-25), the two
-residuals new in 2.2.0, the F-6 renewal, the Fork note and the notes new in 2.5.3 below, all but the first accepted by Claude Code on that basis and not
-by the owner. This record covers 2.5.3 only.
-What changed on the key route since 2.5.2: the mode is switched by reading the session's screen before and after every Shift+Tab; where the screen cannot
-be read (always on Windows) a question comes before every step; a switch whose way passes a looser mode is refused while a turn, an agent or a background
-command runs; a switch that stops half-way steps out of the looser mode or warns. A message of the same window waits for the switch. The plan's file is
-read again before every approval. The screen is read past the CLI's list of agents and past the rows a plugin of the CLI draws above the input box.
-Each draw of a command view numbers its actions anew, so a late click runs what the user saw or nothing.
-Review by two separate reviewers, 2027-01-01: security NO-GO on the first form (two regressions of existing guards, none High or Critical: on Windows a
-mode step without a question could reach Bypass), both fixed, then GO at f93eaac6, 453a1c0c, 42610bc0, d9537161 (plugin panel), 09eb0909 (viewer),
-d0a86f80 (login of new sessions), 185acff0 (plugin rows that are set in)
-and 2d9f422c (plugin panel keys and clicks; NO-GO on their first form, one Medium, fixed); code review GO for the same parts.
+Recorded by Claude Code for the owner's release request of 2027-01-02 ("jika sudah tested langsung rilis saja", about the chat width, the tables and
+the two terminal items), given with the owner's own settings at confirmation "yolo" and agent decision "auto". The owner did not type this file, was not
+asked about it and did not re-read the key-route changes. The terms and accepted risks are those of 2.1.0 (owner's answer "A" of 2026-12-25) and the
+residuals and notes of 2.2.0 to 2.5.3 below, all but the first accepted by Claude Code on that basis and not by the owner. This record covers 2.5.4 only.
+What changed on the key route since 2.5.3: nothing in what is read from a screen, in the keys or in when they are sent. The texts that open Claude Code's
+own screen say Claude TUI, the page may ask for two more menu items (the chat's width, a plain terminal), and the hidden attach terminal leaves out a
+folder whose name Visual Studio Code would rewrite (`${`).
+Review by two separate reviewers, 2027-01-02: security GO (one Medium and one Low on Open Terminal, both fixed before this record), code review GO.
+
+Note new in 2.5.4:
+- Open Terminal starts the user's default terminal profile in the folder a session works in, only on a click and only in a trusted workspace; nothing is
+  typed into it. The folder can come from a transcript: a network place outside the open folders and the home folder is refused, and so is a name that
+  holds `${`. A taken-over chat page can ask for such a terminal about once a second, and it takes the keyboard.
 
 Notes new in 2.5.3:
 - Sign in types /login into the session's terminal, only on a click; Familiar sees no credential.
@@ -55,8 +54,7 @@ Notes new in 2.5.3:
   is drawn when stepped onto, on this computer only.
 
 B5 dialog signatures: accepted for CLI 2.1.348 and 2.1.357, including the diff-pane cut (a key needs the pane's border on every row beside it).
-real-CLI contract test: CLI 2.1.348 and 2.1.357, all ten cases pass on the code of 2.5.3, each version in one run (record committed). In the
-rehearsals before it, 2.1.357 missed the subagent case in two of ten tries, both under heavy load; six tries after them and the final run passed.
+real-CLI contract test: CLI 2.1.348 and 2.1.357, all ten cases pass on the code of 2.5.4, each version in one run (record committed).
 dogfood: waived (D-9c)
 Default-on familiar.cards.terminalSessions is accepted for this release.
 Close screen (Esc only, on a verified CLI screen) is accepted as part of the key route.

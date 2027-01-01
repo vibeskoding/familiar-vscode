@@ -17,7 +17,7 @@ Command ids work in the Command Palette, keybindings, tasks and `command:` links
 
 | Area | Command ids |
 |---|---|
-| Sessions: start and open | `familiar.refresh`, `familiar.newSession`, `familiar.newSessionIn`, `familiar.open`, `familiar.openPanel`, `familiar.bookmarks`, `familiar.switchSession`, `familiar.panel.focusComposer`, `familiar.panel.history`, `familiar.panel.escape`, `familiar.panel.terminal`, `familiar.openDrawingPreview`, `familiar.openInChatPanel`, `familiar.attach`, `familiar.sendToBackground`, `familiar.rename`, `familiar.fork`, `familiar.logs`, `familiar.openAgentView` |
+| Sessions: start and open | `familiar.refresh`, `familiar.newSession`, `familiar.newSessionIn`, `familiar.open`, `familiar.openPanel`, `familiar.bookmarks`, `familiar.switchSession`, `familiar.panel.focusComposer`, `familiar.panel.history`, `familiar.panel.escape`, `familiar.panel.terminal`, `familiar.openTerminal`, `familiar.openDrawingPreview`, `familiar.openInChatPanel`, `familiar.attach`, `familiar.sendToBackground`, `familiar.rename`, `familiar.fork`, `familiar.logs`, `familiar.openAgentView` |
 | Sessions: move between folders | `familiar.moveHere`, `familiar.moveToFolder`, `familiar.addDirectory`, `familiar.manageDirectory` |
 | Sessions: lifecycle | `familiar.stop`, `familiar.kill`, `familiar.respawn`, `familiar.remove`, `familiar.archive`, `familiar.unarchive` |
 | Sessions: trash | `familiar.deletePermanently`, `familiar.restoreDeleted` |
@@ -33,7 +33,7 @@ The id of the trash command still says "permanently" although its label is **Del
 
 ### Settings
 
-A setting key keeps its type and keeps accepting every value in its set. Defaults are not part of the interface (`familiar.cards.keyAnswers` and `familiar.cards.terminalSessions` default to true). The scope of a setting (where a user can set it) is: `familiar.autoCompact` is `machine`, `familiar.claudePath` is `machine`, `familiar.digest.answerMode` is `machine`, `familiar.digest.enabled` is `machine`, `familiar.cards.keyAnswers` is `machine`, `familiar.cards.terminalSessions` is `machine`, `familiar.cards.watchAll` is `machine`, `familiar.reportIssue.enabled` is `machine`, `familiar.streaming.enabled` is `machine`, `familiar.move.addPreviousFolder` is `application`, every other setting is `window`; a scope is never narrowed in 2.x.
+A setting key keeps its type and keeps accepting every value in its set. Defaults are not part of the interface (`familiar.cards.keyAnswers` and `familiar.cards.terminalSessions` default to true). The scope of a setting (where a user can set it) is: `familiar.autoCompact` is `machine`, `familiar.claudePath` is `machine`, `familiar.digest.answerMode` is `machine`, `familiar.digest.enabled` is `machine`, `familiar.cards.keyAnswers` is `machine`, `familiar.cards.terminalSessions` is `machine`, `familiar.cards.watchAll` is `machine`, `familiar.reportIssue.enabled` is `machine`, `familiar.streaming.enabled` is `machine`, `familiar.move.addPreviousFolder` is `application`, `familiar.chatWidth` is `application`, every other setting is `window`; a scope is never narrowed in 2.x.
 
 | Key | Type | Values |
 |---|---|---|
@@ -41,6 +41,7 @@ A setting key keeps its type and keeps accepting every value in its set. Default
 | `familiar.attachInTerminal.enabled` | boolean | true or false |
 | `familiar.composer.attachOpenFile` | boolean | true or false |
 | `familiar.composer.attachSelection` | boolean | true or false |
+| `familiar.chatWidth` | string | `normal`, `wide`, `full` |
 | `familiar.chatLineHeight` | number | any number from 1.2 to 1.8 |
 | `familiar.digest.answerMode` | string | `send` or `draft` |
 | `familiar.digest.enabled` | boolean | true or false |

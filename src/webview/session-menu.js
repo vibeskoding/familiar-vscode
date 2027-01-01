@@ -33,7 +33,7 @@ function mountSessionMenu({ root, post, protocol }) {
   const list = byId('dirs-list');
   const add = byId('dirs-add');
   const terminal = byId('dirs-terminal');
-  const items = [...menu.querySelectorAll('[role="menuitem"]')];
+  const items = [...menu.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"]')];
   const shortcut = menu.querySelector('.smn-key');
   const platform = isMac(navigator.platform) ? 'mac' : 'other';
   if (shortcut) shortcut.textContent = shortcut.dataset[platform];
@@ -61,7 +61,7 @@ function mountSessionMenu({ root, post, protocol }) {
     showShortcut();
   }
 
-  /** The key does its VS Code job while Open in Terminal is off, so the item names none then. */
+  /** The key does its VS Code job while Open Claude TUI is off, so the item names none then. */
   function showShortcut() {
     if (!shortcut) return;
     const item = shortcut.parentElement;
@@ -104,8 +104,11 @@ function mountSessionMenu({ root, post, protocol }) {
   function choose(item) {
     if (off(item)) return;
     const name = item.dataset.item;
+    const { choice } = item.dataset;
     close(true);
-    if (name === 'addDir') post('addDir.pick');
+    // Pressing the width the chat has takes it back to normal.
+    if (choice) post('panel.setWidth', { width: item.getAttribute('aria-checked') === 'true' ? 'normal' : choice });
+    else if (name === 'addDir') post('addDir.pick');
     else if (name === 'manageDir') showDirs();
     // Report Issue is the page's own: the dialog opens on the click itself (report-dialog.js).
     else if (name === 'report') return;

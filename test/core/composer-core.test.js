@@ -407,7 +407,7 @@ test('copy: every key the menu and the composer use exists, nothing has a tradem
     if (row.hint) assert.ok(copy.COPY[row.hint], row.hint);
   }
   for (const [key, value] of Object.entries(copy.COPY)) {
-    assert.doesNotMatch(value.replace(/CLAUDE\.md|Open Claude in Terminal|What Claude remembers/g, ''), /claude|anthropic|\u2728|sparkle/i, key);
+    assert.doesNotMatch(value.replace(/CLAUDE\.md|Claude TUI|What Claude remembers/g, ''), /claude|anthropic|\u2728|sparkle/i, key);
     assert.equal(panelCopy.COPY[key], value, `${key} reaches the panel copy table`);
   }
   assert.throws(() => panelCopy.copy('cmp.size.over'), /unknown copy key/, 'the size-limit strings are gone');

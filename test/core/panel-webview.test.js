@@ -76,14 +76,17 @@ function load({ stored, version = V } = {}) {
   elements.pill.hidden = true;
   const windowListeners = [];
   let state = stored;
+  const root = { dataset: {} };
+  const widthRows = ['wide', 'full'].map((choice) => new Element(page, choice, { choice }, { 'aria-checked': 'false' }));
   const context = vm.createContext({
-    document: { body: { dataset: { protocol: String(version) } }, getElementById: (id) => elements[id], addEventListener: () => {}, hasFocus: () => true },
+    document: { documentElement: root, querySelectorAll: () => widthRows, body: { dataset: { protocol: String(version) } }, getElementById: (id) => elements[id], addEventListener: () => {}, hasFocus: () => true },
     // The pane script (src/webview/bookmarks.js) listens for `familiar:pane`; the stand-in records what the header script announces.
     ResizeObserver: class { constructor(fn) { observers.push(fn); } observe() {} },
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
     window: {
       addEventListener: (type, fn) => windowListeners.push([type, fn]),
-      dispatchEvent: (event) => page.events.push([event.type, event.detail === undefined ? null : JSON.parse(JSON.stringify(event.detail))]),
+      // True, as the browser answers when no listener took the event over.
+      dispatchEvent: (event) => page.events.push([event.type, event.detail === undefined ? null : JSON.parse(JSON.stringify(event.detail))]) > 0,
     },
     acquireVsCodeApi: () => ({
       // Objects made inside the context have another Object prototype: a JSON round trip makes them comparable.
@@ -94,7 +97,7 @@ function load({ stored, version = V } = {}) {
   });
   vm.runInContext(SOURCE, context);
   const host = (message) => windowListeners.filter(([type]) => type === 'message').forEach(([, fn]) => fn({ data: message }));
-  return { page, el: elements, custom, heights, resize: (key, px) => { heights[key] = px; observers[0]([{ target: elements[key], borderBoxSize: [{ blockSize: px }] }]); }, host, get bridge() { return context.window.familiarPanel; }, state: () => state, types: () => page.posted.map((m) => m.type), clear: () => { page.posted.length = 0; } };
+  return { page, root, widthRows, el: elements, custom, heights, resize: (key, px) => { heights[key] = px; observers[0]([{ target: elements[key], borderBoxSize: [{ blockSize: px }] }]); }, host, get bridge() { return context.window.familiarPanel; }, state: () => state, types: () => page.posted.map((m) => m.type), clear: () => { page.posted.length = 0; } };
 }
 
 const INIT = (extra = {}) => ({
@@ -280,4 +283,17 @@ test('the floating bars: the measured heights of the header and the dock are the
   t.resize('header', 40);
   assert.equal(t.custom['--familiar-hdr-h'], '40px');
   assert.equal(t.page.events.filter(([type]) => type === 'familiar:layout').length, 2);
+});
+
+test('chat width: only the host\'s message changes the root and the checks of the menu rows', () => {
+  const t = load();
+  const shown = () => [t.root.dataset.width, ...t.widthRows.map((row) => row.getAttribute('aria-checked'))];
+  t.host({ v: V, type: 'panel.width', width: 'wide' });
+  assert.deepEqual(shown(), ['wide', 'true', 'false']);
+  t.host({ v: V, type: 'panel.width', width: 'full' });
+  assert.deepEqual(shown(), ['full', 'false', 'true']);
+  for (const width of ['huge', 1, null, undefined]) t.host({ v: V, type: 'panel.width', width });
+  assert.deepEqual(shown(), ['full', 'false', 'true'], 'only a known width counts');
+  t.host({ v: V, type: 'panel.width', width: 'normal' });
+  assert.deepEqual(shown(), [undefined, 'false', 'false']);
 });

@@ -22,7 +22,7 @@ const ENTRIES = Object.freeze({
   'rename.failed': ['manage', 'error', 'Rename a session', 'The rename failed', 'Rename failed: {}'],
   'open.folder': ['open', 'error', 'Open a session', 'Its folder is not available', '"{}" cannot open: its folder {} is not available ({}). Make it available again, for example by mounting its drive.', 'Could not open the window of that folder: {}'],
   'open.failed': ['open', 'error', 'Open a session', 'The session did not open', 'Could not open "{}": {}', 'Could not open "{}" in the chat panel: {}', 'The Claude Code chat panel refused "{}". {}', 'Close the chat of "{}" first (it is not in a tab).'],
-  'open.terminal': ['background', 'error', 'Open a session in a terminal', 'The terminal did not open', 'Could not open "{}" in a terminal: {}'],
+  'open.terminal': ['background', 'error', 'Open a session in Claude TUI', 'Claude TUI did not open', 'Could not open "{}" in Claude TUI: {}'],
   'background.keep': ['background', 'error', 'Keep or stop a session in the background', 'It was not kept or stopped', 'Could not keep "{}" in Background: {}', '"{}" did not stop, so it stays in the background.', '"{}" was not killed: {}'],
   'background.dismiss': ['background', 'error', 'Dismiss a background session', 'It was not dismissed', 'Could not dismiss "{}": {}', panelCopy.copy('smn.dismiss.refused', { title: '{}', reason: '{}' })],
   'background.id': ['background', 'error', 'Act on a background session', 'The session has no valid background id', '"{}" has no valid background id.'],

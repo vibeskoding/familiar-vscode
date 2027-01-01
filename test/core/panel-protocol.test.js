@@ -89,8 +89,8 @@ test('copy: fills placeholders, keeps an unfilled one, refuses an unknown key; t
 });
 
 test('copy: no trademark word and no spark shape in a string', () => {
-  // `CLAUDE.md` is the name of a file the agent reads, and "Open Claude in Terminal" and "What Claude remembers" are the reference's own labels: plain-text references (owner decision 2026-12-22); ids and keys stay free of the word.
-  for (const [key, value] of Object.entries(copy.COPY)) assert.doesNotMatch(value.replace(/CLAUDE\.md|Open Claude in Terminal|What Claude remembers/g, ''), /claude|anthropic|\u2728|sparkle/i, key);
+  // `CLAUDE.md` is the name of a file the agent reads, "Claude TUI" is the owner's name for the CLI's own screen (2027-01-02), "What Claude remembers" the reference's label: plain-text references (owner decision 2026-12-22); ids and keys stay free of the word.
+  for (const [key, value] of Object.entries(copy.COPY)) assert.doesNotMatch(value.replace(/CLAUDE\.md|Claude TUI|What Claude remembers/g, ''), /claude|anthropic|\u2728|sparkle/i, key);
 });
 
 // ---------- schemas ----------
@@ -314,4 +314,19 @@ test('parseState: a job id is kept for a session, refused for a draft or when it
 
 test('events: the new typed events keep their type', () => {
   for (const type of ['chat.started', 'session.followed', 'session.moved']) assert.ok(Object.values(protocol.EVENTS).includes(type), type);
+});
+
+test('chat width: the page asks with one of three names, and the host says one of them', () => {
+  const ask = (width) => protocol.parseInbound({ v: protocol.PROTOCOL_VERSION, type: 'panel.setWidth', width }).ok;
+  assert.deepEqual(['normal', 'wide', 'full', 'huge', true, null, undefined].map(ask), [true, true, true, false, false, false, false]);
+  assert.equal(protocol.message('panel.width', { width: 'full' }).width, 'full');
+  assert.throws(() => protocol.message('panel.width', { width: 'yes' }));
+});
+
+test('transcript.scroll: the saved line is optional, cleaned and bounded', () => {
+  const ask = (line) => protocol.parseInbound({ v: protocol.PROTOCOL_VERSION, type: 'transcript.scroll', scroll: { anchor: 1, offset: 2, stick: false, line } });
+  const line = { path: [0, 3], above: -40, height: 80 };
+  assert.deepEqual(ask({ ...line, evil: 1 }).msg.scroll.line, line);
+  assert.equal(ask({ ...line, path: Array(64).fill(0) }).ok, true);
+  for (const bad of [{ ...line, path: Array(65).fill(0) }, { ...line, path: [-1] }, { ...line, height: 0 }, { ...line, above: 1.5 }, 'x']) assert.equal(ask(bad).ok, false, JSON.stringify(bad));
 });

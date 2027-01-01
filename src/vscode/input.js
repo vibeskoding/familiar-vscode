@@ -234,7 +234,8 @@ class PanelInput {
     const size = sized ? await this.attachSize(jobId) : undefined;
     const launch = attachLaunch(plan, size, { platform: this.platform });
     if (!launch) throw new Error('the size of the session cannot be read, so it is not attached');
-    const folder = cwd && await host.isDirectoryWithin(cwd, FOLDER_CHECK_MS) ? cwd : undefined;
+    // Hidden and only an attach, which works from any folder: one VS Code would rewrite is left out, as a missing one is.
+    const folder = cwd && !ids.holdsVariable(cwd) && await host.isDirectoryWithin(cwd, FOLDER_CHECK_MS) ? cwd : undefined;
     // The watch starts right before the terminal, so the attach's own file is the first new one; it never fails the open.
     const signal = await watchAttachReady(this.configDir).catch(() => undefined);
     const terminal = vscode.window.createTerminal({

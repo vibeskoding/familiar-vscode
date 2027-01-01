@@ -71,7 +71,7 @@ test('a session that is no longer listed (deleted or stale): nothing runs, the u
     assert.deepEqual(commandsOf(t), []);
     assert.deepEqual(calls, []);
     assert.equal(messages(t, 'info').filter((m) => /no longer listed/.test(m)).length, 4);
-    // Open in Terminal looks the transcript up by id, whatever folder, and none is found here.
+    // Open Claude TUI looks the transcript up by id, whatever folder, and none is found here.
     assert.equal(messages(t, 'info').filter((m) => /was not found, so nothing was started/.test(m)).length, 1);
   } finally {
     t.cleanup();

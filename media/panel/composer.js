@@ -2612,6 +2612,8 @@
   });
   window.addEventListener('resize', () => {
     renderAll();
+    // The header's own size does not change with the column (wide chat): its narrow steps are taken here.
+    if (head.dir) layoutHeader();
     if (popKind === 'mode') placeAbove(el.mode);
     else if (popKind === 'ttl') placeAbove(el.clock);
   });

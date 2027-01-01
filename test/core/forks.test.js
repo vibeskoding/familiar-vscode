@@ -108,8 +108,8 @@ async function branched(without = []) {
   await write(2, 'P (Branch)', { marks: sid(1) });
   await write(3, 'Fork of P (Branch)', { marks: sid(1), before: [RENAMED] });
   const at = Date.now();
-  // P was used after S, and the fork was made last.
-  for (const [n, time] of [[2, at - 3000], [1, at - 2000], [3, at - 1000]]) fs.utimesSync(file(n), time / 1000, time / 1000);
+  // P was used after S, and the fork was made last. No time is before the files were made: macOS moves the time a file was made back with it.
+  for (const [n, time] of [[2, at], [1, at + 1000], [3, at + 2000]]) fs.utimesSync(file(n), time / 1000, time / 1000);
   for (const n of without) fs.rmSync(file(n));
   return { configDir, cwd, file };
 }
@@ -126,8 +126,8 @@ test('a fork of a /branch copy is a copy of that one: the original is not replac
 
 test('a /branch copy still replaces an original that was not used since', async () => {
   const w = await branched([3]);
-  const now = Date.now() / 1000;
-  fs.utimesSync(w.file(2), now, now);
+  const later = Date.now() / 1000 + 5;
+  fs.utimesSync(w.file(2), later, later);
   const rows = await new projects.ProjectsSource({ configDir: w.configDir }).list([w.cwd]);
   assert.equal(rows.find((r) => r.sessionId === sid(1)).rewoundTo, sid(2));
 });

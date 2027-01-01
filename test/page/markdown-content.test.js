@@ -237,14 +237,14 @@ test('tables: columns follow their content, no column is narrower than its longe
   }
 });
 
-test('tables: long chips wrap before anything scrolls, at 320 px they keep a readable column and scroll, and the transcript never scrolls sideways', { skip }, async () => {
+test('tables: long chips wrap before anything scrolls, where their columns would fall below about 16 characters the box scrolls, and the transcript never scrolls sideways', { skip }, async () => {
   for (const width of [900, 400, 320]) {
     const page = await open(width, 'vscode-light', TABLES);
     try {
       const m = await page.evaluate(TABLE_MEASURE);
       const wide = m.tables[1];
       assert.equal(wide.boxOverflowX, 'auto');
-      assert.equal(wide.boxScroll > wide.boxClient, width === 320, `the box scrolls only at 320 (${wide.boxScroll}, ${wide.boxClient} at ${width})`);
+      assert.equal(wide.boxScroll > wide.boxClient, width < 900, `the box scrolls only below 900 (${wide.boxScroll}, ${wide.boxClient} at ${width})`);
       assert.equal(wide.cellOverflow, 0, 'no chip is cut or overflows its cell');
       assert.ok(m.page.scroll <= m.page.client, `the transcript has no sideways scroll at ${width} (${m.page.scroll} > ${m.page.client})`);
     } finally {

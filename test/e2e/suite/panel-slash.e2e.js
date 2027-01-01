@@ -13,7 +13,7 @@ const { needs } = require('../lib/features');
 const { waitFor } = require('../lib/wait');
 
 const SEND_BOUND_MS = 25000;
-// The screen is shown in the user's own attach of the session (extension.js `showAttach`, the terminal Open in Terminal uses), not in the hidden
+// The screen is shown in the user's own attach of the session (extension.js `showAttach`, the terminal Open Claude TUI uses), not in the hidden
 // "Familiar input" one, whose size is the session's when it attached (owner report, 2026-12-25).
 const OWN_ATTACH = 'claude · ';
 const ESC = '\u001b';

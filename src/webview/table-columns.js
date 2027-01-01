@@ -44,4 +44,17 @@ function cellText(tokens) {
   return (tokens || []).map((token) => (token.tokens ? cellText(token.tokens) : token.text || '')).join('');
 }
 
-module.exports = { columnAlignment, cellText, CATEGORY_MAX };
+/** East Asian wide and emoji characters take two cells. */
+const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]|[\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/gu;
+const cellWidth = (text) => text.length + (text.match(WIDE) || []).length;
+
+/**
+ * `'long'` for a cell whose text may wrap, `''` for a short value (a date or time, or at most CATEGORY_MAX characters: a number, an id, a
+ * name of two words), which the stylesheet keeps on one line. O(characters).
+ */
+function lengthClass(text) {
+  const value = String(text || '').trim();
+  return cellWidth(value) <= CATEGORY_MAX || DATE_OR_TIME.test(value) ? '' : 'long';
+}
+
+module.exports = { columnAlignment, cellText, cellWidth, lengthClass, CATEGORY_MAX };

@@ -13,7 +13,7 @@ const TITLE = 'Release 0.1.0';
 const MOVE_HERE = 'Move to This Project';
 const MOVE_TO_FOLDER = 'Change Directory…';
 const OPEN_ITS_PROJECT = 'Open Its Project';
-const ATTACH_TO_TERMINAL = 'Open in Terminal';
+const ATTACH_TO_TERMINAL = 'Open Claude TUI';
 
 /** A window with one saved session whose folder (under the scratch folder) does not exist any more. */
 function setup(options = {}) {

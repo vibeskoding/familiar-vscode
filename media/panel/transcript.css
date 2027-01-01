@@ -1164,7 +1164,8 @@ figure.doc[data-view='source'] > .doc-preview {
 
 /* The box is as wide as the table and centred in the message. The table lays out by content (auto layout): a column never gets less than
    its longest unbreakable word, a short column keeps its natural width and the free width goes to the long-text columns. Long code,
-   paths and addresses break anywhere. A table that still does not fit gives up room in steps (table-fit.js) and then scrolls inside its box, its words whole; the transcript never scrolls sideways. */
+   paths and addresses break anywhere. A short value stays on one line and long text wraps, not below a readable width. A table that still does
+   not fit gives up room in steps (table-fit.js) and then scrolls inside its box; the transcript never scrolls sideways. */
 .table-scroll {
   max-width: 100%;
   overflow-x: auto;
@@ -1191,6 +1192,12 @@ figure.doc[data-view='source'] > .doc-preview {
   text-align: start;
   vertical-align: top;
   overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+.table :is(th, td).long {
+  min-width: var(--familiar-tx-cell-min-width);
+  white-space: normal;
 }
 
 /* A chip in a cell is inline text: it wraps with the cell, each line with its own fill, and never adds to the row's height. */
@@ -1242,14 +1249,10 @@ figure.doc[data-view='source'] > .doc-preview {
   min-width: var(--familiar-tx-cell-path-width);
 }
 
-/* The steps of a table that does not fit (table-fit.js). First tighter cells, and names break at a slash or hyphen; a word stays whole. */
+/* The steps of a table that does not fit (table-fit.js). First tighter cells. */
 .table.snug th,
 .table.snug td {
   padding-inline: var(--familiar-tx-chip-pad-x);
-}
-
-.table.snug .nb {
-  white-space: normal;
 }
 
 .table :is(.nb, .parts) :is(code.inline, .fpath, .link) {
@@ -1310,6 +1313,55 @@ figure.doc[data-view='source'] > .doc-preview {
   .table-tools > .icon-button {
     opacity: 1;
   }
+}
+
+/* The box and the fades of its edges share one cell of the grid. */
+.md .table > .table-scroll,
+.md .table::before,
+.md .table::after,
+.data-view > .data-scroll,
+.data-view::before,
+.data-view::after {
+  grid-area: 1 / 1;
+}
+
+.md .table.tools-above > .table-scroll,
+.md .table.tools-above::before,
+.md .table.tools-above::after {
+  grid-area: 2 / 1;
+}
+
+/* More columns follow past an edge (table-fit.js marks which): the table dissolves into the panel's background there, clear of the
+   scrollbars; a high-contrast theme also draws a line at that edge. */
+.table.more-start::before,
+.table.more-end::after,
+.data-view.more-start::before,
+.data-view.more-end::after {
+  content: "";
+  align-self: stretch;
+  z-index: 1;
+  width: var(--familiar-tx-table-more-width);
+  margin-block-end: var(--familiar-table-bar-block, 0px);
+  pointer-events: none;
+}
+
+.table.more-start::before,
+.data-view.more-start::before {
+  justify-self: start;
+  background: linear-gradient(to right, var(--familiar-bg), transparent);
+  border-inline-start: var(--familiar-divider-width) solid var(--familiar-table-more-border);
+}
+
+.table.more-end::after,
+.data-view.more-end::after {
+  justify-self: end;
+  margin-inline-end: var(--familiar-table-bar-inline, 0px);
+  background: linear-gradient(to left, var(--familiar-bg), transparent);
+  border-inline-end: var(--familiar-divider-width) solid var(--familiar-table-more-border);
+}
+
+.table-scroll:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
 /* "Show all rows" stays in the flow under the table. */

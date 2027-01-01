@@ -57,7 +57,7 @@ async function messages(who, report = REPORT) {
   const answer = { takenAt: Date.now(), ...normalizeReport(report) };
   const service = { load: async () => undefined, cached: () => answer, clock: Date.now, account: async () => account, refresh: async () => ({ why: '' }) };
   const session = () => [{ label: 'Model', value: 'Opus' }];
-  const terminal = () => ({ label: 'Open /usage in a terminal', run: () => undefined });
+  const terminal = () => ({ label: 'Open /usage in Claude TUI', run: () => undefined });
   const first = await usageView(service, { session, terminal });
   const done = await first.later();
   const keep = (b, action) => ({ label: b.label, action });
@@ -135,10 +135,10 @@ test('a newer body of the open view is drawn over it and keeps the focus; a view
   try {
     await page.post(loading);
     await drawn(page);
-    await page.evaluate("[...document.querySelectorAll('.cv-dialog button')].find((b) => b.textContent === 'Open /usage in a terminal').focus(), true");
+    await page.evaluate("[...document.querySelectorAll('.cv-dialog button')].find((b) => b.textContent === 'Open /usage in Claude TUI').focus(), true");
     await page.post(usage);
     await page.waitFor("document.getElementById('cv-note').textContent === 'Checked just now'", { what: 'the newer body' });
-    assert.equal(await page.evaluate('document.activeElement.textContent'), 'Open /usage in a terminal');
+    assert.equal(await page.evaluate('document.activeElement.textContent'), 'Open /usage in Claude TUI');
     await page.post(loading);
     for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await page.frames();

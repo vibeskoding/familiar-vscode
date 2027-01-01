@@ -41,7 +41,7 @@ Claude Code writes nothing down when you rewind, so Familiar reads it from the s
 
 ## Rewind, card buttons or the live reply are off
 
-With a Claude Code CLI version that Familiar has not verified, a notice says once per version which features are off: Rewind, the card buttons that type into a waiting session, and the line-by-line reply (Linux and macOS). The CLI updates itself, so check `claude --version` against [SUPPORT.md](../SUPPORT.md#what-is-supported). Use **Open in Terminal** meanwhile.
+With a Claude Code CLI version that Familiar has not verified, a notice says once per version which features are off: Rewind, the card buttons that type into a waiting session, and the line-by-line reply (Linux and macOS). The CLI updates itself, so check `claude --version` against [SUPPORT.md](../SUPPORT.md#what-is-supported). Use **Open Claude TUI** meanwhile.
 
 ## No "needs input" notice in this window
 
@@ -62,12 +62,12 @@ That panel only resumes sessions of the folder open in its window, and cannot op
 To keep using the Claude Code panel:
 
 - Turn on `familiar.officialPanel.enabled`, then run **Familiar: Retry in Chat Panel** from the session's context menu (it shows once that panel has refused the session).
-- Or use **Open in Terminal**.
+- Or use **Open Claude TUI**.
 - For a session of another folder, use **Move to This Project**, or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
 
 ## "already runs" when I open a chat in the chat panel or a terminal
 
-Open in Familiar's own panel never says this: a session held by a terminal or another program opens read-only. The notice comes from **Retry in Chat Panel** and **Open in Terminal**.
+Open in Familiar's own panel never says this: a session held by a terminal or another program opens read-only. The notice comes from **Retry in Chat Panel** and **Open Claude TUI**.
 
 `"<name>" already runs (pid N) in a terminal or in a window Familiar cannot identify, so it is not opened a second time`: the chat has a live process that is not in this window's chat panel and not in a window Familiar recognises. A second process on the same conversation would fork it, so Familiar starts nothing.
 
@@ -81,7 +81,7 @@ Open in Familiar's own panel never says this: a session held by a terminal or an
 - "is open in a chat panel": close the chat tab of that session in this or the other window, then move it.
 - "is running in a terminal": close the terminal session, then move it.
 - A running background session asks before it is stopped; declining leaves it as it was. A session that is working or still has background tasks running is not stopped by a click, Move or Stop All: it stays alive (attached in a terminal) and is skipped and counted.
-- "is waiting for you to approve the folder": Claude Code asks to trust the new folder. Use **Open in Terminal** and approve.
+- "is waiting for you to approve the folder": Claude Code asks to trust the new folder. Use **Open Claude TUI** and approve.
 - "/cd failed": Claude Code refused (for example the target already has that session). Its message is shown; nothing was changed.
 - "did not move within 20 s": Claude Code did not list the session in the new folder in time. Check `claude agents` in a terminal.
 
@@ -115,7 +115,7 @@ Familiar reads only regular transcript files, and does not follow a link for the
 
 ## Restricted Mode
 
-In an untrusted workspace, listing, search and opening in the chat panel work. Familiar still runs the `claude` CLI, with your home folder as working folder, for the listing, the version check at startup (`claude --version`), Stop, Kill, Dismiss and Delete. Disabled: New Session, New Session in Folder, Open in Terminal, Send to Background, Rename, Restart, Show Recent Output, Open Agent View, `familiar.keepOnClose` and requests from other windows. `familiar.claudePath` is not applied from workspace settings. Trust the workspace (Manage Workspace Trust) to enable everything.
+In an untrusted workspace, listing, search and opening in the chat panel work. Familiar still runs the `claude` CLI, with your home folder as working folder, for the listing, the version check at startup (`claude --version`), Stop, Kill, Dismiss and Delete. Disabled: New Session, New Session in Folder, Open Claude TUI, Send to Background, Rename, Restart, Show Recent Output, Open Agent View, `familiar.keepOnClose` and requests from other windows. `familiar.claudePath` is not applied from workspace settings. Trust the workspace (Manage Workspace Trust) to enable everything.
 
 ## Search uses too much memory
 

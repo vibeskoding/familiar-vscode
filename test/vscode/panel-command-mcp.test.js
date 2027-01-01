@@ -106,7 +106,7 @@ test('/mcp: Remove and Add run the CLI with argument arrays after the confirmati
   }
 });
 
-test('/mcp in an untrusted folder: user servers only, no action, no Add; Manage in a terminal stays', async () => {
+test('/mcp in an untrusted folder: user servers only, no action, no Add; Manage in Claude TUI stays', async () => {
   const s = setup({ trusted: false });
   try {
     fs.writeFileSync(path.join(s.configDir, '.claude.json'), JSON.stringify({ mcpServers: { files: { command: 'npx' } } }));
@@ -114,7 +114,7 @@ test('/mcp in an untrusted folder: user servers only, no action, no Add; Manage 
     await s.commands.run(s.entry, 'mcp');
     const v = s.view();
     assert.deepEqual(v.sections[0].rows.map((r) => [r.label, r.action]), [['files', undefined]]);
-    assert.deepEqual(v.buttons.map((b) => b.label), ['Manage in a terminal']);
+    assert.deepEqual(v.buttons.map((b) => b.label), ['Manage in Claude TUI']);
   } finally {
     s.done();
   }

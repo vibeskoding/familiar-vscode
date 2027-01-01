@@ -473,6 +473,15 @@ body.vscode-high-contrast :is(.bubble, .agt-prompt, .agt-trace-prompt) {
   color: var(--familiar-text-strong);
 }
 
+/* The width of the chat (the session menu, setting familiar.chatWidth): the one column of header, transcript and composer. */
+:root[data-width="wide"] {
+  --familiar-column-max: var(--familiar-column-wide);
+}
+
+:root[data-width="full"] {
+  --familiar-column-max: 100%;
+}
+
 /* Diff pill (LC-015 to LC-019). */
 .pill {
   flex: none;
@@ -1347,6 +1356,17 @@ code {
 
 .smn-key[hidden] {
   display: none;
+}
+
+/* The check at the end of a width row. */
+.smn-check {
+  float: inline-end;
+  height: var(--familiar-tx-body-line);
+  margin-inline-start: var(--familiar-ui-row-pad-x);
+}
+
+.smn-item[aria-checked="false"] .smn-check {
+  visibility: hidden;
 }
 
 .smn-item[aria-disabled="true"] {

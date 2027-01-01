@@ -163,6 +163,7 @@ module.exports = {
   'chat-index': require('./chat-index'),
   'chat-read': require('./chat-read'),
   'chat-text': require('./chat-text'),
+  'chat-width': require('./chat-width'),
   'chat-wire': require('./chat-wire'),
   'client-store': require('./client-store'),
   'copy-privacy': require('./copy-privacy'),

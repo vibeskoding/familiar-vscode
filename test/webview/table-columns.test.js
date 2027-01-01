@@ -50,11 +50,11 @@ test('a long adversarial cell is classified in linear time', () => {
 test('the renderer marks each cell; an alignment written in the Markdown wins, over the centred header too', () => {
   const render = createRenderer((key) => key);
   const html = render('| n | state | text | forced |\n|---|---|---|:--|\n| 1 | **ok** | `a` long prose here | 5 |');
-  const aligns = [...html.matchAll(/<(t[hd])(?: class="align-(\w+)")?>/g)].map((m) => `${m[1]}:${m[2] || ''}`);
-  assert.deepEqual(aligns, ['th:center', 'th:center', 'th:center', 'th:left', 'td:right', 'td:center', 'td:', 'td:left']);
+  const classes = [...html.matchAll(/<(t[hd])(?: class="([\w -]+)")?>/g)].map((m) => `${m[1]}:${(m[2] || '').replace('align-', '')}`);
+  assert.deepEqual(classes, ['th:center', 'th:center', 'th:center', 'th:left', 'td:right', 'td:center', 'td:long', 'td:left'], 'only the prose cell may wrap');
   assert.match(html, /<span class="nb"><code class="inline">a<\/code><\/span>/, 'a short chip stays whole');
   assert.doesNotMatch(render('`a`'), /class="nb"/, 'only in cells');
-  assert.match(render(`| a |\n|---|\n| \`${'x'.repeat(25)}\` |`), /<td><code class="inline">/, 'a long chip may break');
+  assert.match(render(`| a |\n|---|\n| \`${'x'.repeat(25)}\` |`), /<td class="long"><code class="inline">/, 'a long chip may break');
   assert.match(render('| a |\n|---|\n| `src/webview/a.js` |'), /<td><span class="nb"><code class="inline">src\/<wbr>webview\/<wbr>a\.js</, 'so does a short path; it may break after a slash');
-  assert.match(render('| a |\n|---|\n| `src/webview/renderers/data.js` |'), /<td><span class="parts"><code class="inline">/, 'a long path breaks between its parts');
+  assert.match(render('| a |\n|---|\n| `src/webview/renderers/data.js` |'), /<td class="long"><span class="parts"><code class="inline">/, 'a long path breaks between its parts');
 });

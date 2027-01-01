@@ -4,7 +4,7 @@
 // decides (a table header or delimiter row, the top of a box, a code fence) is held for at most HOLD_MS and then shown as it is, so no text is
 // ever lost. Cells are text nodes only (no markup). Time per update: O(length of the preview) to read it, and only changed nodes are written.
 const { h } = require('./dom');
-const { columnAlignment } = require('./table-columns');
+const { columnAlignment, lengthClass } = require('./table-columns');
 
 /** How long an undecided last line stays hidden. Below the host's own hold (panel-stream.js), so it shows before the preview is cleared. */
 const HOLD_MS = 1000;
@@ -122,8 +122,8 @@ function patchRow(row, tag, values, aligns) {
   values.forEach((value, i) => {
     const cell = row.children[i] || row.appendChild(h(tag));
     if (cell.textContent !== value) cell.textContent = value;
-    const align = aligns[i] ? `align-${aligns[i]}` : '';
-    if (cell.className !== align) cell.className = align;
+    const classes = [aligns[i] && `align-${aligns[i]}`, lengthClass(value)].filter(Boolean).join(' ');
+    if (cell.className !== classes) cell.className = classes;
   });
   while (row.children.length > values.length) row.lastChild.remove();
 }

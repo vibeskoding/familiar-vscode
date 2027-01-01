@@ -29,6 +29,8 @@ const HELD = job(3, 'Wait for the turn');
 const UNREAD = job(4, 'A screen with no mode');
 // Familiar reads no screen on Windows: there the switch is the blind step.
 const READABLE = process.platform !== 'win32';
+/** Registers a test of what only a readable screen allows (the Node 20 runner of VS Code 1.94 takes no `skip` on a single test). */
+const itReadable = READABLE ? it : () => undefined;
 
 describe('Chat panel: the mode picker (E4)', needs('e2', 'e3', 'e4'), () => {
   let page;
@@ -99,7 +101,7 @@ describe('Chat panel: the mode picker (E4)', needs('e2', 'e3', 'e4'), () => {
     return page.wait('what the user is told', (d) => /mode change sent|mode is not known yet/i.test(d.body.innerText));
   });
 
-  it('a switch through a looser mode is refused while a turn runs and made once it is over, with agents below the status line', { skip: !READABLE }, async () => {
+  itReadable('a switch through a looser mode is refused while a turn runs and made once it is over, with agents below the status line', async () => {
     await openInMode(HELD, ['acceptEdits'], 'Edit freely', { agentTree: 2 });
     session.setAgent(HELD.id, { state: 'working', status: 'busy' });
     await pick('Ask first');
@@ -112,7 +114,7 @@ describe('Chat panel: the mode picker (E4)', needs('e2', 'e3', 'e4'), () => {
     assert.equal(await question(), undefined, 'nothing was asked');
   });
 
-  it('a screen that says no mode gets no press: the user is told', { skip: !READABLE }, async () => {
+  itReadable('a screen that says no mode gets no press: the user is told', async () => {
     await openInMode(UNREAD, ['default'], 'Ask first', null);
     await pick('Edit freely');
     await page.wait('what the user is told', (d) => d.body.innerText.includes('The mode could not be read from the session. Try again'));

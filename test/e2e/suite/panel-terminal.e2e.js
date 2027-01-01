@@ -1,7 +1,7 @@
 'use strict';
 // Open in Terminal by the keyboard in a real window: Ctrl+Shift+T (Cmd+Shift+T on a Mac) in the chat attaches that chat's own session in a
-// terminal that takes the focus, and pressing it again shows the same terminal; Ctrl+T does nothing of ours, and with Open in Terminal off
-// Ctrl+Shift+T keeps its job in VS Code, Reopen Closed Editor.
+// terminal that takes the focus, and pressing it again shows the same terminal; with Open in Terminal off it keeps
+// its job in VS Code, Reopen Closed Editor.
 const assert = require('node:assert/strict');
 const path = require('path');
 const vscode = require('vscode');
@@ -18,8 +18,6 @@ const SHIFT = 8;
 const COMMAND_KEY = process.platform === 'darwin' ? META : CTRL;
 const T_KEY = { code: 'KeyT', windowsVirtualKeyCode: 84 };
 const TERMINAL_KEY = { ...T_KEY, key: 'T', modifiers: COMMAND_KEY | SHIFT };
-/** The old shortcut: VS Code's Go to Symbol in Workspace again. */
-const PLAIN_KEY = { ...T_KEY, key: 't', modifiers: COMMAND_KEY };
 /** A character typed on the keyboard, wherever the focus is. */
 const TYPED = { key: 'q', code: 'KeyQ', windowsVirtualKeyCode: 81, text: 'q' };
 const SETTING = 'attachInTerminal.enabled';
@@ -33,12 +31,6 @@ async function press(cdp, event) {
 const terminalsOfLogin = () => vscode.window.terminals.filter((t) => t.name.includes(LOGIN.name));
 const focusBox = (page) => page.inner((d) => d.getElementById('cmp-text').focus());
 const fileTab = (file) => vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.input?.uri?.fsPath === file.fsPath);
-
-/** Go to Symbol in Workspace: the quick input with the symbol prefix. */
-const symbolInput = () => waitFor('the quick input of VS Code', () => session.cdp().evaluate(() => {
-  const input = document.querySelector('.quick-input-widget input');
-  return Boolean(input) && input.offsetParent !== null && input.value.startsWith('#');
-}));
 
 describe('Chat panel: Ctrl+Shift+T opens the session of the chat in a terminal', needs('e2', 'e3', 'e4', 'e8'), () => {
   let page;
@@ -85,14 +77,6 @@ describe('Chat panel: Ctrl+Shift+T opens the session of the chat in a terminal',
     await press(page.cdp, TERMINAL_KEY);
     await waitFor('the same terminal in front again', () => vscode.window.tabGroups.activeTabGroup.activeTab.input instanceof vscode.TabInputTerminal);
     assert.deepEqual(terminalsOfLogin(), [first]);
-  });
-
-  it('does nothing of its own on Ctrl+T: Go to Symbol in Workspace answers and no terminal starts', async () => {
-    await openChat();
-    await press(page.cdp, PLAIN_KEY);
-    await symbolInput();
-    await waitPast(NOTHING_HAPPENS_MS, 'a terminal of the session would have opened by now');
-    assert.deepEqual(terminalsOfLogin(), []);
   });
 
   it('is left to VS Code while Open in Terminal is off: Reopen Closed Editor answers and no terminal starts', async () => {

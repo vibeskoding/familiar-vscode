@@ -2,7 +2,7 @@
 // The two stand-ins that let the end-to-end suite run in the extension host of VS Code 1.94 (Node 20.16: no global WebSocket, no
 // `run({ isolation: 'none' })`): test/e2e/lib/websocket.js and test/e2e/lib/node20-runner.js. These are unit tests of the harness,
 // run by `npm test` on the current Node; the suite itself runs on 1.94 in the end-to-end job.
-const { describe, it, after } = require('node:test');
+const { describe, it, test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -466,3 +466,11 @@ describe('Node 20 runner: errors nobody handles', () => {
   });
 });
 
+test('no suite gives a single test an option the Node 20 runner lacks: it refuses the whole file on VS Code 1.94', () => {
+  const suites = path.join(__dirname, 'suite');
+  for (const name of fs.readdirSync(suites).filter((f) => f.endsWith('.js'))) {
+    const text = fs.readFileSync(path.join(suites, name), 'utf8');
+    const found = /^\s*it\(.*,\s*\{[^}]*\b(?:skip|only|todo|concurrency|signal|plan)\b[^}]*\},\s*(?:async\s*)?\(/m.exec(text);
+    assert.equal(found, null, `${name}: ${found && found[0].trim()}`);
+  }
+});

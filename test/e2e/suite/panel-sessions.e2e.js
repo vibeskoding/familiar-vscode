@@ -95,9 +95,12 @@ describe('Chat panel: History, New session and following a session (E7)', needs(
 
     it('moves the highlight with the arrow keys and scrolls to the highlighted message on Enter, in the same tab', async () => {
       await openHistory();
-      assert.equal(await page.inner((d) => d.getElementById('history-search').getAttribute('aria-activedescendant')), 'history-option-0', 'the first row is highlighted');
+      const marked = () => page.inner((d) => d.getElementById('history-search').getAttribute('aria-activedescendant'));
+      assert.equal(await marked(), null, 'no row is highlighted just because the popover opened');
       await searchKey(page, 'ArrowDown');
-      assert.equal(await page.inner((d) => d.getElementById('history-search').getAttribute('aria-activedescendant')), 'history-option-1');
+      assert.equal(await marked(), 'history-option-0');
+      await searchKey(page, 'ArrowDown');
+      assert.equal(await marked(), 'history-option-1');
       assert.equal(await searchKey(page, 'Enter'), false, 'Enter is handled by the popover');
       await waitFor('the popover to close', async () => !(await popOpen(page)));
       await page.wait('the older prompt to be highlighted', (d) => {

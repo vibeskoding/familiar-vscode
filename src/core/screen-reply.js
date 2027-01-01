@@ -49,7 +49,7 @@ const MAX_BAND_ROWS = 60;
 /** The rows of the conversation begin with a marker in column 0 or stand this far in. */
 const REPLY_INDENT = 2;
 /** The row the CLI draws under a reply, while it works and after it. No band has the conversation under it. */
-const STATUS_ROW = /^[✢✳✶✻✽] /;
+const STATUS_ROW = /^[·✢✳✶✻✽*] /;
 const DIALOG = /Do you want to |Esc to cancel|Enter to select|❯ \d\. /;
 /** Rows of the same block that are not words of the reply: a list item, a quote, a fence, a table. A wrapped line is not joined onto them. */
 const NO_JOIN = /^\s*(?:[-*+] |\d{1,3}[.)] |[│┌├└╭╰|>])/;
@@ -348,4 +348,4 @@ function parseReply(rows, width, previous, textWidth = width) {
   return text ? { lines, text, held: restored.held } : null;
 }
 
-module.exports = { readScreen, PANE_ROWS, inputBoxTop, aboveBand, MAX_BAND_ROWS, parseReply, parseStatus, tokenCount };
+module.exports = { readScreen, PANE_ROWS, REPLY_INDENT, inputBoxTop, aboveBand, MAX_BAND_ROWS, parseReply, parseStatus, tokenCount };

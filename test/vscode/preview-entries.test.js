@@ -1,5 +1,5 @@
 'use strict';
-// What the viewer of a chat lists (core/preview-entries.js): the entries of each kind of fact, one identity at its newest place, and the
+// What the viewer of a chat lists (vscode/preview-entries.js): the entries of each kind of fact, one identity at its newest place, and the
 // facts themselves as the transcript gives them.
 const test = require('node:test');
 const assert = require('node:assert/strict');

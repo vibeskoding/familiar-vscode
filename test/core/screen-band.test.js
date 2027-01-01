@@ -149,7 +149,10 @@ test('a mod may set its first row in: by one column, or further with the mark th
   assert.equal((await bandAt(row(5, '[-]'), '  a row'))[1], 0, 'a mark in the colour of the words is not the CLI\'s');
   assert.equal((await bandAt(row(5, f.fg(f.CORAL, '[-]')), '  a row'))[1], 0);
   assert.equal((await bandAt(`  ${f.fg(f.GREY, `${'x'.repeat(width - 6)} [-]`)}`))[1], 0, 'nor is one that follows words');
-  assert.equal((await bandAt(row(5, own), '  a row', f.status()))[1], 0, 'a row with the status of the turn under it is the conversation\'s');
+  for (const status of ['✻ Worked for 3s', '· Thinking… (3s · ↓ 9 tokens)', '* Thinking… (3s · ↓ 9 tokens)']) assert.equal((await bandAt(row(5, own), '  a row', status))[1], 0, 'a row with the status of the turn under it is the conversation\'s');
+  const rewoundUnder = async (indent) => readRewound(await rowsOf([f.prompt('one'), ...REPLY, '', row(indent, own), ...foot.map((line) => (line.startsWith('❯') ? '❯ one' : line))], width));
+  assert.equal((await rewoundUnder(1)).box, 'one');
+  assert.equal(await rewoundUnder(4), undefined, 'a rewind is not told from rows that are not certain');
 });
 
 test('with no band, a row of the CLI that ends with the mark at the right edge cuts nothing: a prompt, a shell line, a reply row', async () => {

@@ -323,6 +323,7 @@ test('a panel hidden in the terminal says so, with the keys the CLI names; only 
   const notice = '1% until auto-compact · ✘ Auto-update failed · Run claude doctor';
   assert.match((await shown(f.fg(f.GREY, row), notice.padStart(WIDTH - 1))).join(), /Press Ctrl\+X Ctrl\+A/);
   assert.deepEqual(await shown(head('a mod'), 'its row', 'Checking for updates… ✘ Auto-update failed'.padStart(WIDTH - 1)), await shown(head('a mod'), 'its row'));
+  assert.match((await shown(head('a mod'), '  1% until auto-compact, says the mod')).join(), /says the mod/, 'a row of the plugin that does not end at the edge stays');
   for (const other of [row, `  ${f.fg(f.GREY, row)}`, f.fg(f.GREY, `${row} <b>now</b>`), f.fg(f.GREY, 'plugin panel hidden')]) assert.equal(await shown(other), null, other);
   assert.match((await shown(head('log'), 'the plugin panel hidden by a rule')).join(), /hidden by a rule/);
 });

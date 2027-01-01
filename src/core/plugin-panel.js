@@ -16,7 +16,11 @@ const MARK = '[-]';
 /** What the CLI says in the band's place, in its secondary colour, when the panel was hidden in the terminal (2.1.357), with the keys that show it. */
 const HIDDEN = /^▸ plugin panel hidden(?: · ((?:[a-z]+\+)+\S+(?: (?:[a-z]+\+)+\S+)?) or click to show)?$/;
 /** Lines the CLI itself sets between the band and the box. Only these are left out: anything else under a plugin's rows is the plugin's. */
-const CLI_NOTICE = /^\s*⚠\s.*(?:claude\.ai|ANTHROPIC_)|tmux focus-events off|^\s{2,}.*(?:\d% until auto-compact|Checking for updates…|✘ Auto-update failed)/;
+const CLI_NOTICE = /^\s*⚠\s.*(?:claude\.ai|ANTHROPIC_)|tmux focus-events off/;
+/** The notices it sets at the right edge. */
+const EDGE_NOTICE = /\d% until auto-compact|Checking for updates…|✘ Auto-update failed/;
+/** Such a row ends this near the edge at least: the emulator counts an emoji one column narrower than the CLI. */
+const NOTICE_EDGE = 4;
 const MAX_SUMMARY_CHARS = 400;
 /** The time a band may take to understand; past it the whole band is shown as drawn. */
 const BUDGET_MS = 20;
@@ -615,9 +619,12 @@ function briefOf(blocks, text) {
   return { ...(percent === undefined ? {} : { percent }), counts: total?.counts || [], text };
 }
 
+/** True for a row of the CLI's own, `width` being that of the input box. */
+const isNotice = ({ text }, width) => CLI_NOTICE.test(text) || (text.startsWith('  ') && text.length >= width - NOTICE_EDGE && EDGE_NOTICE.test(text));
+
 /** The panel that says the terminal hides it, or null when the row above the input box (rule `box`) does not: no band can be read then. */
 function hiddenIn(rows, box) {
-  const row = rows.slice(0, box).findLast(({ text }) => text && !CLI_NOTICE.test(text));
+  const row = rows.slice(0, box).findLast((above) => above.text && !isNotice(above, rows[box].text.length));
   const [said, keys] = (row && row.tone === 'grey' && HIDDEN.exec(row.text)) || [];
   if (!said) return null;
   const named = keys && keys.replace(/(^|[+ ])([a-z])/g, (_, before, letter) => before + letter.toUpperCase());
@@ -632,7 +639,7 @@ function bandOf(rows, term, top, box) {
     const text = y === top && rows[y].text.endsWith(MARK) ? rows[y].text.slice(0, -MARK.length).trimEnd() : rows[y].text;
     lines.push({ text, ...styledRow(term, y, text) });
   }
-  while (lines.length && (!lines[lines.length - 1].text || CLI_NOTICE.test(lines[lines.length - 1].text))) lines.pop();
+  while (lines.length && (!lines[lines.length - 1].text || isNotice(lines[lines.length - 1], rows[box].text.length))) lines.pop();
   return lines;
 }
 

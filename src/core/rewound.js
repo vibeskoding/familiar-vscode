@@ -9,7 +9,7 @@ const { boxText, boxHolds } = require('./prompt-box');
 const { typedText } = require('./message-images');
 const { fold, wordsOf, holdsWords } = require('./reply-match');
 const { E } = require('./transcript-index');
-const { aboveBand } = require('./screen-reply');
+const { aboveBand, REPLY_INDENT } = require('./screen-reply');
 
 const PROMPT = '❯';
 const RULE = /^─{10,}/;
@@ -62,13 +62,16 @@ function messagesIn(rows) {
 /**
  * What the screen `rows` (screen-reply.js) shows: `{ box, prompts, reply, whole }`: the text in the prompt box, the messages above it newest first, the
  * text under the newest of them, and whether the conversation is on the screen from its start. `{ box: '' }` when the box is empty or holds a recalled
- * message; undefined while no box shows (a dialog is open). O(rows).
+ * message; undefined while no box shows (a dialog is open), or under a band that begins where a reply's rows stand: what is above it is not certain. O(rows).
  */
 function readRewound(rows) {
   if (rows.some((row) => RECALL_RULE.test(row.text))) return { box: '' };
   const box = boxText(rows);
   if (!box) return box === undefined ? undefined : { box: '' };
-  const above = rows.slice(0, aboveBand(rows, boxTop(rows)));
+  const top = boxTop(rows);
+  const end = aboveBand(rows, top);
+  if (end !== top && rows[end].indent >= REPLY_INDENT) return undefined;
+  const above = rows.slice(0, end);
   const { prompts, after } = messagesIn(above);
   return { box, prompts, reply: above.slice(after).map((row) => row.text).join('\n'), whole: above.some((row) => BANNER.test(row.text)) };
 }

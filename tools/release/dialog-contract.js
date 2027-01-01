@@ -177,7 +177,7 @@ async function keepScreen({ kind, version, call, screen, sessionId }) {
   // No frame is an answer, so the look lasts as long as the reader's own and the last frame is kept.
   await screen(sessionId, () => (shown) => { rows = shown; });
   const file = path.join(BASE, `${kind}-${version}-${process.pid}.screen.txt`);
-  fs.writeFileSync(file, `${JSON.stringify({ name: call.name, input: call.input })}\n\n${(rows || ['no screen']).join('\n')}\n`);
+  fs.writeFileSync(file, `${JSON.stringify({ name: call.name, input: call.input })}\n\n${(rows || [{ text: 'no screen' }]).map((row) => row.text).join('\n')}\n`);
   return path.relative(ROOT, file);
 }
 

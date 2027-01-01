@@ -61,9 +61,9 @@ function hookAllowed(records, { mode, since = 0, ours = [] }) {
 /**
  * The one step Shift+Tab may take now, or why none: `{ ok: true, next, needsConfirm }` or `{ ok: false, reason }` with `unknown` (the mode is not
  * known: nothing is pressed), `far` (`target` is not the next mode: modes change one step at a time) or `same`. `needsConfirm`: the step can end
- * in Bypass, so the host asks first. That is every step of a session that has Bypass: `current` is what the transcript said last, the session
- * may be in another mode by now (Plan, before Bypass). Nothing is ever pressed twice from one reading: after a press the mode is unknown until
- * a prompt shows it. O(modes).
+ * in Bypass, so the host asks first: it leaves Plan, whose next mode may be Bypass whether or not the session was seen in it; or Bypass is
+ * known among the session's modes, and `current` is only what the transcript said last, so the session may stand right before it by now.
+ * Nothing is ever pressed twice from one reading: after a press the mode is unknown until a prompt shows it. O(modes).
  */
 function modeStep({ modes, current, target }) {
   const at = modes.indexOf(current);
@@ -71,7 +71,7 @@ function modeStep({ modes, current, target }) {
   const next = modes[(at + 1) % modes.length];
   if (target === current) return { ok: false, reason: 'same' };
   if (target !== next) return { ok: false, reason: 'far', next };
-  return { ok: true, next, needsConfirm: modes.includes(BYPASS) };
+  return { ok: true, next, needsConfirm: current === 'plan' || modes.includes(BYPASS) };
 }
 
 /** What the page needs to offer the step: `{ modeNext }`, null while the mode is unknown. */

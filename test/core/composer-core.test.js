@@ -187,7 +187,7 @@ test('sessionPayload: working keeps the clock (decision D-clock); no row means n
   assert.equal(sessionInfo.sessionPayload({ row: undefined, records: [], nowMs: T0, extensionVersion: '' }).tokens, null);
 });
 
-test('modeStep: one step along the order of the CLI, from a known mode only; every step of a session with Bypass needs the confirmation, no other', () => {
+test('modeStep: one step along the order of the CLI, from a known mode only; leaving Plan and every step of a session with Bypass need the confirmation', () => {
   const ring = composer.MODES;
   assert.deepEqual(ring, ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto'], 'the order observed on the screen, 2026-12-22');
   const modes = ['default', 'acceptEdits', 'plan', 'auto'];
@@ -195,7 +195,7 @@ test('modeStep: one step along the order of the CLI, from a known mode only; eve
   assert.deepEqual(sessionInfo.modeStep({ modes, current: 'auto', target: 'default' }), { ok: true, next: 'default', needsConfirm: false }, 'it wraps');
   assert.deepEqual(sessionInfo.modeStep({ modes, current: 'default', target: 'plan' }), { ok: false, reason: 'far', next: 'acceptEdits' });
   assert.deepEqual(sessionInfo.modeStep({ modes, current: 'default', target: 'default' }), { ok: false, reason: 'same' });
-  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'plan', target: 'auto' }), { ok: true, next: 'auto', needsConfirm: false }, 'this session cannot enter Bypass');
+  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'plan', target: 'auto' }), { ok: true, next: 'auto', needsConfirm: true }, 'out of Plan, whether or not Bypass was seen');
   for (const current of [null, undefined, '', 'unknown', 'constructor']) assert.deepEqual(sessionInfo.modeStep({ modes, current, target: 'default' }), { ok: false, reason: 'unknown' }, String(current));
   const withBypass = sessionInfo.modesOf('bypassPermissions');
   assert.deepEqual(sessionInfo.modeStep({ modes: withBypass, current: 'plan', target: 'bypassPermissions' }), { ok: true, next: 'bypassPermissions', needsConfirm: true });

@@ -451,8 +451,8 @@ test('mode: a step that cannot end in Bypass is pressed at once with no question
   }
 });
 
-for (const [from, target] of [['default', 'acceptEdits'], ['acceptEdits', 'plan'], ['plan', 'auto'], ['auto', 'default']]) {
-  test(`mode: the blind step from ${from} to ${target} asks nothing in a session that cannot enter Bypass`, async () => {
+for (const [from, target] of [['default', 'acceptEdits'], ['acceptEdits', 'plan'], ['auto', 'default']]) {
+  test(`mode: the blind step from ${from} to ${target} asks nothing in a session never seen in Bypass`, async () => {
     const input = inMode(from);
     const { t, panel } = await open({ input });
     try {
@@ -559,9 +559,16 @@ for (const [what, session, presses] of TO_BYPASS) {
   });
 }
 
-for (const [from, target, name] of [['default', 'acceptEdits', 'Edit freely'], ['acceptEdits', 'plan', 'Plan only'], [BYPASS, 'auto', 'Auto'], ['auto', 'default', 'Ask first']]) {
-  test(`mode: in a session with Bypass the blind step from ${from} to ${target} asks too, and says the next mode may be Bypass`, async () => {
-    const input = inMode(from, BYPASS);
+const ASKED_STEPS = [
+  ['out of Plan, never seen in Bypass', 'plan', [], 'auto', 'Auto'],
+  ['from Ask first in a session with Bypass', 'default', [BYPASS], 'acceptEdits', 'Edit freely'],
+  ['from Edit freely in a session with Bypass', 'acceptEdits', [BYPASS], 'plan', 'Plan only'],
+  ['from Bypass', BYPASS, [], 'auto', 'Auto'],
+  ['from Auto in a session with Bypass', 'auto', [BYPASS], 'default', 'Ask first'],
+];
+for (const [what, from, before, target, name] of ASKED_STEPS) {
+  test(`mode: the blind step ${what} is asked, and says the next mode may be Bypass`, async () => {
+    const input = inMode(from, ...before);
     const { t, panel } = await open({ input });
     try {
       mode(t, panel, target);

@@ -809,12 +809,7 @@ body.vscode-high-contrast-light .crd-btn {
   max-height: var(--familiar-crd-plan-room);
 }
 
-/* A plan that waits gets more of the panel than another request, so its answers are on screen in a narrow or a short one: while it waits the
-   dock may take everything under the header (panel.css keeps a strip of the transcript otherwise). */
-.dock:has(.crd-card[data-kind="plan"]) {
-  max-height: calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)));
-}
-
+/* A plan that waits gets more of the list than another request (the dock that holds it: panel.css). */
 .crd-list:has(> .crd-card[data-kind="plan"]),
 .crd-list:not([data-flow]) > .crd-card[data-kind="plan"] {
   max-height: var(--familiar-crd-plan-room);

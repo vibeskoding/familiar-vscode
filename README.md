@@ -27,6 +27,7 @@
 | "Which one is waiting for me?" | A colour for every state, and one notice per wait when a session needs input. |
 | "I fell behind and don't know what to decide." | The **Decisions** button lists open questions; answer with one click.\*\* |
 | "Where was that conversation?" | Search inside every transcript, not just titles. |
+| "What did that picture or page look like?" | Open it in one viewer tab, then **Previous** and **Next** step through everything in the chat that can be drawn. An HTML page has a phone and a desktop view. |
 
 \* On Linux and macOS, sessions started from the panel or in a terminal of this editor, and requests already waiting, show cards out of the box. The shield button in the panel header says what is watched. A hook of your own can answer first; then [no card shows](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/faq.md).
 \*\* For replies that carry a [decision digest](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md#settings).

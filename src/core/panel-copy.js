@@ -367,15 +367,19 @@ const COPY = Object.freeze({
   'prv.sourceOnly': 'This type is shown as source only.',
   'prv.gone': 'The file is no longer there. This is its last content.',
   // The separate image viewer (an editor tab beside the chat; it reuses the diagram panel's controls and their strings).
-  'imv.title': 'Image {n} of {count}',
-  'imv.title.one': 'Image',
-  'imv.prev': 'Previous image',
-  'imv.next': 'Next image',
-  'imv.counter': '{n} of {count}',
-  'imv.stage': 'Image. Drag to pan, Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%, left and right for the other images, Escape to close.',
-  'imv.missing': 'This image cannot be shown. Its file could not be read; it may have been deleted or cleaned up.',
-  'imv.error': 'The image could not be shown.',
-  'imv.loading': 'Loading the image…',
+  'prv.image': 'Image',
+  'prv.prev': 'Previous',
+  'prv.next': 'Next',
+  'prv.counter': '{n} / {count}',
+  'prv.counterName': '{n} of {count}',
+  'prv.message': 'Show in chat',
+  'prv.desktop': 'Desktop view',
+  'prv.more': 'More actions',
+  'prv.zoomLevel': '{n}%, actual size',
+  'prv.outside': '{name} is outside the project.',
+  'prv.missing': '{name}: not found',
+  'prv.unreadable': '{name} cannot be shown.',
+  'prv.imageGone': 'This image cannot be shown. Its file could not be read; it may have been deleted or cleaned up.',
   'code.mermaid.aria': 'Diagram',
   'tool.sum.read': 'Read {n} file(s)',
   'tool.sum.edit': 'Edited {n} file(s)',
@@ -575,19 +579,14 @@ function transcriptCopy() {
 
 /** The strings of the preview panel: the zoom strings, its own, and every format's (`render.`, `code.`). The tab title is read by the host only. */
 function previewCopy() {
-  const keep = (key) => IMAGE_VIEWER_SHARED.includes(key) || (['prv.', 'render.', 'code.', 'tbl.', 'trn.copy', 'trn.copied', 'link.copy.'].some((p) => key.startsWith(p)) && key !== 'prv.title');
+  const keep = (key) => VIEWER_ZOOM.includes(key) || (['prv.', 'render.', 'code.', 'tbl.', 'trn.copy', 'trn.copied', 'link.copy.'].some((p) => key.startsWith(p)) && key !== 'prv.title');
   return Object.fromEntries(Object.entries(COPY).filter(([key]) => keep(key)));
 }
 
 /** The strings of the plan review tab. */
 const planCopy = () => Object.fromEntries(Object.entries(COPY).filter(([key]) => ['pln.', 'tbl.', 'code.', 'render.', 'trn.copy', 'trn.copied', 'link.copy.'].some((p) => key.startsWith(p))));
 
-/** The zoom strings the image viewer and the preview panel share. */
-const IMAGE_VIEWER_SHARED = Object.freeze(['dgv.zoomIn', 'dgv.zoomOut', 'dgv.fit', 'dgv.actual', 'dgv.level']);
+/** The zoom strings of the viewer tab. */
+const VIEWER_ZOOM = Object.freeze(['dgv.zoomIn', 'dgv.zoomOut', 'dgv.fit', 'dgv.level']);
 
-/** The strings of the separate image viewer: the shared zoom strings and its own `imv.` keys (the tab title keys are read by the host only). */
-function imageViewerCopy() {
-  return Object.fromEntries(Object.entries(COPY).filter(([key]) => IMAGE_VIEWER_SHARED.includes(key) || (key.startsWith('imv.') && key !== 'imv.title' && key !== 'imv.title.one')));
-}
-
-module.exports = { COPY, WEBVIEW_KEYS, WORKING_VERBS, copy, fill, webviewCopy, transcriptCopy, previewCopy, imageViewerCopy, planCopy };
+module.exports = { COPY, WEBVIEW_KEYS, WORKING_VERBS, copy, fill, webviewCopy, transcriptCopy, previewCopy, planCopy };

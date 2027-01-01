@@ -19,7 +19,10 @@ const PENDING = {};
 
 // Cases where we differ from the corpus on purpose: our result and the reason. A stale entry fails.
 const ONE_STREAM = 'CLI 2.1.357 writes one stream alone for a command it did not run (its working folder was gone, 2027-01-01)';
+const HTML_DRAWN = 'HTML is shown as a page on request since 2.5.3 (docs/chat-panel-decisions.md "D-HTML"); the corpus follows with the mobile app';
 const DIFFERENCES = {
+  ...Object.fromEntries(['source-lang-html', 'source-lang-htm', 'source-name-index-html', 'source-mime-text-html-head-doctype-html', 'svg-inside-html-is-not-svg']
+    .map((id) => [`renderDetect/${id}`, { ours: { ok: 'html' }, why: HTML_DRAWN }])),
   'shellRecord/output-stdout-tags-missing': { ours: { ok: { kind: 'output', stdout: '', stderr: 'e' } }, why: ONE_STREAM },
   'shellRecord/output-stderr-tags-missing': { ours: { ok: { kind: 'output', stdout: 'a', stderr: '' } }, why: ONE_STREAM },
 };

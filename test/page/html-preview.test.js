@@ -109,7 +109,7 @@ const pause = (page, ms = 300) => page.evaluate(`new Promise((done) => setTimeou
 const htmlMessage = (source, id = 'a') => ({ type: 'show', id, lang: 'html', name: '', source, title: 'HTML page' });
 
 async function showHtml(source, size) {
-  const viewer = await openViewer(chrome, viewers, 'preview', size);
+  const viewer = await openViewer(chrome, viewers, size);
   await viewer.send(htmlMessage(source));
   await viewer.page.waitFor("document.querySelector('.dgv-stage iframe') && document.querySelector('.dgv-level').textContent", { what: 'the framed page' });
   const frame = await frameOf(viewer.page);
@@ -186,7 +186,7 @@ test('an animation that only appears when the tidied page is read again gives no
 
 // The safety does not rest on the parser that tidies the page: here the frame gets the source behind its policy without that step.
 test('with the tidying taken out, the frame still runs nothing, requests nothing, connects nowhere and refuses every navigation', { skip }, async () => {
-  const { page, posted, send } = await openViewer(chrome, viewers, 'preview');
+  const { page, posted, send } = await openViewer(chrome, viewers);
   try {
     await send(htmlMessage('<p>tidied</p>'));
     await page.waitFor("document.querySelector('.dgv-stage iframe')");
@@ -210,8 +210,10 @@ test('with the tidying taken out, the frame still runs nothing, requests nothing
 
 const RESPONSIVE = '<!DOCTYPE html><style>#narrow { display: none } @media (max-width: 600px) { #narrow { display: block } #wide { display: none } }</style><p id="wide">wide form</p><p id="narrow">narrow form</p>';
 const form = (frame) => frame("[innerWidth, getComputedStyle(document.querySelector('#wide')).display, getComputedStyle(document.querySelector('#narrow')).display]");
-const toggle = (page) => page.evaluate("document.querySelector('[aria-label=\"Mobile view\"]').click(), true").then(() => page.frames());
+/** Press the layout button that is not chosen. */
+const toggle = (page) => page.evaluate("document.querySelector('.dgv-bar [aria-pressed=\"false\"][aria-label$=\" view\"]').click(), true").then(() => page.frames());
 const pressed = (page) => page.evaluate("document.querySelector('[aria-label=\"Mobile view\"]').getAttribute('aria-pressed')");
+const press = (page, name) => page.evaluate(`document.querySelector('.dgv-bar [aria-label="${name}"]').click(), true`);
 const boxWidth = (page) => page.evaluate("document.querySelector('.rnd-html').getBoundingClientRect().width");
 
 for (const [width, first] of [[900, 'desktop'], [320, 'mobile']]) {
@@ -243,7 +245,7 @@ for (const [width, first] of [[900, 'desktop'], [320, 'mobile']]) {
       await send(htmlMessage(RESPONSIVE, 'other'));
       await page.waitFor(`document.querySelector('[aria-label="Mobile view"]').getAttribute('aria-pressed') === '${first === 'mobile' ? 'false' : 'true'}'`, { what: 'the choice to hold' });
       // Zoom works on the framed page and does not change its layout width.
-      await page.evaluate("[...document.querySelectorAll('.dgv-button')].find((b) => b.textContent === 'Zoom in').click(), true");
+      await press(page, 'Zoom in');
       assert.ok((await boxWidth(page)) > 0);
       assert.equal(await page.evaluate("document.querySelector('.dgv-stage iframe').style.width"), first === 'mobile' ? '1280px' : '412px');
       // A zoom the reader chose stays through a change of layout.
@@ -259,7 +261,7 @@ for (const [width, first] of [[900, 'desktop'], [320, 'mobile']]) {
 }
 
 test('only an HTML page has the mobile toggle; Show source hides it with the zoom', { skip }, async () => {
-  const { page, send } = await openViewer(chrome, viewers, 'preview');
+  const { page, send } = await openViewer(chrome, viewers);
   try {
     const hidden = () => page.evaluate("document.querySelector('[aria-label=\"Mobile view\"]').hidden");
     await send({ type: 'show', id: 's', lang: 'svg', name: '', source: '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>', title: 'SVG' });
@@ -268,8 +270,8 @@ test('only an HTML page has the mobile toggle; Show source hides it with the zoo
     await send(htmlMessage('<p>x</p>', 'h'));
     await page.waitFor("document.querySelector('.dgv-stage iframe')");
     assert.equal(await hidden(), false);
-    await page.evaluate("[...document.querySelectorAll('.dgv-button')].find((b) => b.textContent === 'Show source').click(), true");
-    assert.equal(await page.evaluate("document.querySelector('[aria-label=\"Mobile view\"]').closest('.dgv-group').hidden"), true);
+    await press(page, 'Show source');
+    assert.equal(await hidden(), true);
     assert.equal(await page.evaluate("document.querySelector('.dgv-source').textContent"), '<p>x</p>');
   } finally {
     await page.close();
@@ -277,7 +279,7 @@ test('only an HTML page has the mobile toggle; Show source hides it with the zoo
 });
 
 test('a page that is too much to read is shown as its source, with the reason', { skip }, async () => {
-  const { page, send } = await openViewer(chrome, viewers, 'preview');
+  const { page, send } = await openViewer(chrome, viewers);
   try {
     await send(htmlMessage('<b>'.repeat(100000)));
     await page.waitFor("document.querySelector('.dgv-note').textContent.includes('too long')", { what: 'the reason', ms: 60000 });

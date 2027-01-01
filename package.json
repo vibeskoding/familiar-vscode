@@ -1023,7 +1023,7 @@
       "editor/title": [
         {
           "command": "familiar.openDrawingPreview",
-          "when": "resourceScheme == 'file' && resourceExtname =~ /^\\.(drawio|excalidraw|html?|xhtml|xht)$/i",
+          "when": "resourceScheme == 'file' && resourceExtname =~ /^\\.(drawio|excalidraw|html?|xhtml|xht|png|jpe?g|gif|webp|svg)$/i",
           "group": "navigation@1"
         },
         {
@@ -1071,7 +1071,7 @@
         },
         {
           "command": "familiar.openDrawingPreview",
-          "when": "resourceScheme == 'file' && resourceExtname =~ /^\\.(drawio|excalidraw|html?|xhtml|xht)$/i"
+          "when": "resourceScheme == 'file' && resourceExtname =~ /^\\.(drawio|excalidraw|html?|xhtml|xht|png|jpe?g|gif|webp|svg)$/i"
         },
         {
           "command": "familiar.panel.focusComposer",

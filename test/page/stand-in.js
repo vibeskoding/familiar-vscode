@@ -36,7 +36,8 @@ class StandIn {
       current: (_entry, msg) => (msg.epoch === this.session.epoch ? { session: this.session } : undefined),
       post: (_entry, message) => this.page.post(message).catch(() => undefined),
       placeOf: () => ({ cwd: this.cwd, home: this.home }),
-      images: { open: (view) => this.viewed.push(view) },
+      viewer: { open: (walk, target) => this.viewed.push(target) },
+      walkOf: () => undefined,
     }).register(router);
   }
 

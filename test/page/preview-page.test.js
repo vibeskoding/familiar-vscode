@@ -80,7 +80,9 @@ async function open({ width = 900, height = 700, theme = 'vscode-dark' } = {}) {
 }
 
 const widthOf = (page) => page.evaluate("document.querySelector('.dgv-stage img').getBoundingClientRect().width");
-const press = (page, label) => page.evaluate(`[...document.querySelectorAll('.dgv-bar button')].find((b) => b.textContent === ${JSON.stringify(label)}).click(), true`);
+/** The percentage is the button for actual size. */
+const actualSize = (page) => page.evaluate("document.querySelector('.dgv-bar .dgv-level').click(), true").then(() => page.frames());
+const press = (page, label) => page.evaluate(`[...document.querySelectorAll('.dgv-bar button')].find((b) => b.getAttribute('aria-label') === ${JSON.stringify(label)}).click(), true`);
 const clean = async (page) => {
   assert.deepEqual(await page.evaluate('window.__errors'), []);
   // The diagram library asks for inline styles while it measures; the policy refuses them, as on the chat page (mermaid-page.test.js).
@@ -98,10 +100,10 @@ test('a diagram is drawn by the chat page\'s renderer, fitted, zoomed by buttons
     assert.deepEqual(posted, [{ type: 'ready' }]);
     await show();
     assert.match(await page.evaluate("document.querySelector('.dgv-stage img').src"), /^data:image\/svg\+xml/);
-    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.dgv-bar button')].filter((b) => !b.hidden).map((b) => b.textContent)"), ['Zoom out', 'Zoom in', 'Fit', 'Actual size', 'Show source', 'Copy source']);
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.dgv-bar button')].filter((b) => b.getClientRects().length).map((b) => b.getAttribute('aria-label'))"), ['Zoom out', '100%, actual size', 'Zoom in', 'Fit', 'Show source', 'Copy source']);
     const fit = await widthOf(page);
     const room = await page.evaluate("document.querySelector('.dgv-stage').clientWidth - 32");
-    await press(page, 'Actual size');
+    await actualSize(page);
     const natural = await widthOf(page);
     assert.ok(Math.abs(fit - Math.min(natural, room)) <= 2, `fitted, never above its natural size: ${fit} of ${natural} in ${room}`);
     await press(page, 'Zoom in');
@@ -123,7 +125,7 @@ test('Wrap is on the source view only, on by default; the drawing has none', { s
   const { page, show } = await open({ width: 420 });
   try {
     await show({ source: `flowchart LR\n  A[${'a long label '.repeat(12)}] --> B` });
-    const wrap = "[...document.querySelectorAll('.dgv-bar button')].find((b) => b.textContent === 'Wrap lines')";
+    const wrap = "[...document.querySelectorAll('.dgv-bar button')].find((b) => b.getAttribute('aria-label') === 'Wrap lines')";
     const source = "(() => { const p = document.querySelector('.dgv-source'); return p.scrollWidth > p.clientWidth + 1; })()";
     assert.equal(await page.evaluate(`${wrap}.checkVisibility()`), false);
     await press(page, 'Show source');
@@ -197,7 +199,7 @@ test('Show source and back, Copy without a text of its own, and Open in editor o
     await press(page, 'Show source');
     assert.equal(await page.evaluate("document.querySelector('.dgv-stage').hidden"), true);
     assert.equal(await page.evaluate("document.querySelector('.dgv-source').textContent"), FLOW);
-    assert.equal(await page.evaluate("document.querySelector('.dgv-bar .dgv-group').hidden"), true, 'no zoom for text');
+    assert.equal(await page.evaluate("document.querySelector('.dgv-level').closest('.dgv-group').hidden"), true, 'no zoom for text');
     await press(page, 'Show preview');
     assert.equal(await page.evaluate("document.querySelector('.dgv-stage').hidden"), false);
     await press(page, 'Copy source');
@@ -215,7 +217,7 @@ test('a live update redraws and keeps a chosen zoom; a broken source shows itsel
   const { page, post, show } = await open();
   try {
     await show();
-    await press(page, 'Actual size');
+    await actualSize(page);
     await press(page, 'Zoom in');
     const before = await page.evaluate("document.querySelector('.dgv-stage img').src");
     await post(message({ source: `${FLOW}\n  C --> E[Done]` }));
@@ -440,7 +442,7 @@ test('a large diagram opens at its source with Draw diagram, and is drawn when a
   try {
     await show();
     await post(message({ id: 'b', source: large }));
-    const state = "[document.querySelector('.dgv-stage').hidden, Boolean(document.querySelector('.dgv-stage img')), [...document.querySelectorAll('.dgv-bar button')].some((b) => b.textContent === 'Draw diagram')]";
+    const state = "[document.querySelector('.dgv-stage').hidden, Boolean(document.querySelector('.dgv-stage img')), [...document.querySelectorAll('.dgv-bar button')].some((b) => b.getClientRects().length > 0 && b.getAttribute('aria-label') === 'Draw diagram')]";
     assert.deepEqual(await page.evaluate(state), [true, false, true]);
     await press(page, 'Draw diagram');
     await page.waitFor("document.querySelector('.dgv-stage img')", { what: 'the drawing', ms: 30000 });

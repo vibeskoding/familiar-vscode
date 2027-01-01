@@ -13,6 +13,9 @@ const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
 /** `image` for a picture file by its extension, else `file`. */
 const kindOf = (name) => (IMAGE_EXTENSIONS.has(path.extname(String(name)).toLowerCase()) ? 'image' : 'file');
 
+/** The media types of the pictures a message takes, each with its file extension. */
+const MIME_EXTENSION = Object.freeze({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' });
+
 /** The file extension (without the dot) of an image by its first bytes, or undefined: PNG, JPEG, GIF and WEBP only. O(1). */
 function imageExtension(bytes) {
   const b = Buffer.from(bytes.subarray ? bytes.subarray(0, 12) : bytes);
@@ -79,4 +82,4 @@ function withMentions(text, files) {
   return files.length ? `${text}${text.endsWith('\n') || !text ? '' : '\n'}${files.map(logic.mentionToken).join('\n')}` : text;
 }
 
-module.exports = { kindOf, imageExtension, nameOf, AttachmentSet, withMentions };
+module.exports = { kindOf, imageExtension, MIME_EXTENSION, nameOf, AttachmentSet, withMentions };

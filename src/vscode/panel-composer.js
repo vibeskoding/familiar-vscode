@@ -9,6 +9,7 @@ const path = require('path');
 const vscode = require('vscode');
 const { folderOf } = require('../core/current-folder');
 const attachments = require('../core/composer-attachments');
+const { AttachmentWalk } = require('./preview-walk');
 const refs = require('../core/attachment-refs');
 const reuse = require('../core/reuse-message');
 const messageCopy = require('../core/message-copy');
@@ -73,7 +74,7 @@ const THUMB_WIRE_BYTES = Math.floor((protocol.MAX_IMAGE_BASE64_CHARS * 3) / 4);
 /** The Memento key of `{ file name in the storage folder: session id }` for the files of sent messages. */
 const OWNERS_KEY = 'familiar.attachmentOwners';
 const DROP_DIR = /^drop-[0-9a-f]{16}$/;
-const MIME_EXTENSION = Object.freeze({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' });
+const { MIME_EXTENSION } = attachments;
 /** The copy key that says why a send was refused, by the reason the input channel gives. */
 /** The note for a mode step that was not taken, by the reason of `modeStep`. */
 /** What a click on Close screen came to: the note, its tone and the button beside it. */
@@ -199,7 +200,7 @@ class PanelComposer {
    * `send`, which leaves the composer showing no live session); `cli()` the version probe's result; `extensionVersion` Familiar's; `storageDir`
    * a folder for pasted images; `folders()` the open workspace folders.
    */
-  constructor({ panels, input, status, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', images, storageDir, folders = () => [], ringAt = () => undefined, autoCompactOn = () => true, claimsDir, clock = Date.now, memento, life, configDir = host.configDir(), caps }) {
+  constructor({ panels, input, status, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', viewer, storageDir, folders = () => [], ringAt = () => undefined, autoCompactOn = () => true, claimsDir, clock = Date.now, memento, life, configDir = host.configDir(), caps }) {
     /** The CLI capability snapshot service (src/core/cli-capabilities.js); without it the seed catalogue answers. */
     this.caps = caps;
     this.stopCaps = caps ? caps.onChange(() => this.pushCapabilities()) : () => undefined;
@@ -213,7 +214,7 @@ class PanelComposer {
     this.claimsDir = claimsDir;
     this.queue = new PanelQueue({ composer: this, memento, clock });
     this.outbox = new PanelOutbox({ queue: this.queue, composer: this, clock });
-    this.images = images;
+    this.viewer = viewer;
     this.life = life;
     this.input = input;
     this.agentsCount = agentsCount;
@@ -2003,27 +2004,22 @@ class PanelComposer {
   }
 
   /**
-   * A click on the thumbnail of an attached picture: open it in the separate image viewer. `ids` are the message's pictures in token order; only
-   * ids of this panel's attached pictures count, the file is read here (any size) and checked by its first bytes, and the page never names a path.
+   * A click on the thumbnail of an attached picture: open it in the viewer tab, with Previous and Next over the message's pictures in token
+   * order; only ids of this panel's attached pictures count, and the page never names a path.
    */
   viewImage(entry, msg) {
-    if (!this.images) return;
-    const items = this.state(entry).attachments.items;
+    if (!this.viewer) return undefined;
+    const { items } = this.state(entry).attachments;
     const listed = [...new Set([...msg.ids, msg.id])].filter((id) => items.has(id) && items.get(id).kind === 'image');
-    const n = listed.indexOf(msg.id) + 1;
-    if (!n) return;
-    const load = async (k) => {
-      const file = items.get(listed[k - 1]) && items.get(listed[k - 1]).path;
-      const stat = file ? await fs.promises.stat(file).catch(() => undefined) : undefined;
-      if (!stat || !stat.isFile()) return undefined;
-      const bytes = await fs.promises.readFile(file);
-      const mime = Object.keys(MIME_EXTENSION).find((m) => MIME_EXTENSION[m] === attachments.imageExtension(bytes));
-      return mime ? { mime, data: bytes.toString('base64') } : undefined;
-    };
-    this.images.open({ n, count: listed.length, load, owner: entry.state.sessionId, back: () => {
-      if (entry.panel) entry.panel.reveal(undefined, false);
-      this.panels.post(entry, panelProtocol.message('composer.focus'));
-    } });
+    if (!listed.includes(msg.id)) return undefined;
+    const walk = new AttachmentWalk({
+      ids: listed, owner: entry.state.sessionId, fileOf: (id) => items.get(id) && items.get(id).path,
+      back: () => {
+        if (entry.panel) entry.panel.reveal(undefined, false);
+        this.panels.post(entry, panelProtocol.message('composer.focus'));
+      },
+    });
+    return this.viewer.open(walk, walk.entries[listed.indexOf(msg.id)]);
   }
 
   /** `+`: the file picker. Each pick must be a regular file within the size limit; the host keeps the path, the page gets an id and a name. */

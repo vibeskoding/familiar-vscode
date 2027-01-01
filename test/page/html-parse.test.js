@@ -48,7 +48,7 @@ test.after(async () => {
 });
 
 async function withModule(run) {
-  const { page } = await openViewer(chrome, viewers, 'preview');
+  const { page } = await openViewer(chrome, viewers);
   try {
     await page.evaluate(`${script}; window.FamiliarHtml = FamiliarHtml; true`);
     await run(page);

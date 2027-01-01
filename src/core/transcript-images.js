@@ -120,6 +120,23 @@ async function attachmentPicture(handle, after, size, name, k) {
   return fallback;
 }
 
+/** The files the image `@path` lines of a prompt name, from the same text the bubble is made of (hidden blocks cut), so they number the same way. */
+function mentionsOf(doc) {
+  const content = contentOf(doc);
+  const texts = typeof content === 'string' ? [content] : Array.isArray(content) ? content.filter((b) => isObject(b) && b.type === 'text').map((b) => String(b.text)) : [];
+  return splitImageMentions(texts.map(stripHidden).filter(Boolean).join('\n\n')).names;
+}
+
+/** Characters of the end of a picture's base64 that, with its length, tell two pictures apart without holding either. */
+const PRINT_TAIL = 48;
+const printOf = (data) => (typeof data === 'string' ? `${data.length}:${data.slice(-PRINT_TAIL)}` : undefined);
+
+/** The pictures of a prompt in their order, as `{ print }` for an image block and `{ print, name }` for an `@path` line. O(bytes of text). */
+const promptPictures = (doc) => [
+  ...imageBlocks(doc).map((block) => ({ print: printOf(block.source && block.source.data) })),
+  ...mentionsOf(doc).map((name) => ({ print: `@${name}`, name })),
+];
+
 /**
  * Picture `n` (1-based) of the prompt stored at `off`, `len` in `file`: its image blocks first, then the image `@path` lines of its text.
  * Resolves `{ mime, data }` or undefined (no such picture, or its bytes are nowhere). This module reads only the transcript; `fromPath(name)`
@@ -133,12 +150,8 @@ async function pictureOf(file, off, len, n, fromPath = () => undefined) {
     const doc = JSON.parse(buf.toString('utf8', 0, bytesRead));
     const inline = imageBlocks(doc).length;
     if (n <= inline) return inlinePicture(doc, n);
-    const content = contentOf(doc);
-    // The same text the bubble is made of (hidden blocks cut), so the `@path` lines number the same way.
-    const texts = typeof content === 'string' ? [content] : Array.isArray(content) ? content.filter((b) => isObject(b) && b.type === 'text').map((b) => String(b.text)) : [];
-    const text = texts.map(stripHidden).filter(Boolean).join('\n\n');
     const k = n - inline - 1;
-    const name = splitImageMentions(text).names[k];
+    const name = mentionsOf(doc)[k];
     if (name === undefined) return undefined;
     const st = await handle.stat();
     return await attachmentPicture(handle, off + len + 1, st.size, name, k) || await fromPath(name);
@@ -147,4 +160,4 @@ async function pictureOf(file, off, len, n, fromPath = () => undefined) {
   }
 }
 
-module.exports = { IMAGE_MIMES, resultImageSources, resultPicture, stripResultImages, stripImages, pictureOf, inlinePicture, attachmentPicture, imageBlocks };
+module.exports = { IMAGE_MIMES, promptPictures, printOf, resultImageSources, resultPicture, stripResultImages, stripImages, pictureOf, inlinePicture, attachmentPicture, imageBlocks };

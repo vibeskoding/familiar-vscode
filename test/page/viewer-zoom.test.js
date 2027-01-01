@@ -1,5 +1,5 @@
 'use strict';
-// Zoom in the viewer tabs, measured in pixels: what is on the screen is whole and sharp at fit, in between and at the largest zoom, at
+// Zoom in the viewer tab, measured in pixels: what is on the screen is whole and sharp at fit, in between and at the largest zoom, at
 // each corner of the drawing and in its middle. Pictures have a known pattern of coloured cells; a diagram is compared with the same
 // SVG drawn again with only the visible part as its viewBox.
 const test = require('node:test');
@@ -107,16 +107,18 @@ function patternCheck(page, { w, h, cell, dpr }) {
   };
 }
 
+const picturing = (url) => ({ type: 'show', id: 'p', lang: '', name: '', source: '', url, title: 'Image' });
+
 const PICTURES = [
-  { name: 'a PNG in the image viewer', view: 'image', w: 800, h: 600, cell: 40, show: (c) => ({ type: 'show', n: 1, count: 1, url: picture(c.w, c.h, c.cell) }) },
-  { name: 'a large PNG in the image viewer', view: 'image', w: 6000, h: 4000, cell: 250, show: (c) => ({ type: 'show', n: 1, count: 1, url: picture(c.w, c.h, c.cell) }) },
-  { name: 'an SVG in the image viewer, at two pixels a point', view: 'image', w: 800, h: 600, cell: 40, dpr: 2, show: (c) => ({ type: 'show', n: 1, count: 1, url: `data:image/svg+xml;base64,${Buffer.from(patternSvg(c.w, c.h, c.cell)).toString('base64')}` }) },
-  { name: 'an SVG block in the preview tab', view: 'preview', w: 4000, h: 3000, cell: 100, show: (c) => ({ type: 'show', id: 'a', lang: 'svg', name: '', source: patternSvg(c.w, c.h, c.cell), title: 'SVG' }) },
+  { name: 'a PNG picture', w: 800, h: 600, cell: 40, show: (c) => picturing(picture(c.w, c.h, c.cell)) },
+  { name: 'a large PNG picture', w: 6000, h: 4000, cell: 250, show: (c) => picturing(picture(c.w, c.h, c.cell)) },
+  { name: 'an SVG picture, at two pixels a point', w: 800, h: 600, cell: 40, dpr: 2, show: (c) => picturing(`data:image/svg+xml;base64,${Buffer.from(patternSvg(c.w, c.h, c.cell)).toString('base64')}`) },
+  { name: 'an SVG block', w: 4000, h: 3000, cell: 100, show: (c) => ({ type: 'show', id: 'a', lang: 'svg', name: '', source: patternSvg(c.w, c.h, c.cell), title: 'SVG' }) },
 ];
 
 for (const c of PICTURES) {
   test(`zoom is whole and sharp at every corner: ${c.name}`, { skip }, async () => {
-    const { page, send } = await openViewer(chrome, server, c.view, { dpr: c.dpr });
+    const { page, send } = await openViewer(chrome, server, { dpr: c.dpr });
     try {
       await send(c.show(c));
       await page.waitFor("document.querySelector('.dgv-stage img') && document.querySelector('.dgv-level').textContent", { what: 'the picture', ms: 30000 });
@@ -193,8 +195,8 @@ const DIAGRAMS = [
 ];
 
 for (const [name, lang, source] of DIAGRAMS) {
-  test(`zoom is whole and sharp at every corner: ${name} in the preview tab`, { skip }, async () => {
-    const { page, send } = await openViewer(chrome, server, 'preview', { width: 600, height: 500 });
+  test(`zoom is whole and sharp at every corner: ${name}`, { skip }, async () => {
+    const { page, send } = await openViewer(chrome, server, { width: 600, height: 500 });
     try {
       await send({ type: 'show', id: 'a', lang, name: '', source, title: name });
       await page.waitFor("document.querySelector('.dgv-stage img') && document.querySelector('.dgv-level').textContent", { what: 'the drawing', ms: 30000 });

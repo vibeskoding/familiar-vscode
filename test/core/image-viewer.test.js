@@ -21,23 +21,6 @@ test('isPosition: a whole number from 1 to the count, nothing else (limit and li
   assert.equal(isPosition(1, 0), false);
 });
 
-test('the image viewer page: the diagram panel\'s policy (img-src data: only), its own strings, no script from them', () => {
-  const html = viewerHtml({ cspSource: 'https://x.vscode-cdn.net', nonce: 'abcdef0123456789abcdef0123456789', scriptUri: 'https://x/image-viewer.js', styleUri: 'https://x/diagram-viewer.css', copy: imageViewerCopy(), title: 'Image 1 of 2' });
-  assert.match(html, /default-src 'none'; style-src [^;]+; script-src 'nonce-[0-9a-f]+'; base-uri 'none'; form-action 'none'; img-src data:/);
-  assert.doesNotMatch(html, /blob:|connect-src|unsafe/);
-  assert.match(html, /imv\.missing/);
-  assert.match(html, /dgv\.zoomIn/);
-  assert.doesNotMatch(html, /dgv\.type\.|dgv\.showSource|imv\.title/);
-});
-
-test('copy: every imv string exists, the tab title keys are host-only, and no trademark word appears', () => {
-  const keys = Object.keys(COPY).filter((k) => k.startsWith('imv.'));
-  assert.deepEqual(keys.sort(), ['imv.counter', 'imv.error', 'imv.loading', 'imv.missing', 'imv.next', 'imv.prev', 'imv.stage', 'imv.title', 'imv.title.one']);
-  assert.ok(!('imv.title' in imageViewerCopy()) && !('imv.title.one' in imageViewerCopy()));
-  for (const text of keys.map((k) => COPY[k])) assert.doesNotMatch(text, /claude|anthropic/i);
-  assert.equal(COPY['trn.attach.open'], 'Open image {n}');
-});
-
 test('protocol: transcript.view and composer.view take numbers and ids only, with their edges', () => {
   const ok = (type, payload) => protocol.parseInbound({ v: protocol.PROTOCOL_VERSION, type, ...payload }).ok;
   assert.equal(ok('transcript.view', { epoch: 1, item: 0, n: 1 }), true);

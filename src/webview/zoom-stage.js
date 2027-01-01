@@ -28,8 +28,8 @@ const pictureSubject = (image, natural) => ({
   },
 });
 
-/** `level` shows the percentage through `format(percent)`. */
-function createZoomStage({ stage, level, format }) {
+/** `onLevel(percent)` hears the zoom on show, undefined when nothing zooms. */
+function createZoomStage({ stage, onLevel }) {
   let content;
   let subject;
   let zoom = 1;
@@ -43,7 +43,7 @@ function createZoomStage({ stage, level, format }) {
 
   function paint() {
     subject.paint(zoom);
-    level.textContent = format(Math.round(zoom * 100));
+    onLevel(Math.round(zoom * 100));
   }
 
   /** `focus` is the point of the viewport that stays still, the centre by default. */
@@ -120,7 +120,7 @@ function createZoomStage({ stage, level, format }) {
       if (chosen && isZoomable()) paint();
       else {
         fit = true;
-        level.textContent = '';
+        onLevel(undefined);
         fitNow();
       }
       if (held) restore(stage, held);
@@ -130,7 +130,7 @@ function createZoomStage({ stage, level, format }) {
       picture = undefined;
       subject = undefined;
       stage.replaceChildren();
-      level.textContent = '';
+      onLevel(undefined);
     },
     /** Fit again when the stage comes into view. */
     refresh() {

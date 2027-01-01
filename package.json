@@ -1301,6 +1301,12 @@
           "maximum": 1.8,
           "markdownDescription": "Line height of the text in Familiar's chat panel, as a multiple of its font size (1.4: 20 px lines on the 14 px text). The space between paragraphs, list items, tool rows, messages and turns grows or shrinks with it; font sizes stay. From 1.2 to 1.8; open panels follow at once."
         },
+        "familiar.chatWide": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "Wide chat: the messages, tables, code and message box of Familiar's chat panel use the whole panel instead of a column of at most 720 px. The button in the panel's header switches it too; open panels in every window follow at once."
+        },
         "familiar.composer.attachSelection": {
           "type": "boolean",
           "default": true,

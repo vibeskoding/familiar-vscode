@@ -24,6 +24,8 @@ const COPY = Object.freeze({
   'hdr.todo': 'Task list',
   'hdr.bookmark': 'Bookmarks',
   'hdr.bookmark.on': 'Hide bookmarks',
+  'hdr.wide': 'Use the full width',
+  'hdr.wide.on': 'Use the normal width',
   'hdr.history': 'Chat history',
   'hdr.new': 'New session',
   'hdr.new.soon': 'New session is coming soon',
@@ -559,7 +561,7 @@ const WORKING_VERBS = Object.freeze([
 const WEBVIEW_KEYS = Object.freeze([
 
   ...Object.keys(composerCopy.COPY),
-  'hdr.todo', 'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon',
+  'hdr.todo', 'hdr.bookmark', 'hdr.bookmark.on', 'hdr.wide', 'hdr.wide.on', 'hdr.history', 'hdr.new', 'hdr.new.soon',
   ...Object.keys(COPY).filter((key) => key.startsWith('smn.') || key.startsWith('dirs.')),
   'hist.aria', 'hist.search', 'hist.empty', 'hist.noMatch', 'hist.loading', 'hist.searching', 'hist.error', 'hist.count', 'hist.count.one', 'hist.count.more', 'hist.you', 'hist.ai', 'hist.pics', 'hist.pics.n',
   'bm.title', 'bm.close', 'agt.title', 'agt.close',

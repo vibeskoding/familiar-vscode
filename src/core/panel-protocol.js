@@ -188,6 +188,8 @@ const INBOUND = Object.freeze({
   'plugin.fold': { folded: 'boolean' },
   'plugin.press': { label: { string: MAX_BUTTON_CHARS }, n: { int: [0, MAX_PANEL_BLOCKS] }, sign: { string: PANEL_SIGN_CHARS } },
   'bookmarks.toggle': { open: 'boolean' },
+  // The wide chat button of the header: the host writes the user setting, and the change comes back to every panel as `panel.wide`.
+  'panel.setWide': { wide: 'boolean' },
   'history.open': {},
   'history.query': { query: { string: MAX_TEXT_CHARS }, rows: { optional: { int: [1, HISTORY_MAX_N] } } },
   'history.choose': { i: { int: [0, 10000000] } },
@@ -277,6 +279,8 @@ const OUTBOUND = Object.freeze({
   // The chat line height (setting `familiar.chatLineHeight`) in hundredths of the font size, sent when the setting changes; the page takes a value out of
   // 120 to 180 as the default (line-height.js `normalize`).
   'panel.lineHeight': { percent: { int: [0, 1000] } },
+  // Wide chat (setting `familiar.chatWide`), sent when the setting changes; a page drawn later has it from its first paint.
+  'panel.wide': { wide: 'boolean' },
   'file.stat': { results: { array: { shape: { path: PATH, state: { enum: ['exists', 'dir', 'missing'] }, real: { optional: PATH } } }, max: MAX_PATHS_PER_MESSAGE } },
   'file.notice': { kind: { enum: ['missing', 'pending', 'refused'] }, path: PATH },
   title: { title: { string: MAX_TITLE_CHARS } },

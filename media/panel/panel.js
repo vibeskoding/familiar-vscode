@@ -9,7 +9,7 @@
   const byId = (id) => document.getElementById(id);
   const el = {
     panel: byId('panel'), title: byId('title'), pill: byId('pill'), added: byId('pill-added'), removed: byId('pill-removed'),
-    bookmark: byId('bookmark'), newChat: byId('new-chat'),
+    bookmark: byId('bookmark'), newChat: byId('new-chat'), wide: byId('wide'),
     pane: byId('pane'), paneClose: byId('pane-close'),
   };
   // What the host put there at init (and VS Code hands back after a reload); the host validates it again.
@@ -233,6 +233,18 @@
     window.dispatchEvent(new CustomEvent('familiar:pane', { detail: { open } }));
   }
 
+  /**
+   * Wide chat, as the host's setting says. The transcript takes `familiar:width` to keep the reader's place around the change; without one the
+   * change is made here. The scripts that measure widths hear `familiar:widened` after it.
+   */
+  function showWide(wide) {
+    el.wide.setAttribute('aria-pressed', String(wide));
+    setLabel(el.wide, wide ? el.wide.dataset.labelOn : el.wide.dataset.label);
+    const apply = () => document.documentElement.toggleAttribute('data-wide', wide);
+    if (window.dispatchEvent(new CustomEvent('familiar:width', { cancelable: true, detail: { apply } }))) apply();
+    window.dispatchEvent(new CustomEvent('familiar:widened'));
+  }
+
   function togglePane(open) {
     showPane(open, true);
     remember({ bookmarksOpen: open });
@@ -280,6 +292,9 @@
       if (typeof msg.title === 'string') showTitle(msg.title);
     },
     controls: (msg) => showControls(msg),
+    'panel.wide'(msg) {
+      if (typeof msg.wide === 'boolean') showWide(msg.wide);
+    },
     // The host moved something the page keeps for a reload (a folder, a job id): save it, show nothing.
     state(msg) {
       if (!isObject(msg.state) || typeof msg.state.title !== 'string') return;
@@ -295,6 +310,8 @@
 
   const enabled = (button) => button.getAttribute('aria-disabled') !== 'true';
   el.pill.addEventListener('click', () => post('diff.open'));
+  // The button shows the setting, not the press: it changes when the host says the setting did.
+  el.wide.addEventListener('click', () => post('panel.setWide', { wide: el.wide.getAttribute('aria-pressed') !== 'true' }));
   // The slot is shared with the Agents pane (agents.js), so the Bookmarks pane's own state decides, not the slot's mark.
   // A keyboard user (a click with no pointer: detail 0) lands in the pane, which is after the whole transcript in the tab order; Escape comes back here.
   el.bookmark.addEventListener('click', (event) => {

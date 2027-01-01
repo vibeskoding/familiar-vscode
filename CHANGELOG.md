@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+75 commands and 28 settings in total.
+
+### Added
+
+- Chat panel: **wide chat**. A button in the header lets the messages, tables, code, cards and message box use the whole panel instead of a column of at most 720 px, and a second press goes back. It is remembered in the user setting `familiar.chatWide`, every open panel follows at once, and the line you are reading stays in view. The button shows only where the panel is wide enough for it to change something.
+
 ## [2.5.3] - 2027-01-01
 
 A plan can be approved, edited or sent back from one card, switching the permission mode asks only where it can end in Bypass, and Ctrl+Shift+T (Cmd+Shift+T on a Mac) opens the session of a chat in a terminal. What your plugins draw in the terminal shows behind the message box. One viewer steps through every picture, diagram and page of a chat. The command menu shows your plan limits and who you are signed in as, and new sessions use the login you have now. No question opens a system dialog any more. 75 commands and 27 settings in total.

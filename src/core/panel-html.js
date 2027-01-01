@@ -148,7 +148,7 @@ function historyPopover(t) {
  * `csp` is the optional widening of `policy`; `client` names the chat's copy on the client (client-store.js `storeScript`), without it the page keeps none.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false, starting = false, lineHeight, client }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false, starting = false, lineHeight, wide = false, client }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
@@ -157,6 +157,11 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
   const bookmark = iconButton({
     id: 'bookmark', icon: 'bookmark', label: t('hdr.bookmark'),
     extra: ` aria-pressed="false" aria-controls="pane" data-label="${escapeHtml(t('hdr.bookmark'))}" data-label-on="${escapeHtml(t('hdr.bookmark.on'))}"`,
+  });
+  // Ours: wide chat (setting familiar.chatWide). The page is drawn in its width from the first paint; panel.css hides the button while the panel is too narrow for it to change anything.
+  const wideButton = iconButton({
+    id: 'wide', icon: 'width', label: t(wide ? 'hdr.wide.on' : 'hdr.wide'),
+    extra: ` aria-pressed="${wide === true}" data-label="${escapeHtml(t('hdr.wide'))}" data-label-on="${escapeHtml(t('hdr.wide.on'))}"`,
   });
   // Ours: the state of the session's approvals. Both glyphs are in the markup and the state shows one (and the dot); the button stays unseen until the host says which state it is (`card.approvals`), so it never claims one on a guess.
   const cardText = cardCopy.webviewCopy();
@@ -177,7 +182,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
     extra: ` aria-disabled="true" data-label="${escapeHtml(t('hdr.new'))}" data-label-soon="${escapeHtml(t('hdr.new.soon'))}"`,
   });
   const page = `<!DOCTYPE html>
-<html lang="${escapeHtml(lang)}">
+<html lang="${escapeHtml(lang)}"${wide === true ? ' data-wide' : ''}>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${policy(cspSource, nonce, csp)}">
@@ -195,7 +200,7 @@ ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcrip
 ${bootMarkup({ aria: escapeHtml(t('st.loading.aria') || ''), line: escapeHtml(t(starting ? 'st.loading.starting' : 'st.loading') || ''), failed: escapeHtml(t('st.boot.failed') || ''), reload: escapeHtml(t('st.boot.reload') || '') })}
 <div class="panel" id="panel" role="region" data-pane="closed">
   <header class="header" id="header">
-    <!-- Header order, left to right (owner, 2026-12-23). Left group: session folder, worktree ("wtree"), branch, diff pill, pull request. The title is not drawn (the tab shows the session name) and takes the room in between. Right group: task list, decisions (ours), bookmark, history, approvals (ours), new chat, session menu. A hidden button takes no room. -->
+    <!-- Header order, left to right (owner, 2026-12-23). Left group: session folder, worktree ("wtree"), branch, diff pill, pull request. The title is not drawn (the tab shows the session name) and takes the room in between. Right group: task list, decisions (ours), wide chat (ours), bookmark, history, approvals (ours), new chat, session menu. A hidden button takes no room. -->
     <div class="header-inner">
       <button type="button" class="dir" id="dir" aria-label="${escapeHtml(t('hdr.dir'))}" title="${escapeHtml(t('hdr.dir'))}" hidden>${use('folder')}<span class="dir-parent" id="dir-parent"></span><span class="dir-name" id="dir-name"></span></button>
       <div class="gtags" id="gtags">
@@ -208,6 +213,7 @@ ${bootMarkup({ aria: escapeHtml(t('st.loading.aria') || ''), line: escapeHtml(t(
       ${todo}
       ${decisions}
       <div class="actions">
+        ${wideButton}
         ${bookmark}
         ${history}
         ${approvals}

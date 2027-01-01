@@ -41,6 +41,7 @@ A setting key keeps its type and keeps accepting every value in its set. Default
 | `familiar.attachInTerminal.enabled` | boolean | true or false |
 | `familiar.composer.attachOpenFile` | boolean | true or false |
 | `familiar.composer.attachSelection` | boolean | true or false |
+| `familiar.chatWide` | boolean | `true`, `false` |
 | `familiar.chatLineHeight` | number | any number from 1.2 to 1.8 |
 | `familiar.digest.answerMode` | string | `send` or `draft` |
 | `familiar.digest.enabled` | boolean | true or false |

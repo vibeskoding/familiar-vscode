@@ -315,3 +315,10 @@ test('parseState: a job id is kept for a session, refused for a draft or when it
 test('events: the new typed events keep their type', () => {
   for (const type of ['chat.started', 'session.followed', 'session.moved']) assert.ok(Object.values(protocol.EVENTS).includes(type), type);
 });
+
+test('wide chat: the page may only ask with a boolean, and the host says the setting as a boolean', () => {
+  const ask = (wide) => protocol.parseInbound({ v: protocol.PROTOCOL_VERSION, type: 'panel.setWide', wide }).ok;
+  assert.deepEqual([true, false, 'true', 1, null, undefined].map(ask), [true, true, false, false, false, false]);
+  assert.equal(protocol.message('panel.wide', { wide: true }).wide, true);
+  assert.throws(() => protocol.message('panel.wide', { wide: 'yes' }));
+});

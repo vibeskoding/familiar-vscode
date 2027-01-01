@@ -258,12 +258,21 @@ const WINDOW_ITEMS = 60;
     });
     // A new width wraps the text differently: the collapsed state of every drawn message is worked out again.
     let width = el.rows.clientWidth;
-    new ResizeObserver(() => {
+    const fitWidth = () => {
       if (el.rows.clientWidth === width) return;
       width = el.rows.clientWidth;
       for (const node of list.drawn.values()) if (node.dataset.filled) fitBubble(node);
       list.schedule();
-    }).observe(el.rows);
+    };
+    new ResizeObserver(fitWidth).observe(el.rows);
+    // Wide chat: the text wraps anew in one step, and the line the reader is at stays where it is.
+    window.addEventListener('familiar:width', (event) => {
+      event.preventDefault();
+      list.keepPlace(() => {
+        event.detail.apply();
+        fitWidth();
+      });
+    }, { signal: filesAbort.signal });
   }
 
   /**

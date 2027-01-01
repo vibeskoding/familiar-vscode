@@ -96,6 +96,9 @@ const unavailableStarter = Object.freeze({ available: false, start: async () => 
 /** True when `row` is a session with a running process (a terminal, a panel or a background job). */
 const isLive = (row) => Boolean(row.pid || model.isRunningJob(row));
 
+/** The wide chat setting: only `true` widens. */
+const wideSetting = () => cfg().get('chatWide') === true;
+
 /** One open panel: its webview, what the host knows about the session, and what to dispose with it. */
 /** The chat line height setting, a number in range or the default. */
 const lineHeightSetting = () => lineHeight.normalize(cfg().get('chatLineHeight'));
@@ -256,6 +259,8 @@ class ChatPanels {
         this.update(entry, { bookmarksOpen: msg.open });
         this.bookmarkPanes.onPane(entry, msg.open);
       })
+      // Written to the user's settings; the configuration event tells every panel of every window.
+      .on('panel.setWide', (_entry, msg) => cfg().update('chatWide', msg.wide, vscode.ConfigurationTarget.Global))
       .on('addDir.pick', (entry) => this.pickFolder(entry))
       .on('panel.reload', (entry) => this.reloadPage(entry))
       .on('panel.focus', (entry, msg) => { entry.pageFocused = msg.focused; })
@@ -521,7 +526,7 @@ class ChatPanels {
 
   /**
    * A settings change, in one listener: the modifier that opens a link follows the editor's multi-cursor setting, streaming follows its
-   * switch, and the chat line height applies to every open panel (a page opened later builds with it), all at once. O(open panels).
+   * switch, and the chat line height and wide chat apply to every open panel (a page opened later builds with it), all at once. O(open panels).
    */
   onSettings(e) {
     if (e.affectsConfiguration('editor.multiCursorModifier')) for (const entry of this.entries.values()) this.transcripts.sendPaths(entry);
@@ -529,6 +534,14 @@ class ChatPanels {
     if (e.affectsConfiguration('familiar.chatLineHeight')) {
       const message = panelProtocol.message('panel.lineHeight', { percent: Math.round(lineHeightSetting() * 100) });
       for (const entry of this.entries.values()) this.post(entry, message);
+    }
+    if (e.affectsConfiguration('familiar.chatWide')) {
+      const message = panelProtocol.message('panel.wide', { wide: wideSetting() });
+      for (const entry of this.entries.values()) {
+        this.post(entry, message);
+        // A hidden tab is shown with the page it was last given: that one is drawn anew, so its first paint has the width.
+        this.renewPage(entry);
+      }
     }
   }
 
@@ -858,6 +871,7 @@ class ChatPanels {
     entry.ready = false;
     entry.panel.webview.options = this.webviewOptions();
     entry.names = this.namesIn(entry);
+    entry.wide = wideSetting();
     entry.panel.webview.html = this.html(entry.panel, entry.state, entry.draftKey);
   }
 
@@ -868,10 +882,10 @@ class ChatPanels {
 
   /**
    * The page a hidden tab gets when it is shown is the last one it was given: when the tab shows another session by now, that would draw the old chat and hand
-   * over its messages. A page on screen is told by messages, and is renewed when it is hidden.
+   * over its messages; the same for a page drawn in another width. A page on screen is told by messages, and is renewed when it is hidden.
    */
   renewPage(entry) {
-    if (!entry.disposed && !entry.panel.visible && entry.names !== this.namesIn(entry)) this.reloadPage(entry);
+    if (!entry.disposed && !entry.panel.visible && (entry.names !== this.namesIn(entry) || entry.wide !== wideSetting())) this.reloadPage(entry);
   }
 
   /** A new tab for `state`, or undefined (and one notice) when the page cannot be built. */
@@ -909,6 +923,7 @@ class ChatPanels {
     const html = this.html(panel, state);
     const entry = new Entry(panelProtocol.keyOfState(state), panel, state);
     entry.names = this.namesIn(entry);
+    entry.wide = wideSetting();
     panel.webview.options = this.webviewOptions();
     panel.iconPath = this.badge.iconOf(entry);
     panel.webview.html = html;
@@ -950,6 +965,7 @@ class ChatPanels {
       starting: Boolean(state.draftId && !state.sessionId),
       csp: renderCsp(),
       lineHeight: lineHeightSetting(),
+      wide: wideSetting(),
       client: this.copies.pageFacts(state, draftKey),
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },
     });
@@ -1044,6 +1060,8 @@ class ChatPanels {
     entry.wire = new ChatWire(held);
     entry.handed = held && held.sent;
     this.sendInit(entry);
+    // The setting may have changed after this page was built, while it could not be told.
+    if (entry.wide !== wideSetting()) this.post(entry, panelProtocol.message('panel.wide', { wide: wideSetting() }));
     // A page starts as one that is looked at; `state` is not there in every test editor.
     if (vscode.window.state && !vscode.window.state.focused) this.post(entry, panelProtocol.message('window.focus', { focused: false }));
     if (this.reporter) this.reporter.tellPanel(entry);

@@ -24,6 +24,8 @@ const PIN_SEARCH = 400;
 const REVEAL_ITEMS = 4;
 const REVEAL_SETTLE_MS = 800;
 const ARRIVAL_TOP_PX = 8;
+/** Frames after a new width in which the reader's line is put back: a table is fitted again one to two frames later (table-fit.js). */
+const REFIT_FRAMES = 3;
 
 class VirtualList {
   /**
@@ -176,6 +178,53 @@ class VirtualList {
     this.syncing = true;
     this.scroller.scrollTop = this.fen.prefix(Math.min(anchor, this.n - 1)) + offset;
     this.syncing = false;
+  }
+
+  /**
+   * Run `change`, which gives the rows another width, and keep the reader's place in the same frame: a view at the end stays at the end, else the
+   * line at the top of the view stays there. O(k log n + depth x children) for the k drawn items.
+   */
+  keepPlace(change) {
+    this.catchUp();
+    const held = this.stick ? undefined : this.lineAtTop();
+    change();
+    this.syncNow();
+    if (held) this.holdLine(held, REFIT_FRAMES);
+  }
+
+  /** Where what the reader sees starts: under the header the scroller pads for. */
+  viewTop() {
+    return this.scroller.getBoundingClientRect().top + (parseFloat(getComputedStyle(this.scroller).paddingTop) || 0);
+  }
+
+  /** The innermost element in the flow that crosses the top of the view (or the first below it), with how far above the edge it starts. */
+  lineAtTop() {
+    const edge = this.viewTop();
+    // A stuck or floating part stays where it is whatever the width does, so it says nothing about the place.
+    const shows = (node) => {
+      const box = node.getBoundingClientRect();
+      return box.height > 0 && box.bottom > edge && !/sticky|absolute|fixed/.test(getComputedStyle(node).position);
+    };
+    let node = [...this.drawn.values()].filter((el) => el.dataset.filled && el.getBoundingClientRect().bottom > edge)
+      .sort((a, b) => Number(a.dataset.i) - Number(b.dataset.i))[0];
+    if (!node) return undefined;
+    while (node.getBoundingClientRect().top < edge) {
+      const child = Array.prototype.find.call(node.children, shows);
+      if (!child) break;
+      node = child;
+    }
+    const box = node.getBoundingClientRect();
+    return { node, above: box.top - edge, height: box.height };
+  }
+
+  /** Scroll so `held` is where it was; of an element cut by the top edge the same share stays above it. Done again for `frames` frames. */
+  holdLine(held, frames) {
+    if (this.disposed || !held.node.isConnected) return;
+    const box = held.node.getBoundingClientRect();
+    const want = held.above < 0 ? held.above * (box.height / held.height) : held.above;
+    const by = box.top - this.viewTop() - want;
+    if (Math.abs(by) >= 1) this.scroller.scrollTop += by;
+    if (frames > 0) this.frame(() => this.holdLine(held, frames - 1));
   }
 
   onScrolled() {

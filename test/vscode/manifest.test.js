@@ -28,10 +28,10 @@ function whenClauses() {
 const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filter((f) => f.endsWith('.js'))
   .map((f) => fs.readFileSync(path.join(REPO, 'src', 'vscode', f), 'utf8'));
 
-test('the manifest has 75 commands and 27 settings', () => {
+test('the manifest has 75 commands and 28 settings', () => {
   assert.equal(commandIds.length, 75);
   assert.equal(new Set(commandIds).size, 75, 'command ids are unique');
-  assert.equal(settingKeys.length, 27);
+  assert.equal(settingKeys.length, 28);
 });
 
 test('a link of a Familiar page adds Copy Link, or Copy Path and Copy Relative Path, to the webview context menu and keeps its Cut, Copy and Paste', () => {

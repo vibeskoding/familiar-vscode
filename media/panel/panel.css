@@ -473,6 +473,25 @@ body.vscode-high-contrast :is(.bubble, .agt-prompt, .agt-trace-prompt) {
   color: var(--familiar-text-strong);
 }
 
+/* Wide chat (setting familiar.chatWide): the one column of header, transcript and composer takes the panel less its margins. */
+:root[data-wide] {
+  --familiar-column-max: 100%;
+}
+
+/* Its button is away while the cap changes nothing, up to column-max plus both column-margins (720 + 2 * 25, panel-tokens.js; a media query cannot read
+   them): the page is the panel, so this is the panel's width. With the Bookmarks pane beside the chat the pane's 362 (pane-width) come on top. */
+@media (max-width: 770px) {
+  .header .actions [id="wide"] {
+    display: none;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1132px) {
+  .panel[data-pane="open"] .header .actions [id="wide"] {
+    display: none;
+  }
+}
+
 /* Diff pill (LC-015 to LC-019). */
 .pill {
   flex: none;

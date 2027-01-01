@@ -131,12 +131,14 @@ test('header order and the slot rule at 320, 400, 600 and 900: decisions sits le
       await page.post({ type: 'card.approvals', state: 'watching', route: 'hook', keys: true });
       await counts(page, 2, 1);
       await page.frames();
-      const centres = () => page.evaluate("(() => Object.fromEntries(['decisions', 'bookmark', 'history', 'approvals', 'new-chat'].map((id) => { const e = document.getElementById(id); const b = e.getBoundingClientRect(); return [id, b.width ? (b.left + b.right) / 2 : null]; })))()");
+      const centres = () => page.evaluate("(() => Object.fromEntries(['decisions', 'wide', 'bookmark', 'history', 'approvals', 'new-chat'].map((id) => { const e = document.getElementById(id); const b = e.getBoundingClientRect(); return [id, b.width ? (b.left + b.right) / 2 : null]; })))()");
       const tight = await page.evaluate("document.getElementById('header').hasAttribute('data-tight')");
       const pitch = tight ? 26 : 30;
       let g = await centres();
       assert.equal(await page.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, `${width}: no horizontal scroll`);
-      const chain = ['decisions', 'bookmark', 'history', 'approvals', 'new-chat'];
+      // The wide chat button is there only above 770 px (wide-chat.test.js).
+      assert.equal(g.wide === null, width <= 770, `${width}: wide chat`);
+      const chain = ['decisions', 'wide', 'bookmark', 'history', 'approvals', 'new-chat'].filter((id) => g[id] !== null);
       for (let i = 1; i < chain.length; i += 1) assert.ok(Math.abs(g[chain[i]] - g[chain[i - 1]] - pitch) <= 0.6, `${width}: ${chain[i]} is ${pitch} right of ${chain[i - 1]}: ${JSON.stringify(g)}`);
       await counts(page, 0, 0);
       g = await centres();

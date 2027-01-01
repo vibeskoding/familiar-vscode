@@ -140,6 +140,10 @@
       "minimum": 1.2,
       "maximum": 1.8
     },
+    "familiar.chatWide": {
+      "type": "boolean",
+      "scope": "application"
+    },
     "familiar.claudePath": {
       "type": "string",
       "scope": "machine"

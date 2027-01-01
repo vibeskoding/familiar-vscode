@@ -260,6 +260,7 @@ What stays in the terminal and why: [command-views.md](command-views.md). Secret
 
 - **Attach.** Files and pictures; the file open in the editor and your selection show as chips.
 - **Choose.** Model and effort from the message box; the task list and the changes count in the header.
+- **Wide chat.** The button with two arrows in the header lets the messages, tables, code, cards and message box use the whole panel, so a table with many columns has more room; press it again for the normal width, a column of at most 720 px. It is remembered (`familiar.chatWide`), open panels in every window follow, and the line you are reading stays in view. The button shows only where the panel is wide enough for it to change something.
 - **Code in your messages.** Text between backticks and blocks between ` ``` ` or `~~~` lines show as code, as in a reply. Nothing else you type is formatted, and Copy gives exactly what you typed.
 - **Act on text.** Select it for **Copy**, **Quote** or **Side question**. Bookmark replies to find them later.
 - **Follow along.** The transcript updates as the session writes, file paths are clickable, and the tab shows a badge when the session needs you. A plan from a session started in the panel arrives as a card: see [Reviewing a plan](#reviewing-a-plan).
@@ -309,6 +310,7 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 | `familiar.autoCompact` | `true` | `true`, `false` | After a "Prompt is too long" error the CLI did not handle, compact once and queue the failed message again |
 | `familiar.contextRing.threshold` | `0` | 0 to 100 | Share of the context window, in percent, from which the context ring shows in the session box |
 | `familiar.searchIndexMaxMB` | `64` | 8 to 1024 | Caps the memory the search index may use |
+| `familiar.chatWide` | `false` | true / false; user settings only | Wide chat: the chat and the message box use the whole panel instead of a column of at most 720 px. The header button switches it; open panels in every window follow at once |
 | `familiar.chatLineHeight` | `1.4` | 1.2 to 1.8 | Line height of the chat panel's text as a multiple of its font size; the gaps between paragraphs, list items, tool rows, messages and turns follow it, font sizes stay. Open panels follow at once |
 
 ## Privacy and data

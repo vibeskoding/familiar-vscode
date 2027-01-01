@@ -4,15 +4,17 @@
 // https://code.claude.com/docs/en/agent-sdk/typescript, read 2027-01-01), for a claude.ai login only. Measured on CLI 2.1.357: the account answers in
 // 0.16 s, the report after 7 to 11 s, because the CLI first reads the transcripts of the last days for its own text (1,975 files there) and offers no
 // way to leave that out. So the last answer is shown at once with its age, and a new one is asked only for an open view, at most once a minute.
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { spawnPlan } = require('./host');
 const ids = require('./ids');
-const { INERT_ARGS, prepareDiscoveryDir } = require('./cli-capabilities');
+const { INERT_ARGS, prepareDiscoveryDir, emptyDir } = require('./cli-capabilities');
 const { atLeast } = require('./cliversion');
-const { readAccount, loginKey } = require('./account-status');
+const { STATUS_FROM, readAccount, loginKey } = require('./account-status');
 const { loginStamp } = require('./login-source');
+const loginEnv = require('./login-env');
 const { acquire } = require('./lock');
 
 /** The first CLI whose `/usage` carries `usage_report` (Agent SDK 0.3.273, the same section of the docs). */
@@ -26,7 +28,10 @@ const MAX_NAME = 80;
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 /** One question at a time across windows: a lock of this fixed name (lock.js takes a session id's shape). */
 const LOCK_NAME = '00000000-0000-4000-8000-00000000a5a9';
-const STORE_VERSION = 1;
+const STORE_VERSION = 2;
+/** The time a process gets to end after SIGTERM before SIGKILL. */
+const KILL_GRACE_MS = 2000;
+const SALT_BYTES = 32;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' ? v.slice(0, MAX_NAME) : '');
@@ -69,6 +74,16 @@ function noLimitsReason(account, cliVersion) {
 
 // ---------- the question ----------
 
+/**
+ * The private folder the CLI is run in, emptied first: a file an earlier run left there (a `.claude` folder) would be read as its settings, and the
+ * folder would be refused from then on. A link is not followed.
+ */
+async function freshDir(dir, options) {
+  const found = await fs.promises.lstat(dir).catch(() => undefined);
+  if (found && found.isDirectory()) await emptyDir(dir);
+  return prepareDiscoveryDir(dir, options);
+}
+
 const userLine = (text) => `${JSON.stringify({ type: 'user', message: { role: 'user', content: text } })}\n`;
 
 /**
@@ -80,7 +95,7 @@ async function probeUsage({ claudePath, cwd, env, spawner = spawn, timeoutMs = P
   const flavour = (lookup.platform || process.platform) === 'win32' ? path.win32 : path.posix;
   if (!ids.isAbsolutePath(claudePath, flavour)) throw Object.assign(new Error('the CLI path is not absolute'), { code: 'EPROGRAM' });
   const plan = await spawnPlan(claudePath, [...INERT_ARGS], lookup);
-  await prepareDiscoveryDir(cwd, { home });
+  await freshDir(cwd, { home });
   return new Promise((resolve, reject) => {
     if (signal && signal.aborted) {
       reject(Object.assign(new Error('stopped'), { code: 'EABORT' }));
@@ -101,6 +116,9 @@ async function probeUsage({ claudePath, cwd, env, spawner = spawn, timeoutMs = P
         child.stdin.end();
       } catch { /* already closed */ }
       child.kill('SIGTERM');
+      const force = setTimeout(() => child.kill('SIGKILL'), KILL_GRACE_MS);
+      if (typeof force.unref === 'function') force.unref();
+      child.once('close', () => clearTimeout(force));
       if (error) reject(error);
       else resolve(value);
     };
@@ -145,20 +163,45 @@ async function probeUsage({ claudePath, cwd, env, spawner = spawn, timeoutMs = P
 
 // ---------- the service ----------
 
+/** The salt of this install: random, kept beside the stored answer, so that the stored mark of a login cannot be matched against guessed names. */
+async function saltOf(file) {
+  const salt = `${file}.salt`;
+  try {
+    await fs.promises.mkdir(path.dirname(salt), { recursive: true, mode: 0o700 });
+    await fs.promises.writeFile(salt, crypto.randomBytes(SALT_BYTES), { mode: 0o600, flag: 'wx' });
+  } catch { /* already there, or not writable: read what is */ }
+  // Unreadable: a salt for this run only, under which nothing stored is taken for the login's own.
+  return fs.promises.readFile(salt).catch(() => crypto.randomBytes(SALT_BYTES));
+}
+
+const readJson = async (file) => {
+  try {
+    const parsed = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+    return isObject(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 /**
  * The one holder of the account and of the limits for every tab of a window. The last answer stays in memory and, without any name, in `file` of the
- * extension's storage, which another window reads instead of asking again. `account()` asks the CLI who it is (no cache: 60 ms); `refresh()` asks for the
- * limits at most once in MIN_INTERVAL_MS. Nothing runs on a timer: only a caller starts a question.
+ * extension's storage, which another window reads instead of asking again. It is shown only for the login it was read with: a keyed hash of that login
+ * is stored with it, and `cached()` gives it out only once `account()` named the same one. `account()` asks the CLI who it is (no cache: 60 ms);
+ * `refresh()` asks for the limits at most once in MIN_INTERVAL_MS. Nothing runs on a timer: only a caller starts a question.
  */
 class PlanUsage {
   constructor({
-    claudePath, dir, file, configDir, env = () => process.env, cliVersion = () => undefined, clock = Date.now, log = () => undefined,
-    account = readAccount, probe = probeUsage, prepare = prepareDiscoveryDir, stamp = loginStamp, lock = acquire,
+    claudePath, dir, file, configDir, env = () => loginEnv.current(), cliVersion = () => undefined, clock = Date.now, log = () => undefined,
+    account = readAccount, probe = probeUsage, prepare = freshDir, stamp = loginStamp, lock = acquire,
   }) {
     Object.assign(this, { claudePath, dir, file, configDir, env, cliVersion, clock, log, readAccountWith: account, probe, prepare, stamp, lock });
     this.answer = undefined;
+    /** The mark (keyed hash) and the name of the login the CLI last said, '' while it was not asked. */
+    this.owner = '';
     this.key = '';
-    this.asked = 0;
+    this.failed = undefined;
+    this.confirmedAt = undefined;
+    this.salt = undefined;
     this.flight = undefined;
     this.accountFlight = undefined;
     this.listeners = new Set();
@@ -175,55 +218,75 @@ class PlanUsage {
     for (const listener of [...this.listeners]) listener();
   }
 
-  /** The last answer, if any: `{ takenAt, limits, extra }`. */
+  /** The last answer of the login in use, if any: `{ takenAt, limits, extra }`. */
   cached() {
-    return this.answer;
+    return this.answer && this.answer.owner === this.owner ? this.answer : undefined;
   }
 
   /** The meter the server marks active in the last answer, or undefined. */
   active() {
-    return this.answer && this.answer.limits.find((limit) => limit.active);
+    const answer = this.cached();
+    return answer && answer.limits.find((limit) => limit.active);
   }
 
-  /** Read the answer another window (or an earlier run) left, when it is newer and of the login now on disk. */
-  async load() {
-    let stored;
-    try {
-      stored = JSON.parse(await fs.promises.readFile(this.file, 'utf8'));
-    } catch {
-      return;
+  /** `active()`, and when a stored answer waits for the login to be named, that question, at most once in MIN_INTERVAL_MS. */
+  figure() {
+    const due = this.confirmedAt === undefined || this.clock() - this.confirmedAt >= MIN_INTERVAL_MS;
+    const waits = this.answer && !this.owner && due && this.cliVersion();
+    if (waits) {
+      this.confirmedAt = this.clock();
+      this.account().catch(() => undefined);
     }
-    if (!isObject(stored) || stored.v !== STORE_VERSION || !Array.isArray(stored.limits) || !Number.isFinite(stored.takenAt)) return;
+    return this.active();
+  }
+
+  async ownerOf(account) {
+    if (!this.salt) this.salt = saltOf(this.file);
+    return crypto.createHmac('sha256', await this.salt).update(loginKey(account)).digest('base64url');
+  }
+
+  /** Read the answer another window (or an earlier run) left, when it is newer; one read under other files on disk is dropped, also the held one. */
+  async load() {
+    const stored = await readJson(this.file);
+    if (!stored || stored.v !== STORE_VERSION || !Array.isArray(stored.limits) || !Number.isFinite(stored.takenAt) || typeof stored.owner !== 'string') return;
+    const stamp = await this.stamp(this.configDir);
+    if (this.answer && this.answer.stamp !== stamp) {
+      this.answer = undefined;
+      this.announce();
+    }
+    if (stored.stamp !== stamp) return;
     if (this.answer && this.answer.takenAt >= stored.takenAt) return;
-    if (stored.stamp !== await this.stamp(this.configDir)) return;
-    this.answer = { takenAt: stored.takenAt, limits: stored.limits.slice(0, MAX_ROWS), extra: isObject(stored.extra) ? stored.extra : null };
+    this.answer = { takenAt: stored.takenAt, limits: stored.limits.slice(0, MAX_ROWS), extra: isObject(stored.extra) ? stored.extra : null, owner: stored.owner, stamp: stored.stamp };
     this.announce();
   }
 
   async save() {
-    const body = JSON.stringify({ v: STORE_VERSION, stamp: await this.stamp(this.configDir), ...this.answer });
+    const { takenAt, limits, extra, owner, stamp } = this.answer;
     await fs.promises.mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
-    await fs.promises.writeFile(this.file, body, { mode: 0o600 });
+    await fs.promises.writeFile(this.file, JSON.stringify({ v: STORE_VERSION, stamp, owner, takenAt, limits, extra }), { mode: 0o600 });
   }
 
-  /** Forget the limits of the login before: they are not the ones of the login now. */
+  /** Forget the limits held: they are not the ones of the login now. */
   reset() {
     this.generation += 1;
     this.answer = undefined;
-    this.key = '';
-    this.asked = 0;
+    this.failed = undefined;
     this.announce();
-    return fs.promises.rm(this.file, { force: true }).catch(() => undefined);
+    return Promise.all([this.file, `${this.file}.failed`].map((file) => fs.promises.rm(file, { force: true }).catch(() => undefined)));
   }
 
-  /** Who the CLI is signed in as now; one question at a time. A login other than the one the limits are of drops them. Rejects when the CLI gives none. */
+  /**
+   * Who the CLI is signed in as now; one question at a time. A login other than the one the limits are of, or one without limits, drops them.
+   * Rejects when the CLI gives none: with code `EVERSION` while its version is not known, `EOLD` when it is older than the command.
+   */
   account() {
     if (!this.accountFlight) {
       this.accountFlight = (async () => {
+        const version = this.cliVersion();
+        if (!version) throw Object.assign(new Error('the CLI version is not known yet'), { code: 'EVERSION' });
+        if (!atLeast(version, STATUS_FROM)) throw Object.assign(new Error('the CLI is too old'), { code: 'EOLD' });
         const account = await this.readAccountWith({ claudePath: this.claudePath(), cwd: await this.prepare(this.dir), env: this.env(), signal: this.stopping.signal });
-        const key = loginKey(account);
-        if (this.key && this.key !== key) await this.reset();
-        this.key = key;
+        await this.adopt(account);
         return account;
       })().finally(() => {
         this.accountFlight = undefined;
@@ -232,50 +295,95 @@ class PlanUsage {
     return this.accountFlight;
   }
 
+  async adopt(account) {
+    const key = loginKey(account);
+    const owner = await this.ownerOf(account);
+    const before = this.cached();
+    const changed = this.key && this.key !== key;
+    this.key = key;
+    this.owner = owner;
+    // A change, an answer of another login, or a login that has no limits at all.
+    if (changed || (this.answer && (this.answer.owner !== owner || noLimitsReason(account, this.cliVersion())))) await this.reset();
+    else if (this.cached() !== before) this.announce();
+  }
+
   /**
    * Ask for new limits for the login `account`, unless one was asked less than MIN_INTERVAL_MS ago. Resolves `{ why }`: '' when the answer in `cached()`
-   * is the newest there is, else the reason there is none (`timeout`, `failed`, `server`, `old`, `busy`, `changed`, or why the login has none, then with
-   * `none: true`). Never rejects.
+   * is the newest there is, else the reason there is no newer one (`timeout`, `failed`, `server`, `old`, `busy`, `changed`, or why the login has none,
+   * then with `none: true`). Never rejects.
    */
   async refresh(account) {
     const why = noLimitsReason(account, this.cliVersion());
     // `none`: this login has no plan limits at all, so none are shown, also not the ones of a login before.
-    if (why) return { why, none: true };
+    if (why) {
+      if (this.answer) await this.reset();
+      return { why, none: true };
+    }
     if (this.flight) return this.flight;
+    this.owner = await this.ownerOf(account);
     await this.load();
-    if (this.answer && this.clock() - this.answer.takenAt < MIN_INTERVAL_MS) return { why: '' };
-    // A question that failed is not repeated at once either.
-    if (this.asked && this.clock() - this.asked < MIN_INTERVAL_MS) return { why: this.lastWhy || '' };
+    const answer = this.cached();
+    if (answer && this.clock() - answer.takenAt < MIN_INTERVAL_MS) return { why: '' };
+    // A question that failed is not repeated at once either, also not by another window.
+    const failed = await this.recentFailure();
+    if (failed) return { why: failed };
     if (!this.flight) this.flight = this.ask().finally(() => { this.flight = undefined; });
     return this.flight;
   }
 
+  /** The reason a question for this login failed less than MIN_INTERVAL_MS ago, in this window or another one, or ''. */
+  async recentFailure() {
+    const recent = (failure) => failure && failure.owner === this.owner && this.clock() - failure.at < MIN_INTERVAL_MS && typeof failure.why === 'string';
+    if (recent(this.failed)) return this.failed.why;
+    const stored = await readJson(`${this.file}.failed`);
+    return recent(stored) ? str(stored.why) : '';
+  }
+
   async ask() {
-    const generation = this.generation;
+    const { generation, owner } = this;
     const release = await this.lock(LOCK_NAME, { staleMs: PROBE_TIMEOUT_MS }).catch(() => undefined);
     // Another window is asking right now: its answer reaches the file, which the next look reads.
-    if (!release) return { why: this.answer ? '' : 'busy' };
-    this.asked = this.clock();
+    if (!release) return { why: 'busy' };
     let why = '';
     try {
       const found = await this.probe({ claudePath: this.claudePath(), cwd: this.dir, env: this.env(), signal: this.stopping.signal });
-      // The login changed while the CLI answered: this answer is of the one before.
+      // The limits were dropped while the CLI answered: this answer is of the login before.
       if (generation !== this.generation) return { why: 'changed' };
       if (found.old) why = 'old';
       else if (!found.report) why = 'server';
-      else {
-        this.answer = { takenAt: this.clock(), ...found.report };
-        await this.save().catch(() => undefined);
-        this.announce();
-      }
+      else return { why: await this.keep(found.report, owner) };
     } catch (err) {
+      // A window that closes stops its own question: that is no failure of it, and another window asks at once.
+      if (this.stopping.signal.aborted) return { why: 'failed' };
       why = err && err.code === 'ETIMEOUT' ? 'timeout' : 'failed';
+      // The class of the failure only: no output of the CLI, nothing of the account.
       this.log(`plan usage: ${err && err.code ? err.code : 'error'}`);
     } finally {
+      if (why) await this.fail(why, owner);
       await release();
     }
-    this.lastWhy = why;
     return { why };
+  }
+
+  /**
+   * Keep a report only when the CLI still names the login it was asked under; resolves the `why` of `refresh()`. The files cannot say that: a token
+   * refresh rewrites the stored login, and on macOS it lives in the Keychain, which has no file time. The stamp is read first, so that a change after it
+   * drops the answer at the next `load()`.
+   */
+  async keep(report, owner) {
+    const stamp = await this.stamp(this.configDir);
+    // A question that began before the report came may still name the login before.
+    await this.accountFlight?.catch(() => undefined);
+    if (await this.ownerOf(await this.account()) !== owner) return 'changed';
+    this.answer = { takenAt: this.clock(), ...report, owner, stamp };
+    await this.save().catch(() => undefined);
+    this.announce();
+    return '';
+  }
+
+  async fail(why, owner) {
+    this.failed = { why, owner, at: this.clock() };
+    await fs.promises.writeFile(`${this.file}.failed`, JSON.stringify(this.failed), { mode: 0o600 }).catch(() => undefined);
   }
 
   dispose() {

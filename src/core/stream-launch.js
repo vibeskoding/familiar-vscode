@@ -6,6 +6,7 @@
 // input is a pipe that never ends (`sleep`): the shell watches the extension's pipe instead and ends the whole group when that closes (the
 // panel stops reading, or VS Code is gone), `script` first.
 const fs = require('fs');
+const loginEnv = require('./login-env');
 const { sizedEnv, PTY, POSIX_SHELL, SCRIPT_BIN } = require('./attach-plan');
 
 const watched = (pty) => `trap : TERM; (trap "" TERM; exec /bin/sleep 86400) | { trap : TERM; ${pty}; kill -KILL 0; } & /bin/cat >/dev/null; kill -TERM 0; /bin/sleep 2; kill -KILL 0`;
@@ -15,7 +16,7 @@ const watched = (pty) => `trap : TERM; (trap "" TERM; exec /bin/sleep 86400) | {
  * where the reply cannot be read: Windows (no `stty`, and a pipe attach without a terminal would resize the session to 120 x 30), no
  * `script` program, or no size. The process must be spawned as the leader of its own group; closing its standard input ends it.
  */
-function streamLaunch(launch, size, { platform = process.platform, env = process.env, exists = fs.existsSync } = {}) {
+function streamLaunch(launch, size, { platform = process.platform, env = loginEnv.current(), exists = fs.existsSync } = {}) {
   if (!Object.prototype.hasOwnProperty.call(PTY, platform) || !exists(SCRIPT_BIN) || !size || !Number.isInteger(size.cols) || !Number.isInteger(size.rows)) return undefined;
   const words = [launch.file, ...launch.args];
   const childEnv = { ...env, SHELL: POSIX_SHELL, TERM: 'xterm-256color', COLORTERM: 'truecolor', ...sizedEnv(words, size) };

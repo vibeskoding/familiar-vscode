@@ -112,7 +112,8 @@ for (const theme of Object.keys(THEMES)) {
         assert.deepEqual(facts.meters, [['warn', '85%'], ['warn', '100%'], ['', '3%'], ['', '1%']], `${theme} ${width}`);
         assert.match(facts.text, /130%/);
         assert.match(facts.text, /Monthly things/);
-        assert.match(facts.text, /Was due to reset/);
+        assert.match(facts.text, /Was due to reset \w{3} /);
+        assert.doesNotMatch(facts.text, /\{when\}/);
         assert.equal(facts.inside, true, `${theme} ${width}: /usage`);
         assert.ok(facts.contrast >= 4.5, `${theme} ${width}: /usage ${facts.contrast}:1`);
         await page.post(status);

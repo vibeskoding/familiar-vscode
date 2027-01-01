@@ -61,7 +61,7 @@ test('/usage says it is reading, then shows each limit with its meter and the se
     assert.equal(first.seq, view.seq, 'the same view is drawn again');
     assert.match(view.note, /^Checked just now$/);
     assert.deepEqual(section(view, 'Plan limits').rows.map((r) => [r.label, r.value, r.meter.used]), [['5-hour limit', '0%', 0], ['Weekly limit', '17%', 17], ['Weekly limit · Fable', '0%', 0]]);
-    assert.ok(section(view, 'Plan limits').rows.every((r) => /Resets|Was due/.test(r.hint)));
+    assert.ok(section(view, 'Plan limits').rows.every((r) => /(Resets|Was due to reset) \{when\}/.test(r.hint) && Number.isFinite(r.when)));
     assert.deepEqual(section(view, 'This session').rows.map((r) => r.label), ['Model', 'Context used']);
     assert.deepEqual(view.buttons.map((b) => b.label), ['Refresh', 'Open /usage in a terminal']);
     assert.equal(calls.probe, 1);
@@ -145,7 +145,8 @@ test('/status says who is signed in; the e-mail and the organization are in that
     const view = await settled(panel, before);
     assert.deepEqual(section(view, 'Account').rows.map((r) => r.label), ['Signed in as', 'Organization', 'Plan', 'Signs in with', 'Login ends']);
     assert.ok(['Folder', 'Session id'].every((label) => section(view, 'This session').rows.some((r) => r.label === label)));
-    const others = panel.messages ? panel.messages.filter((m) => m.type !== 'command.view') : [];
+    const others = panel.got().filter((m) => m.type !== 'command.view');
+    assert.ok(others.length > 0);
     assert.ok(!/person@example\.test|Example Org/.test(JSON.stringify(others) + logs.join('\n')));
     const stored = fs.readdirSync(dir).filter((n) => n.endsWith('.json')).map((n) => fs.readFileSync(path.join(dir, n), 'utf8')).join('\n');
     assert.ok(!/person@example\.test|Example Org/.test(stored));

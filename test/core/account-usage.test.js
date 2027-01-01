@@ -9,6 +9,7 @@ const { PassThrough, Writable } = require('stream');
 const account = require('../../src/core/account-status');
 const usage = require('../../src/core/plan-usage');
 const view = require('../../src/core/usage-view');
+const { whenText } = require('../../src/core/when-text');
 const source = require('../../src/core/login-source');
 const { tempDir, cleanup } = require('./helpers');
 
@@ -94,21 +95,29 @@ test('extra usage is shown when there is any, in the currency\'s own units', () 
   assert.equal(view.extraRow(null), undefined);
 });
 
-test('a reset is named in local time with its day; a week away gets the date; a time that has passed says so', () => {
+test('a time is written in the zone of who runs it, with its day; a week away gets the date', () => {
   const zone = process.env.TZ;
+  const now = Date.parse('2027-01-01T05:00:00Z');
   try {
-    const now = Date.parse('2027-01-01T05:00:00Z');
     process.env.TZ = 'Asia/Jakarta';
-    assert.equal(view.resetText(Date.parse('2027-01-04T06:00:00Z'), now), 'Resets Mon 13:00');
-    assert.equal(view.resetText(Date.parse('2027-01-01T04:00:00Z'), now), 'Was due to reset Fri 11:00');
-    assert.equal(view.resetText(Date.parse('2027-01-20T06:00:00Z'), now), 'Resets Wed 20 Jan 13:00');
+    assert.equal(whenText(Date.parse('2027-01-04T06:00:00Z'), { now }), 'Mon 13:00');
+    assert.equal(whenText(Date.parse('2027-01-01T04:00:00Z'), { now }), 'Fri 11:00');
+    assert.equal(whenText(Date.parse('2027-01-20T06:00:00Z'), { now }), 'Wed 20 Jan 13:00');
+    assert.equal(whenText(Date.parse('2027-01-29T09:48:55Z'), { now, day: true }), '29 Jan 2027');
     process.env.TZ = 'America/Los_Angeles';
-    assert.equal(view.resetText(Date.parse('2027-01-04T06:00:00Z'), now), 'Resets Sun 22:00');
-    assert.equal(view.resetText(null, now), '');
+    assert.equal(whenText(Date.parse('2027-01-04T06:00:00Z'), { now }), 'Sun 22:00');
   } finally {
     if (zone === undefined) delete process.env.TZ;
     else process.env.TZ = zone;
   }
+});
+
+test('a row carries the moment, not its words: a reset ahead, one in the past, and none', () => {
+  const now = Date.parse('2027-01-01T05:00:00Z');
+  const later = Date.parse('2027-01-04T06:00:00Z');
+  assert.deepEqual(view.resetFacts(later, now), { hint: 'Resets {when}', when: later });
+  assert.deepEqual(view.resetFacts(now - 1, now), { hint: 'Was due to reset {when}', when: now - 1 });
+  assert.deepEqual(view.resetFacts(null, now), {});
 });
 
 test('the menu figure names the window of the active row, and is empty without one', () => {
@@ -129,10 +138,11 @@ test('why a login has no plan limits', () => {
 
 test('the account rows leave out what the CLI did not say, and say how a gateway signs in', () => {
   const rows = (name, now) => view.accountRows(parsed(name), now).map((r) => [r.label, r.value]);
-  assert.deepEqual(rows('claude', Date.parse('2027-01-01T00:00:00Z')), [['Signed in as', 'person@example.test'], ['Organization', 'Example Org'], ['Plan', 'Team'], ['Signs in with', 'Subscription login'], ['Login ends', '29 Jan 2027']]);
+  assert.deepEqual(rows('claude', Date.parse('2027-01-01T00:00:00Z')), [['Signed in as', 'person@example.test'], ['Organization', 'Example Org'], ['Plan', 'Team'], ['Signs in with', 'Subscription login'], ['Login ends', '{when}']]);
+  assert.equal(view.accountRows(parsed('claude')).at(-1).when, Date.parse('2027-01-29T09:48:55.400Z'));
   assert.deepEqual(rows('gateway'), [['Signs in with', 'Gateway token · gw.example.test:8443']]);
   assert.deepEqual(rows('signedOut'), [['Signs in with', 'Not signed in']]);
-  assert.match(rows('claude', Date.parse('2027-03-01T00:00:00Z'))[4][1], /\(ended\)$/);
+  assert.equal(rows('claude', Date.parse('2027-03-01T00:00:00Z'))[4][1], '{when} (ended)');
 });
 
 // ---------- the question to the CLI ----------
@@ -146,6 +156,7 @@ function fakeCli(answer) {
     const send = (message) => child.stdout.write(`${JSON.stringify(message)}\n`);
     child.stdin = new Writable({ write(chunk, encoding, done) { for (const line of String(chunk).split('\n').filter(Boolean)) { const message = JSON.parse(line); seen.lines.push(message); setImmediate(() => answer(message, send, child)); } done(); } });
     child.kill = (signal) => { seen.killed.push(signal); };
+    seen.child = child;
     seen.spawns.push({ file, args, env: options.env, cwd: options.cwd });
     return child;
   };
@@ -252,9 +263,11 @@ test('the stored answer carries no name, is read by another window, and is dropp
   const file = path.join(first.dir, 'plan-usage.json');
   const stored = fs.readFileSync(file, 'utf8');
   assert.ok(!/person|example|Org/i.test(stored), stored);
-  assert.deepEqual(Object.keys(JSON.parse(stored)), ['v', 'stamp', 'takenAt', 'limits', 'extra']);
+  assert.deepEqual(Object.keys(JSON.parse(stored)), ['v', 'stamp', 'owner', 'takenAt', 'limits', 'extra']);
   const other = new usage.PlanUsage({ file, configDir: first.dir, stamp: async () => 'one' });
   await other.load();
+  assert.equal(other.active(), undefined, 'not shown before the login is named');
+  await other.ownerOf(parsed('claude')).then((owner) => { other.owner = owner; });
   assert.equal(other.active().percent, 17);
   const changed = new usage.PlanUsage({ file, configDir: first.dir, stamp: async () => 'two' });
   await changed.load();
@@ -266,7 +279,8 @@ test('the stored answer carries no name, is read by another window, and is dropp
 });
 
 test('another account drops the limits of the one before; a change while the CLI answers is not adopted', async () => {
-  const { made, clock } = service({ accounts: ['claude', 'gateway'] });
+  // Named twice while the first answer is asked (before and after the report), then another login.
+  const { made, clock } = service({ accounts: ['claude', 'claude', 'gateway'] });
   await ask(made);
   assert.ok(made.cached());
   let told = 0;
@@ -284,6 +298,117 @@ test('another account drops the limits of the one before; a change while the CLI
   assert.deepEqual(await pending, { why: 'changed' });
   assert.equal(slow.made.cached(), undefined);
   assert.equal(clock.t, 1000000);
+});
+
+// ---------- another login's figures (review, 2027-01-01) ----------
+
+/** A window on the stored files of `dir`: signed in as `who`, its `/usage` answering `answer()`. */
+function windowOn(dir, who, { answer = () => ({ report: usage.normalizeReport(REPORT) }), clock = { t: 1000000 }, lock = async () => async () => undefined } = {}) {
+  return new usage.PlanUsage({
+    claudePath: () => CLAUDE, dir: path.join(dir, 'cli-account'), file: path.join(dir, 'plan-usage.json'), configDir: dir, cliVersion: () => '2.1.357', clock: () => clock.t,
+    stamp: async () => '0|', lock, prepare: async (folder) => folder, account: async () => who, probe: async () => answer(),
+  });
+}
+const timeout = () => { throw Object.assign(new Error('x'), { code: 'ETIMEOUT' }); };
+
+test('with unchanged files, a gateway window never shows the subscription\'s figures, and drops them', async () => {
+  const dir = tempDir('test-usage-logins-');
+  await ask(windowOn(dir, parsed('claude')));
+  const gateway = windowOn(dir, parsed('gateway'), { answer: () => { throw new Error('must not ask'); } });
+  await gateway.load();
+  assert.equal(gateway.active(), undefined);
+  assert.equal((await ask(gateway)).none, true);
+  await gateway.load();
+  assert.deepEqual([gateway.cached(), gateway.active(), fs.existsSync(path.join(dir, 'plan-usage.json'))], [undefined, undefined, false]);
+});
+
+test('with unchanged files, another account never gets the figures of the first, also when its own question times out', async () => {
+  const dir = tempDir('test-usage-logins-');
+  const first = parsed('claude');
+  await ask(windowOn(dir, first));
+  const other = windowOn(dir, { ...first, email: 'second@example.test' }, { answer: timeout, clock: { t: 1000000 + 2 * usage.MIN_INTERVAL_MS } });
+  await other.load();
+  assert.deepEqual(await ask(other), { why: 'timeout' });
+  assert.deepEqual([other.cached(), other.active()], [undefined, undefined]);
+  const stored = fs.readdirSync(dir).filter((n) => n.startsWith('plan-usage')).map((n) => fs.readFileSync(path.join(dir, n), 'latin1')).join('');
+  assert.ok(!/person|second|example/i.test(stored), 'no name on disk');
+});
+
+test('the same login in a new window shows its figures once the CLI named it, asked once for the menu', async () => {
+  const dir = tempDir('test-usage-logins-');
+  await ask(windowOn(dir, parsed('claude')));
+  const again = windowOn(dir, parsed('claude'));
+  let told = 0;
+  again.onChange(() => { told += 1; });
+  await again.load();
+  assert.equal(again.figure(), undefined);
+  assert.equal(again.figure(), undefined);
+  await again.account();
+  assert.equal(again.figure().percent, 17);
+  assert.ok(told >= 2, 'the menu is told when the figure may show');
+});
+
+test('a failed question is not repeated at once by another window either; busy is said also with old figures', async () => {
+  const dir = tempDir('test-usage-logins-');
+  const clock = { t: 1000000 };
+  await ask(windowOn(dir, parsed('claude'), { clock }));
+  clock.t += usage.MIN_INTERVAL_MS;
+  assert.deepEqual(await ask(windowOn(dir, parsed('claude'), { clock, answer: timeout })), { why: 'timeout' });
+  assert.deepEqual(await ask(windowOn(dir, parsed('claude'), { clock, answer: () => { throw new Error('must not ask'); } })), { why: 'timeout' });
+  clock.t += usage.MIN_INTERVAL_MS;
+  const busy = windowOn(dir, parsed('claude'), { clock, lock: async () => undefined });
+  assert.deepEqual(await ask(busy), { why: 'busy' });
+  assert.equal(busy.cached().limits.length, 3);
+});
+
+test('auth status is asked only of a CLI known to have it; an older one would take the words as a prompt', async () => {
+  // A version not known yet is not called old: the view says the question failed, never "update the CLI".
+  for (const [version, code] of [[undefined, 'EVERSION'], ['2.1.40', 'EOLD']]) {
+    const { made, calls } = service({ cliVersion: () => version });
+    await assert.rejects(made.account(), { code });
+    assert.equal(calls.account, 0, String(version));
+  }
+});
+
+test('the scratch folder is emptied before a question, and a process that ignores SIGTERM is killed', async () => {
+  const home = tempDir('test-usage-');
+  const cwd = path.join(home, 'cli-account');
+  fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true, mode: 0o700 });
+  fs.chmodSync(cwd, 0o700);
+  const cli = fakeCli(answers(['usage'], REPORT));
+  await usage.probeUsage({ claudePath: CLAUDE, cwd, env: {}, spawner: cli.spawner, home });
+  assert.deepEqual(fs.readdirSync(cwd), []);
+  await new Promise((resolve) => setTimeout(resolve, 2200));
+  assert.deepEqual(cli.seen.killed, ['SIGTERM', 'SIGKILL']);
+});
+
+test('a report is kept when the CLI still names the same login, and dropped when it names another, whatever the files say', async () => {
+  // A token refresh rewrites the stored login: the files changed, the login did not.
+  let time = 0;
+  const refreshed = service({ stamp: async () => `${time}|`, probeWith: () => { time += 1; return { report: usage.normalizeReport(REPORT) }; } });
+  assert.deepEqual(await ask(refreshed.made), { why: '' });
+  assert.equal(refreshed.made.cached().limits.length, 3);
+  await refreshed.made.load();
+  assert.equal(refreshed.made.cached().limits.length, 3, 'stored with the stamp of now');
+  // The Keychain of macOS has no file time: the files are the same, the login is not.
+  const swapped = service({ accounts: ['claude', 'gateway'] });
+  assert.deepEqual(await ask(swapped.made), { why: 'changed' });
+  assert.deepEqual([swapped.made.cached(), swapped.calls.account], [undefined, 2]);
+  assert.ok(!fs.existsSync(path.join(swapped.dir, 'plan-usage.json')));
+  assert.ok(!fs.existsSync(path.join(swapped.dir, 'plan-usage.json.failed')), 'no failure of the question');
+});
+
+test('a question stopped by a closing window is not stored as a failure: another window asks at once', async () => {
+  const dir = tempDir('test-usage-closing-');
+  let stop;
+  const asked = new Promise((resolve) => { stop = resolve; });
+  const closing = windowOn(dir, parsed('claude'), { answer: () => { stop(); return new Promise((resolve, reject) => { closing.stopping.signal.addEventListener('abort', () => reject(Object.assign(new Error('stopped'), { code: 'EABORT' }))); }); } });
+  const pending = ask(closing);
+  await asked;
+  closing.dispose();
+  await pending;
+  assert.ok(!fs.existsSync(path.join(dir, 'plan-usage.json.failed')));
+  assert.deepEqual(await ask(windowOn(dir, parsed('claude'))), { why: '' });
 });
 
 test('while another window holds the lock nothing is asked', async () => {

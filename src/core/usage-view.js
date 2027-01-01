@@ -1,20 +1,15 @@
 'use strict';
 // The words and rows of the Usage and Status views and of the Usage row of the command menu (no `vscode` import), from an answer of plan-usage.js and an
-// account of account-status.js. Times are the local ones of the machine the extension runs on. Every function is O(rows).
+// account of account-status.js. A row with a time carries it as `when` and `{when}` in its words: the page writes it in the user's own time zone
+// (when-text.js), which over Remote-SSH is not the zone of the machine the extension runs on. Every function is O(rows).
 const { copy } = require('./panel-copy');
 
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-/** A reset within this many days is named by its weekday alone; a later one with its date, so a weekday is never ambiguous. */
-const WEEKDAY_DAYS = 6;
 const PERCENT = 100;
-const WEEKDAYS = Object.freeze(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
-const MONTHS = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
-
-const pad = (n) => String(n).padStart(2, '0');
-const clockOf = (at) => `${pad(at.getHours())}:${pad(at.getMinutes())}`;
-const dateOf = (at) => `${at.getDate()} ${MONTHS[at.getMonth()]}`;
+/** What the page replaces with the time. */
+const WHEN = '{when}';
 
 /** `monthly_all` as `Monthly all`: a kind this version does not know, readable. */
 const readable = (kind) => {
@@ -28,13 +23,10 @@ function limitName({ kind, scope }) {
   return scope ? `${name} · ${scope}` : name;
 }
 
-/** "Resets Mon 13:00", with the date when it is a week away or more; a time that has passed says so. '' without a time. */
-function resetText(resetsAt, now = Date.now()) {
-  if (!Number.isFinite(resetsAt)) return '';
-  const at = new Date(resetsAt);
-  const near = Math.abs(resetsAt - now) < WEEKDAY_DAYS * DAY;
-  const when = `${WEEKDAYS[at.getDay()]} ${near ? '' : `${dateOf(at)} `}${clockOf(at)}`;
-  return copy(resetsAt > now ? 'usage.resets' : 'usage.resetDue', { when });
+/** "Resets {when}", or that the time has passed, with the time; `{}` without one. */
+function resetFacts(resetsAt, now = Date.now()) {
+  if (!Number.isFinite(resetsAt)) return {};
+  return { hint: copy(resetsAt > now ? 'usage.resets' : 'usage.resetDue', { when: WHEN }), when: resetsAt };
 }
 
 /** How old an answer is. */
@@ -51,9 +43,8 @@ const levelOf = (severity) => (severity === 'critical' ? 'error' : severity === 
 
 function limitRow(limit, now) {
   const level = levelOf(limit.severity);
-  const hint = resetText(limit.resetsAt, now);
   return {
-    label: limitName(limit), value: `${Math.round(limit.percent)}%`, ...(hint ? { hint } : {}),
+    label: limitName(limit), value: `${Math.round(limit.percent)}%`, ...resetFacts(limit.resetsAt, now),
     meter: { used: limit.percent, limit: PERCENT, ...(level ? { level } : {}) },
   };
 }
@@ -114,24 +105,25 @@ function howText(account) {
   return account.host ? `${how} · ${account.host}` : how;
 }
 
-/** "29 Jan 2027", or that it has passed. */
-function endText(ends, now = Date.now()) {
-  const at = new Date(ends);
-  const day = `${dateOf(at)} ${at.getFullYear()}`;
-  return ends > now ? day : copy('account.ended', { day });
+/** The day the login ends, or that it has passed. */
+function endRow(ends, now) {
+  if (ends === null) return undefined;
+  const value = ends > now ? WHEN : copy('account.ended', { day: WHEN });
+  return { label: copy('account.ends'), value, when: ends, whenDay: true };
 }
 
 const planText = (plan) => (plan ? copy('account.plan.name', { plan: readable(plan) }) : '');
 
 /** The rows of the account section of /status; a fact the CLI did not give has no row. */
 function accountRows(account, now = Date.now()) {
-  return [
+  const rows = [
     ['account.email', account.email],
     ['account.organization', account.organization],
     ['account.plan', planText(account.plan)],
     ['account.how', howText(account)],
-    ['account.ends', account.loginEndsAt === null ? '' : endText(account.loginEndsAt, now)],
   ].filter(([, value]) => value).map(([key, value]) => ({ label: copy(key), value }));
+  const ends = endRow(account.loginEndsAt, now);
+  return ends ? [...rows, ends] : rows;
 }
 
-module.exports = { limitName, resetText, ageText, limitRows, extraRow, whyText, figureText, howText, accountRows };
+module.exports = { limitName, resetFacts, ageText, limitRows, extraRow, whyText, figureText, howText, accountRows };

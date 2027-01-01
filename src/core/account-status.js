@@ -6,6 +6,8 @@
 const crypto = require('crypto');
 const host = require('./host');
 
+/** The first CLI with `auth status`; an older one may take the two words as a prompt and send them to the model. */
+const STATUS_FROM = Object.freeze([2, 1, 41]);
 /** User settings and managed settings, as a new session reads them; the project settings of a folder are left out. */
 const STATUS_ARGS = Object.freeze(['--setting-sources', 'user', 'auth', 'status']);
 const STATUS_TIMEOUT_MS = 15000;
@@ -101,4 +103,4 @@ async function readAccount({ claudePath, cwd, env, run = host.run, timeoutMs = S
   return account;
 }
 
-module.exports = { STATUS_ARGS, STATUS_TIMEOUT_MS, parseStatus, loginKey, readAccount };
+module.exports = { STATUS_FROM, STATUS_ARGS, STATUS_TIMEOUT_MS, parseStatus, loginKey, readAccount };

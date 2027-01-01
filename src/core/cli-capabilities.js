@@ -16,6 +16,7 @@ const os = require('os');
 const path = require('path');
 const ids = require('./ids');
 const { spawnPlan } = require('./host');
+const loginEnv = require('./login-env');
 const { spawn } = require('child_process');
 const models = require('./models');
 
@@ -312,7 +313,7 @@ function converse({ plan, cwd, timeoutMs, probeMs, spawner, seed, clock, onIniti
     }
     let child;
     try {
-      child = spawner(plan.file, plan.args, { ...plan.options, cwd, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+      child = spawner(plan.file, plan.args, { ...plan.options, cwd, env: loginEnv.current(), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     } catch (err) {
       reject(err);
       return;
@@ -486,5 +487,5 @@ class CapabilityService {
 
 module.exports = {
   SNAPSHOT_VERSION, HARD_TIMEOUT_MS, REFRESH_MS, CACHE_KEY, EFFORT_NAMES,
-  INERT_ARGS, PROBE_BUDGET_MS, prepareDiscoveryDir, parseModelId, compareVersions, priceOf, blurbOf, normalize, candidateIds, probeVerdict, pickerOf, effortsFor, acceptedModelValues, togglesOf, autoUnavailable, discover, CapabilityService,
+  INERT_ARGS, PROBE_BUDGET_MS, prepareDiscoveryDir, emptyDir, parseModelId, compareVersions, priceOf, blurbOf, normalize, candidateIds, probeVerdict, pickerOf, effortsFor, acceptedModelValues, togglesOf, autoUnavailable, discover, CapabilityService,
 };

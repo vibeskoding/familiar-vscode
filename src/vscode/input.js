@@ -8,6 +8,7 @@ const os = require('os');
 const vscode = require('vscode');
 const { Terminal } = require('@xterm/headless');
 const { host, ids, model, sources } = require('../core');
+const loginEnv = require('../core/login-env');
 const { CommandRegistry, check } = require('../core/input-commands');
 const { commandStamp } = require('../core/command-stamp');
 const { InputChannel } = require('../core/input-channel');
@@ -232,7 +233,7 @@ class PanelInput {
     // The watch starts right before the terminal, so the attach's own file is the first new one; it never fails the open.
     const signal = await watchAttachReady(this.configDir).catch(() => undefined);
     const terminal = vscode.window.createTerminal({
-      name: TERMINAL_NAME, shellPath: launch.file, shellArgs: launch.args, env: launch.env, cwd: folder, hideFromUser: true, isTransient: true,
+      name: TERMINAL_NAME, shellPath: launch.file, shellArgs: launch.args, env: loginEnv.terminalEnv(launch.env), cwd: folder, hideFromUser: true, isTransient: true,
     });
     const attached = wrap(terminal, this.closed, signal);
     return sized ? closedOnResize(attached, jobId, size, () => this.attachSize(jobId), this.sizeWatchMs) : attached;

@@ -14,6 +14,8 @@ const vscode = require('vscode');
 const { diffstat, host, ids, model } = require('../core');
 const { CapabilityService } = require('../core/cli-capabilities');
 const { PlanUsage } = require('../core/plan-usage');
+const { LoginState } = require('../core/login-state');
+const { watchLogin } = require('./login-watch');
 const { figureText } = require('../core/usage-view');
 const panelCopy = require('../core/panel-copy');
 const panelFollow = require('../core/panel-follow');
@@ -126,7 +128,7 @@ class ChatPanels {
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
    * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `jobs` (`{ run, claim, refresh }` for the session menu, see PanelMenu), `diffOptions` (see PanelDiffs), `gitOptions` (see GitInfo: a `lookup` for the pull request, `debounceMs`); `cli()` is the CLI version probe result.
    */
-  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, planUsage, jobs, sessionEvents = new SessionEvents(), goneReason, openCli }) {
+  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, planUsage, loginChanged = NOOP, jobs, sessionEvents = new SessionEvents(), goneReason, openCli }) {
     this.context = context;
     /** Opens a terminal running the plain CLI in a folder (extension.js `Terminals`): the /mcp view's Approve. */
     this.openCli = openCli;
@@ -279,7 +281,13 @@ class ChatPanels {
       file: path.join(context.globalStorageUri.fsPath, 'plan-usage.json'),
       configDir,
       cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
+      log: (line) => console.warn(`Familiar: ${line}`),
     }) : undefined);
+    // A change of login is noticed from the files' times and asked of the CLI (core/login-state.js); what depends on it is read again at once.
+    this.loginChanged = loginChanged;
+    this.configDir = configDir;
+    this.login = this.planUsage ? new LoginState({ configDir, memento: context.globalState, account: () => this.planUsage.account() }) : undefined;
+    if (this.login) this.login.onChange((change) => this.onLogin(change));
     this.composer = new PanelComposer({
       caps: this.caps,
       configDir,
@@ -299,10 +307,11 @@ class ChatPanels {
     }).register(this.router);
     // The words of this chat: the History popover and the Up-arrow recall, from one text index per panel.
     const rewind = new PanelRewind({ transcripts: this.transcripts, rewound: this.rewound, input, composer: this.composer, post: (entry, message) => this.post(entry, message) }).register(this.router);
-    // The Usage row of the command menu shows the last known figure; no question is asked for it.
+    // The Usage row of the command menu shows the last known figure; the limits are not asked for it. A stored figure waits until the login is named, so
+    // `figure()` asks the CLI who is signed in (`auth status`), at most once a minute (core/plan-usage.js).
     if (this.planUsage) {
-      this.composer.planFigure = () => figureText(this.planUsage.active());
-      this.planUsage.onChange(() => { for (const entry of this.entries.values()) this.composer.refresh(entry); });
+      this.composer.planFigure = () => figureText(this.planUsage.figure());
+      this.planUsage.onChange(() => { for (const entry of this.entries.values()) this.composer.refresh(entry).catch(NOOP); });
       setImmediate(() => this.planUsage.load().catch(NOOP));
     }
     // A bare slash command never ends on a screen only the terminal shows: the panel's own control or view instead.
@@ -375,10 +384,20 @@ class ChatPanels {
   }
 
   /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */
+  /** Another login, or other variables in the settings: the model list, the limits, the footers and the session list are the ones of the login now. */
+  onLogin({ account, names }) {
+    if (!account && !names) return;
+    if (this.caps) this.caps.refresh({ force: true }).catch(NOOP);
+    this.planUsage.reset();
+    for (const entry of this.entries.values()) this.composer.refresh(entry).catch(NOOP);
+    this.loginChanged();
+  }
+
   register() {
     // Pasted files stay while a transcript can show them; only old files that no session names are removed (30 days).
     this.composer.sweep().catch(NOOP);
     return [
+      ...(this.login ? watchLogin(this.login, this.configDir) : []),
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
       ...this.diffs.register(),
       this.preview.serialize(),

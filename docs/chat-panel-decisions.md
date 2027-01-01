@@ -785,3 +785,17 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 **Accepted limit.** In a session that has Bypass, the CLI's cycle leads through Bypass, for example from Plan to Auto. No turn runs during such a walk, but a walk that stops half-way (a lost screen, a prompt that appears) can leave the session in Bypass without a question; the footer then shows Bypass or "Mode unknown".
 
 **Undo.** `git revert` the commit "Ask about the permission mode only where it can end in Bypass".
+
+## D-plan-review. A plan is read and answered on its card (2027-01-01, owner: "a proper flow in Familiar's own version")
+
+**Decision.** The plan card is one component with three answers: approve (two buttons), say what should change, keep planning. It draws the plan with the transcript's Markdown renderer instead of a few raw lines, and the review tab uses the same words and answers. **Edit plan** opens the plan's own file. The plan's row keeps how it ended, and says "by a hook" only when the transcript records a hook's decision.
+
+**An approval is for the text on screen.** With the input unchanged the CLI takes the plan file, and with `updatedInput.plan` changed it takes that text ([spike](chat-panel/spikes/edited-plan.md)). So the file the request names is read before every approval, wherever it is; an edited text goes as `updatedInput.plan`; the click carries a mark of the text it saw. Card, review tab, Bypass question and Retry pass one check of that mark against the file, and the write checks it once more. A link, a non-file or anything but a `.md` file refuses. An approval that was not taken in time is removed from disk, and **Retry** reads the file again before writing it anew. A missing or unreadable file does not refuse: the CLI then goes on with the input's own text. Only a `.md` file directly in `<config>/plans` is opened for editing. The page names neither a path nor a decision.
+
+**Accepted limit.** The file can change in the milliseconds between Familiar's read and the CLI's read of an unchanged plan, as it can without Familiar.
+
+**Room.** While a plan waits, its card may take up to 70 % of the window and the dock everything under the header, so the answers are on screen at 320 px and in a short window.
+
+**Measured.** What the CLI asks in each mode and what each answer does: [requests-by-mode](chat-panel/spikes/requests-by-mode.md).
+
+**Undo.** `git revert` the commits of `feat/plan-flow`.

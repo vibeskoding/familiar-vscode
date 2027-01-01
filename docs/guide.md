@@ -157,6 +157,21 @@ A session you start from the Familiar panel gets an approval hook for that one s
 
 Both are user settings only; a workspace cannot set them.
 
+### Reviewing a plan
+
+A plan that waits for you is a card in the chat, drawn as Markdown. **Show more** opens a long one in place; **Open in a tab** opens the review tab, where you can select text and comment on it. Both offer the same answers.
+
+| You want to | Do |
+|---|---|
+| Approve | **Approve, ask before edits**, or the button beside it: **Approve, use auto mode**, **Approve, edit freely** or **Approve, bypass permissions**, by what the session offers. Only Bypass asks once more |
+| Have it changed | Write in **What should change?** and press **Enter** or **Send feedback** (**Shift+Enter** is a new line). Comments from the tab go along |
+| Keep planning without saying why | **Keep planning**, with the field empty |
+| Change it yourself | **Edit plan** opens the plan's file beside the chat. Save, and the card shows the new text with **Edited by you**; approving continues with that text |
+
+Familiar approves only the text on screen. It reads the plan file again before every approval; if the file changed meanwhile, the card shows the new text and asks again. **Edit plan** is offered for a plan file in Claude Code's own `plans` folder; a file elsewhere (the `plansDirectory` setting) is still read before an approval. A plan file that is a link or not an ordinary Markdown file cannot be approved from the card.
+
+Afterwards the plan stays in the chat, with what happened to it: approved and into which mode, sent back with your text, or **Approved by a hook on this computer, you were not asked**, when a hook of yours answered before Familiar could show the card. **Not presented, you were not asked** marks a call Claude Code refused itself, which happens when a plan is presented outside plan mode. Plan cards need the approval hook of a session started in the panel or, with the settings above, in a terminal; they are not available on Windows.
+
 ### The session menu of the Familiar panel
 
 The **⋯** button at the end of the panel header opens the session's menu: **Open in Terminal**, **Rename Session**, **Fork** (see below), **Dismiss Background** (asks first; runs `claude rm <id>`, which keeps the conversation and deletes the job's worktree only when Claude Code finds that safe; the job's `tmp/` files move to Familiar's trash first), **Change Directory**, **Add Directory**, **Manage Directory**, **Copy Title**, **Copy Session ID**, **Copy Directory** and **Delete Session** (the same question as in the sidebar). An item that cannot work now is dimmed and says why.
@@ -209,7 +224,7 @@ What stays in the terminal and why: [command-views.md](command-views.md). Secret
 - **Choose.** Model and effort from the message box; the task list and the changes count in the header.
 - **Code in your messages.** Text between backticks and blocks between ` ``` ` or `~~~` lines show as code, as in a reply. Nothing else you type is formatted, and Copy gives exactly what you typed.
 - **Act on text.** Select it for **Copy**, **Quote** or **Side question**. Bookmark replies to find them later.
-- **Follow along.** The transcript updates as the session writes, file paths are clickable, and the tab shows a badge when the session needs you. A plan from a session started in the panel arrives as a card with **Approve plan** and **Keep planning**.
+- **Follow along.** The transcript updates as the session writes, file paths are clickable, and the tab shows a badge when the session needs you. A plan from a session started in the panel arrives as a card: see [Reviewing a plan](#reviewing-a-plan).
 
 ### The changes count in the Familiar panel
 

@@ -10,14 +10,23 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 Switching the permission mode no longer asks first, except where it can end in Bypass, and no question opens a system dialog any more. 74 commands and 27 settings in total.
 
+### Added
+
+- Chat panel: **Edit plan** on a plan card and in the review tab opens the plan's file beside the chat. The card shows what you save, marked **Edited by you**, and approving continues with that text.
+
 ### Changed
 
+- Chat panel: a plan that waits is shown whole on its card, drawn as Markdown, with **Show more**. Below it are three clear answers: approve, write what should change (**Enter** sends it), or keep planning. The review tab uses the same words.
+- Chat panel: after the answer the plan's row in the chat says what happened: approved and into which mode, sent back with your text, or **Approved by a hook on this computer, you were not asked**.
 - Chat panel: a switch between Ask first, Edit freely, Plan only and Auto, from the mode menu or with Shift+Tab, happens at once. So do **Approve, use auto mode** and **Approve, edit freely** on a plan.
 - Chat panel: a question stays where it matters: a switch to Bypass, **Approve, bypass permissions**, and, where Familiar cannot read the session's screen (always on Windows), the step out of Plan, whose next mode may be Bypass. It is an ordinary Visual Studio Code notification, like every other question: no dialog of the operating system, and no answer within 60 seconds means no.
 - Chat panel: the mode menu lists Bypass last.
 
 ### Fixed
 
+- Chat panel: on a narrow or short panel the buttons of a plan card covered the message preview, and some had no visible shape.
+- Chat panel: an approval could continue with a text that was not on screen: the CLI reads the plan's file, which may have changed. The file is now read again before every approval, **Retry** included.
+- Chat panel: a plan presented outside plan mode, which Claude Code refuses itself, was shown as **Kept planning**.
 - Chat panel: in a session that is not running, the mode menu said "One step at a time" and offered a switch that could only fail. Every other mode is now off and says why, also in a session that is open elsewhere.
 
 ## [2.5.2] - 2026-12-31

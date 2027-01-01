@@ -2,7 +2,7 @@
 
 Approved: 2027-01-02
 Owner: ifundeasy
-Commit: 7faf4b81
+Commit: 2d00135b
 CLI range: 2.1.348 to 2.2.0
 
 Recorded by Claude Code for the owner's release request of 2027-01-02 ("jika sudah tested langsung rilis saja", about the chat width, the tables and

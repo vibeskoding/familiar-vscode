@@ -18,6 +18,8 @@ const hook = require('../core/hook-protocol');
 const { HookSpool, ensureFolder } = require('../core/hook-spool');
 const { SessionFiles } = require('../core/terminal-waiting');
 const { TerminalCards } = require('./panel-terminal');
+const { PlanFiles } = require('./panel-plan-edit');
+const { PlanOutcomes } = require('../core/card-outcomes');
 const hookSettings = require('../core/hook-settings');
 const hookProgram = require('../core/hook-program');
 const spoolAuth = require('../core/spool-auth');
@@ -47,6 +49,7 @@ const PLAN_CHOICES = Object.freeze(['approve', 'auto', 'revise', 'feedback']);
 /** The outcome line of the CLI's first plan option, by the mode it switches to. */
 const AUTO_OUTCOME = Object.freeze({ auto: 'auto', acceptEdits: 'autoEdits', bypassPermissions: 'autoBypass' });
 const CLIENT = Object.freeze({ terminal: 'card.client.terminal', window: 'card.client.window' });
+const APPROVALS = Object.freeze(['approve', 'auto']);
 
 /** One open tab's cards: its store, its mode and its timers. */
 class Rec {
@@ -80,9 +83,10 @@ class PanelCards {
    * enabled() }` of the key route (panel-waiting.js); without it only hook cards exist. `planAuto(entry)` says which mode the CLI's first
    * plan option switches the session to (a key of AUTO_OUTCOME). `configDir` (the CLI's config folder) lets the read-only
    * cards of sessions Familiar cannot answer exist (panel-terminal.js); `terminalFiles` replaces its reader in tests. With `configDir` a request that another hook
-   * or the terminal decided gives no card (core/request-gate.js).
+   * or the terminal decided gives no card (core/request-gate.js), and a plan card can be edited in its file (panel-plan-edit.js; `planEditor` and
+   * `planWatch` replace the editor calls and the file watcher in tests).
    */
-  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = () => undefined, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers, configDir, terminalFiles, planAuto = () => 'auto', execPath = process.execPath, programRisk }) {
+  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = () => undefined, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers, configDir, terminalFiles, planAuto = () => 'auto', execPath = process.execPath, programRisk, planEditor, planWatch }) {
     this.planAuto = planAuto;
     this.execPath = execPath;
     this.programRisk = programRisk;
@@ -113,6 +117,10 @@ class PanelCards {
     /** The comments of plans (core/plan-review.js `ReviewStore`), and a listener for a change of a session's plan card; the panel wires both. */
     this.reviews = undefined;
     this.onPlanChange = undefined;
+    this.plans = new PlanFiles({ configDir, life, push: (rec, item) => this.push(rec, item), ...(planEditor ? { editor: planEditor } : {}), ...(planWatch ? { watch: planWatch } : {}) });
+    /** How plans were answered (core/card-outcomes.js), for the transcript's plan row; `onPlanOutcome(sessionId)` hears of a new record. */
+    this.outcomes = storageDir ? new PlanOutcomes({ dir: path.join(this.root, 'plan-outcomes'), now }) : undefined;
+    this.onPlanOutcome = undefined;
     /** Called once the signing key is known and the spool listens (the terminal environment waits for it). */
     this.onKeys = undefined;
     /** Called when a tab of the panel attaches (the first-run question about the terminal cards hangs on it). */
@@ -229,6 +237,7 @@ class PanelCards {
       .on('card.retry', (entry, msg) => this.retry(entry, msg))
       .on('card.terminal', (entry, msg) => this.terminal(entry, msg))
       .on('card.open', (entry, msg) => this.open(entry, msg))
+      .on('card.plan.edit', (entry, msg) => this.editPlan(entry, msg))
       .on('plan.note', (entry, msg) => this.setNote(entry, msg))
       .on('approvals.turnOn', () => this.turnOn())
       .on('approvals.settings', () => this.openApprovalSettings())
@@ -247,6 +256,7 @@ class PanelCards {
   /** The start-up work: sweep old files, copy the hook programs, start listening. A failure leaves the terminal dialogs as they are. */
   async prepare() {
     await this.sweepOld();
+    if (this.outcomes) await this.outcomes.sweep();
     await this.syncHookFiles().catch(() => {
       // The programs could not be copied: sessions started later get no hook.
     });
@@ -563,7 +573,8 @@ class PanelCards {
     rec.disposed = true;
     for (const item of rec.store.pending()) {
       // Only a request of a hook is kept: a card of the key route or the read-only terminal card has no request file and no digest, and as a kept request it would come back as a card with answer buttons (review F-9).
-      if (item.source !== 'waiting' && item.source !== 'terminal' && item.digest && (item.state === 'pending' || item.state === 'notSent')) this.unclaimed.set(item.id, { id: item.id, request: item.request, digest: item.digest, stamp: item.stamp });
+      if (item.source !== 'waiting' && item.source !== 'terminal' && item.digest && (item.state === 'pending' || item.state === 'notSent')) this.unclaimed.set(item.id, { id: item.id, request: item.request, digest: item.digest, stamp: item.stamp, planSaved: item.planSaved });
+      this.plans.release(item);
     }
     for (const timer of rec.timers.values()) this.life.clearTimeout(timer);
     rec.timers.clear();
@@ -576,6 +587,7 @@ class PanelCards {
     for (const entry of [...this.panels.entries.values()]) this.drop(entry);
     this.recs.clear();
     this.unclaimed.clear();
+    this.plans.dispose();
     if (this.gate) this.gate.dispose();
     return this.ready.catch(() => {}).then(() => {
       const spool = this.spool;
@@ -600,6 +612,7 @@ class PanelCards {
       : panelProtocol.message('card.upsert', { card: this.presented(rec, item) });
     this.panels.post(rec.entry, message);
     this.syncApprovals(rec);
+    if (item.kind === 'plan' && !card.PENDING_STATES.includes(item.state)) this.plans.release(item);
     if (item.kind === 'plan' && this.onPlanChange) this.onPlanChange(rec.entry);
   }
 
@@ -607,18 +620,19 @@ class PanelCards {
   presented(rec, item) {
     const shown = card.present(item);
     if (item.kind === 'plan') shown.autoMode = this.autoModeShown(rec, item);
+    // Comments belong to the plan as it was asked about: an edit keeps them.
     if (item.kind === 'plan' && this.reviews) shown.review = this.reviews.summary(rec.sessionId, item.request.toolInput.plan);
     return shown;
   }
 
   // ---------- plan review ----------
 
-  /** The plan card of `entry` that names `key` (any state), or without a key the newest one still open. O(cards of the session). */
+  /** The plan card of `entry` that names `key`, by the text asked about or the edited one (any state); without a key the newest one still open. O(cards of the session). */
   planCard(entry, key) {
     const rec = this.recOf(entry);
     if (!rec) return undefined;
     const plans = rec.store.all().filter((c) => c.kind === 'plan' && typeof c.request.toolInput.plan === 'string');
-    const found = key === undefined ? plans.filter((c) => card.PENDING_STATES.includes(c.state)) : plans.filter((c) => planKey(c.request.toolInput.plan) === key);
+    const found = key === undefined ? plans.filter((c) => card.PENDING_STATES.includes(c.state)) : plans.filter((c) => planKey(c.request.toolInput.plan) === key || c.planRev === key);
     return found[found.length - 1];
   }
 
@@ -703,15 +717,41 @@ class PanelCards {
    * The CLI's own records say that request `id` was decided elsewhere: its hook stops waiting, and its card, if there is one, goes: without a
    * row when another hook decided (nobody was asked), else as answered in the terminal. False while an answer from here is on its way.
    */
-  onDecided({ id }, { by, callId }) {
+  onDecided({ id, request }, { by, callId }) {
     const rec = this.recOfCard(id);
     const item = rec && rec.store.get(id);
     if (item && item.state === 'sending') return false;
+    // A plan another hook answered: its row says so (core/card-outcomes.js), whether or not a card was on screen.
+    if (by === BY.hook && request && request.toolName === 'ExitPlanMode' && typeof request.toolInput.plan === 'string') {
+      this.keepOutcome(request.sessionId, { by, plan: planKey(request.toolInput.plan), call: callId, asked: Boolean(item) });
+    }
     this.asked.settle(id, callId);
     this.unclaimed.delete(id);
     this.cancel(rec, id);
     if (item) this.finish(rec, id, () => (by === BY.hook ? rec.store.drop(id) : rec.store.elsewhere(id, copyTable.copy(CLIENT.terminal))));
     return true;
+  }
+
+  /** Keep how a plan was answered, and say so: the transcript may already show the row. */
+  async keepOutcome(sessionId, record) {
+    if (!this.outcomes) return;
+    await this.outcomes.add(sessionId, record);
+    if (this.onPlanOutcome) this.onPlanOutcome(sessionId);
+  }
+
+  /** Keep this window's answer of a plan card, before its decision is written: a window that sees the CLI's record then finds it. */
+  async recordAnswer(item) {
+    if (!item.pendingRecord || !this.outcomes) return;
+    item.recordNo = (item.recordNo || 0) + 1;
+    item.recordRef = `${item.id}.${item.recordNo}`;
+    await this.outcomes.add(item.sessionId, { ...item.pendingRecord, by: 'you', plan: planKey(item.request.toolInput.plan), ref: item.recordRef });
+  }
+
+  /** An answer that was not delivered says nothing about the plan. */
+  withdrawAnswer(item) {
+    if (!item.recordRef) return;
+    this.outcomes.withdraw(item.sessionId, item.recordRef).catch(() => undefined);
+    item.recordRef = undefined;
   }
 
   /**
@@ -743,6 +783,7 @@ class PanelCards {
     }
     rec.store.add(item);
     this.push(rec, item);
+    if (item.kind === 'plan') this.plans.attach(rec, item, found.planSaved);
     if (request.agentId) this.nameAgent(rec, item).catch(() => undefined);
     this.acknowledge(found);
     this.syncNotice(rec);
@@ -783,7 +824,9 @@ class PanelCards {
       rec.timers.delete(name);
     }
     const moved = move();
-    if (moved) this.push(rec, moved);
+    if (!moved) return;
+    if (moved.state !== 'answered') this.withdrawAnswer(moved);
+    this.push(rec, moved);
   }
 
   /** One line of the shared events file: a hook ended (routed by its card id) or a session's state changed (routed by its session id). */
@@ -888,8 +931,32 @@ class PanelCards {
     const item = rec && this.spool && rec.store.get(msg.id);
     if (!item || item.state !== 'pending' || item.source === 'waiting' || item.source === 'terminal' || card.grantLocked(item, msg.choice)) return undefined;
     const answer = this.answerOf(item, msg, rec.sessionId);
-    if (answer && item.kind === 'plan' && answer.choice === 'auto') return this.answerAuto(rec, item, answer);
-    return answer && this.commit(rec, item, answer);
+    if (!answer) return undefined;
+    // An approval of a plan with a file reads the file again first (panel-plan-edit.js).
+    if (item.planCheck && APPROVALS.includes(answer.choice)) return this.approvePlan(rec, item, answer, msg.rev);
+    return this.send(rec, item, answer, msg.rev);
+  }
+
+  send(rec, item, answer, rev) {
+    return item.kind === 'plan' && answer.choice === 'auto' ? this.answerAuto(rec, item, answer, rev) : this.commit(rec, item, answer);
+  }
+
+  /** Approve only the text that was on screen (`rev` marks it); else the card says why and asks again. One check per card at a time. */
+  async approvePlan(rec, item, answer, rev) {
+    if (item.checking) return undefined;
+    item.checking = true;
+    try {
+      return (await this.plans.approvable(rec, item, rev)) ? await this.send(rec, item, answer, rev) : undefined;
+    } finally {
+      item.checking = false;
+    }
+  }
+
+  /** "Edit plan": the plan's own file in the editor beside the chat; which file is the host's, from the stored request. */
+  editPlan(entry, msg) {
+    const rec = this.recOf(entry);
+    const item = rec && rec.store.get(msg.id);
+    return item && item.kind === 'plan' && item.state === 'pending' ? this.plans.open(item) : undefined;
   }
 
   /**
@@ -897,7 +964,7 @@ class PanelCards {
    * answer. Nothing is written on no, when the card was resolved while the question stood, or when the label on screen no longer says what
    * would be sent.
    */
-  async answerAuto(rec, item, answer) {
+  async answerAuto(rec, item, answer, rev) {
     if (item.confirming) return undefined;
     const mode = this.autoModeOf(rec);
     if (mode !== item.autoShown) return this.push(rec, item);
@@ -906,6 +973,8 @@ class PanelCards {
       if (rec.disposed || item.state !== 'pending') return undefined;
       // On no, the card is drawn again: the click had switched its buttons off.
       if (!yes) return this.push(rec, item);
+      // The question can stand for a minute: the plan's file may have changed under it.
+      if (item.planCheck && !(await this.plans.approvable(rec, item, rev))) return undefined;
     }
     return this.commit(rec, item, { ...answer, mode });
   }
@@ -923,8 +992,12 @@ class PanelCards {
 
   /** Build the decision of `answer` from the stored request and write it once. */
   commit(rec, item, answer) {
-    const decision = hook.buildDecision(item.kind, item.request, answer);
+    const plan = item.kind === 'plan';
+    const approval = plan && APPROVALS.includes(answer.choice);
+    const edited = approval && item.planText !== item.request.toolInput.plan;
+    const decision = hook.buildDecision(item.kind, item.request, edited ? { ...answer, plan: item.planText } : answer);
     if (!decision) return undefined;
+    if (plan) item.pendingRecord = { how: answer.choice, ...(approval ? { mode: answer.mode || 'default' } : {}), ...(edited ? { edited: item.planSource } : {}) };
     item.pendingDecision = decision;
     item.pendingOutcome = answer.mode ? AUTO_OUTCOME[answer.mode] : card.outcomeOf(item.kind, answer);
     this.push(rec, rec.store.move(item.id, 'sending'));
@@ -936,6 +1009,7 @@ class PanelCards {
    * one that was shown (replaced or gone) is never answered: the card expires and the hook is told to stop waiting.
    */
   async write(rec, item) {
+    await this.recordAnswer(item);
     let result;
     try {
       result = await this.spool.answer(item.id, item.pendingDecision, item.digest, item.stamp);
@@ -964,8 +1038,10 @@ class PanelCards {
 
   notSent(rec, id) {
     const moved = rec.store.move(id, 'notSent');
-    if (moved) notify.record('card.failed');
-    if (moved) this.push(rec, moved);
+    if (!moved) return;
+    notify.record('card.failed');
+    this.withdrawAnswer(moved);
+    this.push(rec, moved);
   }
 
   /** Retry sends the same answer once more; if the request was answered elsewhere meanwhile, the card says so. */
@@ -978,7 +1054,7 @@ class PanelCards {
     this.push(rec, rec.store.move(item.id, 'sending'));
     if (this.spool.wrote(item.id)) {
       this.armSend(rec, item.id);
-      return undefined;
+      return this.recordAnswer(item);
     }
     return this.write(rec, item);
   }

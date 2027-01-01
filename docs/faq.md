@@ -62,7 +62,7 @@ To find your own hook, see [No approval or plan card](troubleshooting.md#no-appr
 
 **Why does Usage take a few seconds?** Claude Code reads your local transcripts to answer `/usage`. Familiar shows the last answer at once meanwhile.
 
-**I switched from a gateway token back to my subscription. Why does a session still use the token?** Claude Code keeps a token you removed from the settings in the sessions that already run. A running session keeps the token. Press **Continue in a copy** (a **Fork**) in a chat that says **This session still uses the old login**. Claude Code's background service would hand the token to the copy too, so Familiar restarts that service once, right before the first background session it starts after you removed a sign-in variable; running sessions stay. No session is stopped or removed.
+**I switched from a gateway token back to my subscription. Why does a session still use the token?** Claude Code keeps a token you removed from the settings in the sessions that already run. A running session keeps the token, also when it is stopped and continued, and Claude Code's background service can hand it to sessions it starts afterwards. Run `claude daemon stop --any --keep-workers` once in a terminal, then press **Continue in a copy** (a **Fork**) in a chat that says **This session still uses the old login**. Familiar does not stop or remove anything itself.
 
 **Can I use it over Remote-SSH or WSL?** Yes. It runs where the workspace is, so the CLI and `~/.claude` must be on that machine.
 

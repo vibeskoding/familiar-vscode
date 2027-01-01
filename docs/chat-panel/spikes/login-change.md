@@ -48,7 +48,6 @@ No public command clears the stored gateway (`claude respawn --help` offers only
   still uses the old login** with **Continue in a copy**, once per session and login change, when the change is noticed and when a message goes to it.
   The line stays until it is answered or closed. The message goes to the session as it is. `core/login-held.js` decides from the job record (`createdAt`, the marker in `providerEnv`) and the names
   removed from the settings; no value is read.
-- Right before the first background session it starts after a removal, it restarts the background service once (below).
 - A turn refused for the login offers **Sign in**, and after each write of the settings or the sign-in file **Retry** (that message once more), not where the session keeps a removed login.
 - Restricted Mode: nothing is listed or read for this.
 
@@ -65,30 +64,6 @@ was started while the token was in the settings.
 
 The copy's job record says `CLAUDE_BG_SESSION_CREDENTIAL: none`, so Familiar cannot tell. A pre-warmed process of the background service
 (`--bg-spare`) carried the token variable after the removal; the service process did not. A headless `-p` run used the stored login.
-
-## Restarting the background service (measured, 2027-01-01)
-
-`claude daemon stop --any [--keep-workers]` is documented (https://code.claude.com/docs/en/agent-view#the-supervisor-process and
-https://code.claude.com/docs/en/cli-reference, read 2027-01-01): the sessions stop unless a new supervisor connects within about a minute (macOS and
-Linux), and the next `claude agents` or `claude --bg` starts one. Scratch config folder, CLI 2.1.357, Linux, the token removed and the address kept:
-
-| Question | Result |
-|---|---|
-| New background sessions after the removal, without a restart | All three in a row used the removed token, also from processes pre-warmed after the change |
-| The same, token and address removed | The first sent the stored login to the removed gateway; the second and third did not reach it |
-| A turn running at the stop (`--keep-workers`, then `--bg` within seconds) | Finished; its reply is in the transcript |
-| A terminal attached at the stop | Stays, says "Reconnecting", takes input again |
-| `agents --json --all` after the stop | Lists every session with the same ids; it does **not** start a service |
-| An idle session still on the removed token | Takes messages with that token; after `claude respawn`, the stored login |
-| The next `--bg` | 3.1 to 3.8 s, on the stored login |
-| Two stops at once, and one with no service | Exit 0 each ("stopped" or "no daemon running") |
-| No `--bg` for 80 s after the stop | Every session `failed`, its process gone. `daemon status`, `agents --json`, `logs`, `stop` and a refused `--bg` start none |
-| `claude respawn <id>` of a running idle session, no service | Starts one; the session stays |
-
-So Familiar restarts the service only right before a `--bg` of its own (`vscode/login-refresh.js`), once per removal, never at the click on **Continue
-in a copy**: the copy is saved without a background start, and a stop alone would end the running sessions a minute later. If that start is refused,
-one idle session is restarted to bring the service back; without an idle one the message names `claude agents`. Not measured: macOS, Windows, and a
-session whose gateway was only exported in a shell (the documentation says a restarted service must be started from a shell that exports it).
 
 ## Decision (2027-01-01): Familiar never stops or removes a session for a login change
 

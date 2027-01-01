@@ -61,11 +61,6 @@ class LoginState {
     return Object.keys(removed).filter((name) => removed[name] > since);
   }
 
-  /** When a login variable that is still out of the settings was last removed from them; 0 when none is. O(names). */
-  latestRemoval() {
-    return Math.max(0, ...Object.values(this.stored().removed));
-  }
-
   /** Read the disk again; one look at a time, so a burst of writes is read in order. Never rejects. */
   check() {
     return this.queued(() => this.look());

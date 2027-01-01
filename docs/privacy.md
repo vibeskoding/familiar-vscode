@@ -9,6 +9,7 @@ Describes Familiar 2.5.3. Familiar has **no telemetry** and makes **no network c
 | `~/.claude/projects/**.jsonl` (under `CLAUDE_CONFIG_DIR` if set) | Saved conversations: titles, last activity, search |
 | `~/.claude/jobs/*/state.json` | State and summary of background sessions. Familiar reads the whole file but keeps only status fields |
 | Output of `claude agents --json --all` | The list of background sessions |
+| Output of `claude auth status`, and of a headless `claude -p` run asked for `/usage` (no model turn, no transcript) | Who is signed in and your plan limits, in the `/status` and `/usage` views |
 | Process information: `/proc` on Linux, `/bin/ps` on macOS, PowerShell `Get-CimInstance Win32_Process` on Windows (all read-only) | Which process belongs to which window; checking a process id before Kill |
 | VS Code tab information | Recognising Claude chat tabs by their public webview id |
 | The screen of a running session, through `claude attach` | The reply being written, the permission mode, the dialog behind a card, a rewind made in the terminal, and whether the input box is empty (Linux and macOS) |
@@ -17,11 +18,13 @@ Familiar never uses, stores or sends credentials. A Claude Code state file may c
 
 Reading is automatic, on a timer (`familiar.pollSeconds`, `familiar.hiddenPollSeconds`), when Claude Code writes one of its files, and when you act. While no session works, `claude agents` runs once a minute and after such a write.
 
+The e-mail and the organization of your login are shown in the `/status` view only. Familiar does not store them, log them or put them in Report Issue, and they are not part of the saved copy of a chat.
+
 ## What Familiar runs
 
 | Program | Why |
 |---|---|
-| `claude` CLI (path from `familiar.claudePath`, else `~/.local/bin/claude`, else `claude` on PATH); on Windows an npm `claude.cmd` launcher is run through `node.exe` | Listing, stop, restart, rename, background start; `claude --version` when Familiar starts and when you change `familiar.claudePath` (from your home folder, also in Restricted Mode), to tell you once per version when it is not one Familiar was tested with |
+| `claude` CLI (path from `familiar.claudePath`, else `~/.local/bin/claude`, else `claude` on PATH); on Windows an npm `claude.cmd` launcher is run through `node.exe` | Listing, stop, restart, rename, background start; `claude --version` when Familiar starts and when you change `familiar.claudePath` (from your home folder, also in Restricted Mode), to tell you once per version when it is not one Familiar was tested with; `claude auth status` for `/status`, and a headless `claude -p` for `/usage`, only when you open that view or press **Refresh** |
 | Integrated terminals running `claude` | Attach, new sessions without the official extension, agent view |
 | macOS: `/bin/ps`, read-only | Process lookup |
 | Windows: `powershell.exe` with `Get-CimInstance Win32_Process`, read-only | Process lookup |
@@ -41,6 +44,7 @@ On Linux it reads `/proc` and starts no extra program. It runs no other program.
 | The same storage | A message you sent, with its text and the names of its files, until the session has it | From Enter until it is delivered, so a closed tab or a lost connection does not lose it; at most 30 days. A message in which Familiar recognises a credential is not stored. **Clear Saved Chats on This Device** leaves messages that are not sent yet, and says so |
 | `auto-compact/queue/` in Familiar's global storage folder (one small file per message, named by hashes; no text) | That a message was about to be typed into a session, so that no window ever types it twice | When a message is sent; removed after 31 days |
 | `attachments/` in Familiar's global storage folder | Files and pictures you paste or drop into the message box | Kept while their session exists; files of sessions that are gone are removed after 30 days |
+| `plan-usage.json` in Familiar's global storage folder | The last plan limits (percent, reset time, extra usage) and when they were read. No e-mail, organization or token | When the limits are read |
 | Visual Studio Code global state | Bookmarks of the Familiar panel | When you bookmark a reply |
 | `hook/` in Familiar's global storage folder, a key in Visual Studio Code's secret storage, and `CLAUDE_CODE_PLUGIN_DIRS` in terminals the editor opens | The approval hook and its request and answer files | Sessions started from the Familiar panel; terminal sessions while `familiar.cards.terminalSessions` is on (on by default) |
 | Your user-level Claude Code `settings.json` | With `familiar.cards.watchAll` on (off by default): one permission hook is added; a copy of the file is saved first and your own settings stay | **Familiar: Watch All Sessions**, the button in the approvals popover or the setting; removed by **Stop Watching All Sessions** |

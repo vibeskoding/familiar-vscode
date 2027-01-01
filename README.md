@@ -21,6 +21,7 @@
 | "How much may it do without asking?" | Pick **Ask first**, **Edit freely**, **Plan only**, **Auto** or **Bypass** (in a session started with it) in the chat. It asks only where a switch can end in Bypass. |
 | "I want to check the plan first." | Review it in one card in the chat: read it drawn, approve it, edit it in the editor before you approve, or say what should change and send it back.\* |
 | "I want to try another approach without losing this one." | **Fork** copies the conversation into a new session, from the chat or the sidebar. |
+| "How much of my plan is left?" | **Usage** in the command menu shows each limit and when it resets; **Status** shows which account is signed in. |
 | "Sometimes I need the terminal." | **Ctrl+Shift+T** (**Cmd+Shift+T** on a Mac) opens the chat's session there. The chat stays open. |
 | "I can't type while it is busy." | Send or queue the next message. **Esc** stops the turn. |
 | "Which one is waiting for me?" | A colour for every state, and one notice per wait when a session needs input. |

@@ -58,6 +58,10 @@ To find your own hook, see [No approval or plan card](troubleshooting.md#no-appr
 
 **Does Delete really delete?** It moves files to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude` by default); **Restore Deleted Session…** brings them back. A session that runs only as a background job is stopped in the same question (**Stop and Delete**); one open in a chat panel or a terminal is refused.
 
+**Why do I see no plan limits?** Plan limits come with a subscription login (claude.ai). With an API key, a gateway token or a cloud provider there are none, and the view says so. A Claude Code older than 2.1.273 does not report them: update it.
+
+**Why does Usage take a few seconds?** Claude Code reads your local transcripts to answer `/usage`. Familiar shows the last answer at once meanwhile.
+
 **Can I use it over Remote-SSH or WSL?** Yes. It runs where the workspace is, so the CLI and `~/.claude` must be on that machine.
 
 **Does it work in virtual workspaces?** No.

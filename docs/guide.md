@@ -227,6 +227,13 @@ Typed alone in the Familiar panel, `/skills`, `/plugin`, `/sandbox`, `/permissio
 
 What stays in the terminal and why: [command-views.md](command-views.md). Secrets (server environment values and headers, tokens in a marketplace address or a rule) are never shown, and characters you cannot see are shown as `<U+XXXX>`. The local settings file is where the CLI keeps it: `.claude/settings.local.json` at the root of the git repository.
 
+### Plan limits and account
+
+- **Usage** (`/usage`, or **Usage** in the command menu) shows each limit of your plan with a meter, the percent used and when it resets, in your local time, extra usage when your plan has it, and the session's own figures. The last answer shows at once with its age and is then read again. The row in the menu shows the last known figure of the limit that applies now.
+- **Status** (`/status`) shows who you are signed in as: e-mail, organization, plan, how (subscription login, API key, gateway token with its host, cloud provider) and when the login ends if Claude Code says so.
+- Familiar asks Claude Code for both; it reads no token and starts no model turn. Limits are read only while you open the view or press **Refresh**, at most once a minute, never on a timer; one reading can take about 10 seconds.
+- Limits need a subscription login (claude.ai) (not an API key, gateway or cloud provider) and Claude Code 2.1.273 or later. Otherwise the view says which of these it is.
+
 ### More in the Familiar panel
 
 - **Attach.** Files and pictures; the file open in the editor and your selection show as chips.

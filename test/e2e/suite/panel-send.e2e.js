@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const session = require('../lib/session');
 const { PanelPage } = require('../lib/panel');
-const { LOGIN, BILLING, NOTES, seed, basicConversation, makeIdle, listedIdle, frames, attachedBytes, attachActivity, writers, attachedAt, endedAt } = require('../lib/panel-fixture');
+const { LOGIN, BILLING, NOTES, seed, basicConversation, makeIdle, listedIdle, frames, attachedBytes, inputActivity, isScreenRead, writers, attachedAt, endedAt } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
 
@@ -69,8 +69,9 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     await waitFor('the paste at the fake attach', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
     assert.equal(attachedBytes(), PASTE('Please add a test'), 'one paste frame and CR, nothing else (no Ctrl+U, no second try)');
     assert.deepEqual(frames().map((f) => [f.frame, f.text, f.submitted]), [['paste', 'Please add a test', true]]);
-    assert.deepEqual(session.attachLog().filter((e) => e.kind === 'attach').map((e) => e.job), [BILLING.id], 'one attach, to this session');
-    assert.deepEqual(session.callsSinceReset().filter((c) => c.args[0] === 'attach').map((c) => c.args), [['attach', BILLING.id]]);
+    // The tab of a session at rest may read its screen once (panel-stream.js, `lookOnce`): an attach of its own that writes nothing.
+    assert.equal(writers().length, 1, 'one attach was written to');
+    assert.ok(session.callsSinceReset().filter((c) => c.args[0] === 'attach').every((c) => isScreenRead(c.args) && c.args[1] === BILLING.id), 'every attach is to this session');
     assert.equal((await composer(page)).text, '', 'the box is empty after sending');
     await waitFor('the message in the transcript', async () => (await page.items()).filter((i) => i.k === 'user' && i.text.includes('Please add a test')).length === 1);
     await waitPast(SETTLE_AND_CONFIRM_MS, 'the input channel confirms for 1.5 s and then sends a message again; outwait it to show that it did not');
@@ -124,7 +125,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     assert.equal((await composer(page)).send.disabled, 'true', 'spaces are not a message');
     await page.key('Enter');
     await waitPast(SETTLE_AND_CONFIRM_MS, 'a frame that would be written takes up to 1 s to open its terminal and 1.5 s to confirm');
-    assert.deepEqual(attachActivity(), [], 'no attach, no byte');
+    assert.deepEqual(inputActivity(), [], 'no byte');
   });
 
   it('Stop writes Esc once, never Ctrl+C, and the turn ends (FC-SND-02, 05)', async () => {
@@ -154,7 +155,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     await hold('and then the logout page');
     assert.match(await page.pageText(), /Queued/);
     await waitPast(SETTLE_AND_CONFIRM_MS, 'a frame that would be written takes up to 1 s to open its terminal and 1.5 s to confirm');
-    assert.deepEqual(attachActivity().filter((e) => e.kind !== 'attach'), [], 'not one byte while the turn runs');
+    assert.deepEqual(inputActivity(), [], 'not one byte while the turn runs');
     makeIdle(LOGIN);
     await waitFor('the held message to be sent', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
     assert.equal(attachedBytes(), PASTE('and then the logout page'));
@@ -225,7 +226,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       await page.setText('Hello there');
       await page.inner((d) => { const b = [...d.querySelectorAll('#cmp-send, #cmp-queue')].find((x) => !x.hidden); if (b) b.click(); });
       await waitPast(SETTLE_AND_CONFIRM_MS, 'a frame that would be written takes up to 1 s to open its terminal and 1.5 s to confirm');
-      assert.deepEqual(attachActivity().filter((e) => e.kind !== 'attach'), [], 'no byte or frame written (a hidden attach may open; it writes nothing)');
+      assert.deepEqual(inputActivity(), [], 'no byte or frame written (a hidden attach may open; it writes nothing)');
     });
 
     it('keeps the draft, disables Send and Queue and says why under the box while it waits, and gives them back when the wait ends (FC-SND-09, FC-SHL-05)', async () => {
@@ -323,7 +324,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
         const c = await composer(page);
         return !c.shell && c.text === '';
       });
-      assert.deepEqual(attachActivity(), [], 'leaving the state writes nothing');
+      assert.deepEqual(inputActivity(), [], 'leaving the state writes nothing');
     });
 
     it('Esc on a command leaves the shell state and keeps the command as plain text (SHL-B, FC-SHL-02)', async () => {
@@ -335,7 +336,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
         const c = await composer(page);
         return !c.shell && c.text === 'ls';
       });
-      assert.deepEqual(attachActivity(), [], 'leaving the state writes nothing');
+      assert.deepEqual(inputActivity(), [], 'leaving the state writes nothing');
     });
   });
 

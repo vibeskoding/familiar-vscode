@@ -19,7 +19,7 @@ const { modeReader } = require('../core/mode-screen');
 const { lookAtScreen } = require('../core/screen-snapshot');
 const { driveRewind, rewindScreen } = require('../core/rewind-screen');
 const { boxText } = require('../core/prompt-box');
-const { readPanel } = require('../core/plugin-panel');
+const { readPanel, buttonAt } = require('../core/plugin-panel');
 const { closableScreen } = require('../core/cli-screens');
 const probes = require('../core/input-probe');
 const { sessionScreen } = require('../core/session-screen');
@@ -412,6 +412,15 @@ class PanelInput {
   /** Show the plugin panel that was hidden in the CLI (input-channel.js `showPanel`). Where no screen can be read, nothing is written. */
   showPluginPanel(sessionId) {
     return this.channel.showPanel(sessionId, () => this.screenPluginPanel(sessionId));
+  }
+
+  /** Press the `n`-th button named `label` that a plugin drew (input-channel.js `pressPanel`). */
+  pressPluginButton(sessionId, { label, n }) {
+    const match = (rows, _cols, term) => {
+      const panel = readPanel(rows, term);
+      return panel === undefined ? undefined : { panel, button: buttonAt(rows, term, label, n) };
+    };
+    return this.channel.pressPanel(sessionId, () => this.boxScreen(sessionId, () => match).catch(() => undefined));
   }
 
   addDir(sessionId, folder) {

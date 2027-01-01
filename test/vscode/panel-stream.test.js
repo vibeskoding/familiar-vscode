@@ -463,6 +463,21 @@ test('a panel that could not be shown says why and the button is back; a second 
   assert.deepEqual([shows, refused, lastOf(s)], [1, ['waiting'], [0, true, undefined, false]]);
 });
 
+test('a button a plugin drew is pressed in the session and the tray shows what came of it; one that is gone says so', async () => {
+  const presses = [];
+  const refused = [];
+  let result = 'pressed';
+  const s = resting({ press: async (sessionId, button) => { presses.push([sessionId, button]); return { result, panel: SHUT }; }, refused: (e, why) => refused.push(why) });
+  await s.stream.press(s.e, { label: 'Next', n: 1 });
+  assert.deepEqual(presses, [], 'no panel, no button');
+  await s.stream.lookOnce(s.e);
+  await s.stream.press(s.e, { label: 'Next', n: 1, more: 'x' });
+  assert.deepEqual([presses, lastOf(s), refused], [[['one', { label: 'Next', n: 1 }]], [0, true, undefined, false], []]);
+  result = 'gone';
+  await s.stream.press(s.e, { label: 'Next', n: 1 });
+  assert.deepEqual(refused, ['gone']);
+});
+
 test('a tab opened on a session at rest reads its screen once, and again only a minute later', async () => {
   const s = resting();
   await s.stream.lookOnce(s.e, { opened: true });

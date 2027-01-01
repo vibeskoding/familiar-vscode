@@ -158,6 +158,8 @@ const ITEM = { epoch: EPOCH, item: { int: [0, MAX_INDEX] } };
 /** The states of the transcript area: a list, nothing yet, loading, a new session starting, the session gone, or unreadable. */
 const TRANSCRIPT_STATUS = Object.freeze(['ready', 'empty', 'loading', 'starting', 'startFailed', 'missing', 'error']);
 /** One task of the pinned task list (todo-list.js): the text is cut at 4,000 characters there. */
+/** The name of a button a plugin drew: no longer than a row of a screen. */
+const MAX_BUTTON_CHARS = 1000;
 /** The blocks of a plugin panel: at most one for each row of a screen. */
 const MAX_PANEL_BLOCKS = 2000;
 const TODO = { id: { string: 80 }, text: { string: 4000 }, active: { string: 4000 }, state: { enum: ['pending', 'active', 'done'] } };
@@ -182,7 +184,7 @@ const INBOUND = Object.freeze({
   'copies.check': { keys: { array: { string: 24 }, max: 100000 } },
   'diff.open': {},
   'plugin.fold': { folded: 'boolean' },
-  'plugin.terminal': {},
+  'plugin.press': { label: { string: MAX_BUTTON_CHARS }, n: { int: [0, MAX_PANEL_BLOCKS] } },
   'bookmarks.toggle': { open: 'boolean' },
   'history.open': {},
   'history.query': { query: { string: MAX_TEXT_CHARS }, rows: { optional: { int: [1, HISTORY_MAX_N] } } },

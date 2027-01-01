@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { readScreen } = require('../../src/core/screen-reply');
-const { panelReader, understand: understandBand } = require('../../src/core/plugin-panel');
+const { panelReader, buttonAt, understand: understandBand } = require('../../src/core/plugin-panel');
 const { BANDS, wordsOf } = require('../support/plugin-bands');
 const f = require('./screen-fixture');
 
@@ -318,17 +318,19 @@ test('a row that may be data is never taken for the names of columns, and lines 
 });
 
 test('a panel the CLI hides is told as such, with whether the row names the keys Familiar presses; only the CLI\'s own row does', async () => {
-  const shown = async (...rows) => panelOf(screen(rows), WIDTH);
+  const shown = async (...rows) => { const panel = await panelOf(screen(rows), WIDTH); return panel && panel.shut ? { blocks: panel.blocks, shut: panel.shut } : panel; };
   const row = '▸ plugin panel hidden · ctrl+x ctrl+a or click to show';
   const hidden = { blocks: [], shut: 'keys' };
   assert.deepEqual(await shown(f.fg(f.GREY, row)), hidden);
   assert.deepEqual(await shown(f.fg(f.GREY, row), '  ⚠ claude.ai connectors are disabled'), hidden);
   const notice = '1% until auto-compact · ✘ Auto-update failed · Run claude doctor';
   assert.deepEqual(await shown(f.fg(f.GREY, row), notice.padStart(WIDTH - 1)), hidden);
+  for (const edge of ['◐ medium · /effort', 'ctrl+y to paste deleted text', 'any other notice of the CLI']) assert.deepEqual(await shown(f.fg(f.GREY, row), f.fg(f.GREY, edge.padStart(WIDTH - 1))), hidden, edge);
   for (const other of ['▸ plugin panel hidden', row.replace('ctrl+a', 'ctrl+k'), row.replace('ctrl+x ctrl+a', 'ctrl+c')]) assert.deepEqual(await shown(f.fg(f.GREY, other)), { blocks: [], shut: 'other' }, other);
   for (const other of [row, `  ${f.fg(f.GREY, row)}`, f.fg(f.GREY, `${row} <b>now</b>`), f.fg(f.GREY, 'plugin panel hidden')]) assert.equal(await shown(other), null, other);
   const said = async (...rows) => (await shown(...rows)).blocks.map((block) => block.text);
   assert.deepEqual(await said(head('a mod'), 'its row', 'Checking for updates… ✘ Auto-update failed'.padStart(WIDTH - 1)), await said(head('a mod'), 'its row'));
+  for (const edge of ['◐ medium · /effort', 'ctrl+y to paste deleted text']) assert.deepEqual(await said(head('a mod'), 'its row', edge.padStart(WIDTH - 1)), await said(head('a mod'), 'its row'), edge);
   assert.match((await said(head('a mod'), '  1% until auto-compact, says the mod')).join(), /says the mod/, 'a row of the plugin that does not end at the edge stays');
   assert.match((await said(head('log'), 'the plugin panel hidden by a rule')).join(), /hidden by a rule/);
 });
@@ -365,6 +367,29 @@ test('a table of nothing but its total is the line that sums it up', () => {
   assert.deepEqual([rest, table.rows, table.summary.percent, table.summary.counts.length, table.summary.mark.state], [[], [], 88, 2, 'running']);
   const [plainRow] = understand(asLines(['┌──┬──────┬──────┐', '│  │ one │ two │', '└──┴──────┴──────┘']));
   assert.deepEqual([plainRow.rows.length, plainRow.summary], [1, null]);
+});
+
+/** The character in the cell `{ col, row }` of a screen, and the cell, for the button `label`, `n` of the band `rows`. */
+async function buttonOn(rows, label, n, { mouse = true } = {}) {
+  const lines = screen([head('a mod'), ...rows]);
+  const term = await f.terminal(lines, { width: WIDTH, height: 24 });
+  if (mouse) await new Promise((resolve) => term.write('\u001b[?1003h\u001b[?1006h', resolve));
+  const at = buttonAt(readScreen(term).rows, term, label, n);
+  const text = at && term.buffer.active.getLine(term.buffer.active.baseY + at.row - 1).translateToString(true);
+  term.dispose();
+  return at && { col: at.col, text };
+}
+
+test('a drawn button is found again on the screen: by its name and place, after emoji, and only where the CLI takes clicks', async () => {
+  const rows = ['🔄 now playing', '[ Prev ]  [ Next ]', 'Title: one', '漢字 and words', '[ Next ]'];
+  assert.deepEqual(await buttonOn(rows, 'Next', 0), { col: 15, text: '[ Prev ]  [ Next ]' });
+  assert.deepEqual(await buttonOn(rows, 'Next', 1), { col: 5, text: '[ Next ]' });
+  assert.equal(await buttonOn(rows, 'Next', 2), undefined);
+  assert.equal(await buttonOn(rows, 'Stop', 0), undefined);
+  assert.equal(await buttonOn(rows, 'Next', 0, { mouse: false }), undefined);
+  assert.deepEqual(await buttonOn(['1: some error', 'Title: one', '[ 漢 ]  [ Next ]'], 'Next', 0), { col: 13, text: '[ 漢 ]  [ Next ]' });
+  assert.deepEqual((await buttonOn(['1: Open', '2: Close'], '2: Close', 0)).text, '2: Close');
+  assert.equal(await buttonOn(['1: some error'], '1: some error', 0), undefined, 'a line that is no button');
 });
 
 test('the button is a ring of the one share there is', async () => {

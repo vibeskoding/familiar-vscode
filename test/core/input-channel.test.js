@@ -1879,7 +1879,7 @@ test('show panel: the two keys once, in one write, where the CLI says it is hidd
 
 test('show panel: nothing is written where it shows, where other keys are named, where the screen cannot be read or an answer is waited for', async () => {
   const cases = [
-    ['shown', SHOWN], ['shown', null], ['keys', { blocks: [], shut: 'other' }], ['failed', undefined],
+    ['shown', SHOWN], ['shown', null], ['failed', { blocks: [], shut: 'other' }], ['failed', undefined],
     ['waiting', SHUT, { waitingFor: 'permission prompt' }], ['waiting', SHUT, { waitingFor: 'dialog open' }], ['waiting', SHUT, { needs: 'approve Bash: ls' }], ['failed', SHUT, { needs: new Error('gone') }],
   ];
   for (const [want, panel, { needs, ...row } = {}] of cases) {
@@ -1894,6 +1894,34 @@ test('show panel: nothing is written where it shows, where other keys are named,
   gone.world.row = undefined;
   assert.deepEqual(await gone.channel.showPanel(SID, async () => SHUT), { result: 'noLive' });
   gone.channel.dispose();
+});
+
+test('show panel: a row that names other keys is clicked, its keys are never written', async () => {
+  const { channel, log } = setup();
+  const look = async () => (log.writes.length ? SHOWN : { blocks: [], shut: 'other', at: { col: 5, row: 20 } });
+  assert.equal((await channel.showPanel(SID, look)).result, 'shown');
+  assert.deepEqual(log.writes, ['\u001b[<0;5;20M\u001b[<0;5;20m']);
+  channel.dispose();
+});
+
+test('press a plugin button: one click where it is found right before, then the panel as the plugin left it', async () => {
+  const { channel, log } = setup({ state: 'working' });
+  const after = { blocks: [{ kind: 'text', text: 'pressed' }] };
+  const look = async () => (log.writes.length ? { panel: after } : { panel: SHOWN, button: { col: 7, row: 9 } });
+  assert.deepEqual(await channel.pressPanel(SID, look), { result: 'pressed', panel: after });
+  assert.deepEqual(log.writes, ['\u001b[<0;7;9M\u001b[<0;7;9m']);
+  channel.dispose();
+});
+
+test('press a plugin button: nothing is written when it is gone, the screen cannot be read or an answer is waited for', async () => {
+  const there = { panel: SHOWN, button: { col: 7, row: 9 } };
+  for (const [want, seen, row = {}] of [['gone', { panel: SHOWN }], ['failed', undefined], ['waiting', there, { waitingFor: 'permission prompt' }]]) {
+    const { channel, world, log } = setup();
+    Object.assign(world.row, row);
+    assert.equal((await channel.pressPanel(SID, async () => seen)).result, want);
+    assert.deepEqual(log.writes, []);
+    channel.dispose();
+  }
 });
 
 test('show panel: a panel that stays hidden is not pressed again', async () => {

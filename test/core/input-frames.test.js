@@ -39,6 +39,12 @@ test('the fixed keys are exactly Esc, Ctrl+U, Enter, Shift+Tab, Up (the rewind l
   for (const forbidden of ['\u0003', '\u0004', '\u001a', '\u001b[D', '\u001b[B', '\u0018', '\u0001', '\u0018\u0013', '\u0018\u000b', '\u0018\u0001\u0018\u0001']) assert.equal(frames.isKnownFrame(forbidden), false);
 });
 
+test('a click is one press and release of the left button on one cell, nothing else of the mouse', () => {
+  assert.equal(frames.clickAt({ col: 12, row: 3 }), '\u001b[<0;12;3M\u001b[<0;12;3m');
+  assert.equal(frames.isKnownFrame(frames.clickAt({ col: 1, row: 1 })), true);
+  for (const bad of ['\u001b[<0;12;3M', '\u001b[<0;12;3M\u001b[<0;12;4m', '\u001b[<2;12;3M\u001b[<2;12;3m', '\u001b[<0;0;3M\u001b[<0;0;3m', '\u001b[<0;12;3M\u001b[<0;12;3m\r', '\u001b[<64;1;1M\u001b[<64;1;1m']) assert.equal(frames.isKnownFrame(bad), false, JSON.stringify(bad));
+});
+
 test('isKnownFrame accepts the keys and well-formed paste frames only', () => {
   for (const key of Object.values(frames.KEYS)) assert.equal(frames.isKnownFrame(key), true);
   assert.equal(frames.isKnownFrame(frames.pasteFrame('/context')), true);

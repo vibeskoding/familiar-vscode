@@ -1,7 +1,7 @@
 'use strict';
 // The plugin tray: what plugins of the CLI draw above its input box, in a tray that comes out from behind the message box (the host reads it from
 // the session's screen, core/plugin-panel.js; plugin-blocks.js draws it), and the button at the corner of the box that shows and hides it. The
-// words are untrusted: every one reaches the page as text. Nothing here works a plugin: its drawn buttons open the terminal. The user's choice
+// words are untrusted: every one reaches the page as text. A click on a drawn button is pressed by the host, in the session. The user's choice
 // holds for every chat, so the host keeps it. While a request waits for an answer in a card the tray is away, so the card has the room, unless
 // the user presses the button; afterwards the choice holds again. A panel the CLI hides has the button too: the host then shows it there.
 const { blockNodes } = require('./plugin-blocks');
@@ -50,7 +50,7 @@ function mountPluginPanel({ root, toggle, box, cards, post, focusNext, ensureIco
   const dial = toggle.querySelector('.plg-dial');
   const arc = dial.querySelector('.plg-dial-arc');
   const page = {
-    button: { title: root.dataset.button, press: () => post('plugin.terminal') },
+    press: (label, n) => post('plugin.press', { label, n }),
     drawnBy: root.dataset.drawn,
     names: Object.fromEntries(STATES.map((state) => [state, root.dataset[state]])),
     ensureIcon,

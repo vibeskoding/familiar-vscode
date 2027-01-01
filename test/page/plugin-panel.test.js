@@ -241,11 +241,11 @@ test('well-known words are icons named by the word, every other word stays text'
   await band(page, [...banded('music-player'), { kind: 'buttons', labels: ['Rewind', 'STOP', 'constructor', 'yes', 'Cancel'] }, { kind: 'pairs', items: [{ key: 'Branch:', value: 'main' }, { key: 'toString:', value: 'x' }] }]);
   const buttons = await page.evaluate("[...document.querySelectorAll('.plg-btn')].map((b) => [b.textContent, b.title, b.getAttribute('aria-label'), Boolean(b.querySelector('svg'))])");
   const icon = (word) => ['', word, word, true];
-  const text = (word) => [word, 'Use this button in the terminal', null, false];
+  const text = (word) => [word, '', null, false];
   assert.deepEqual(buttons, [icon('prev'), icon('pause'), icon('next'), text('Rewind'), icon('STOP'), text('constructor'), text('yes'), text('Cancel')]);
   // Each row of drawn buttons has the plug before it, which says whose they are, in no words on the page.
   const plugs = await page.evaluate("[...document.querySelectorAll('.plg-btns')].map((row) => [row.firstChild.title, row.firstChild.getAttribute('aria-label'), row.firstChild.textContent])");
-  const drawnBy = 'Drawn by a plugin. Use it in the terminal';
+  const drawnBy = 'Buttons of a plugin';
   assert.deepEqual(plugs, [[drawnBy, drawnBy, ''], [drawnBy, drawnBy, '']]);
   const keys = await page.evaluate("[...document.querySelectorAll('.plg-pairs dt')].map((dt) => [dt.textContent, dt.querySelector('[role=img]')?.getAttribute('aria-label') ?? null])");
   assert.deepEqual(keys, [['', 'Title'], ['', 'Artist'], ['', 'Branch'], ['toString', null]]);
@@ -465,16 +465,21 @@ test('counts that do not make the share are written beside the bar of the share'
   await page.close();
 });
 
-test('the words are text, and a drawn button opens the terminal', { skip }, async () => {
+test('the words are text, and a drawn button is pressed by the host: the one of that name, the n-th of several', { skip }, async () => {
   const page = await open(760);
   await band(page, [HOSTILE, LINKED]);
   const seen = await page.evaluate(`({ images: document.querySelectorAll('.plg-in img').length, links: document.querySelectorAll('.plg-in a').length, buttons: document.querySelectorAll('.plg-in button').length,
     text: document.querySelector('.plg-drawn').textContent, cell: document.querySelector('.plg-in td').textContent, ran: Boolean(window.__pwned) })`);
   assert.deepEqual(seen, { images: 0, links: 0, buttons: 0, text: HOSTILE.text, cell: LINKED.rows[0][0], ran: false });
   await band(page, SHAPES.music);
-  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.plg-btn')].map((b) => [b.title, b.getAttribute('aria-description')])"), ['prev', 'pause', 'next'].map((label) => [label, 'Use this button in the terminal']));
   await page.evaluate("document.querySelector('.plg-btn').click(), true");
-  assert.deepEqual(page.posted.filter((m) => m.type.startsWith('plugin.')).map((m) => m.type), ['plugin.terminal']);
+  await band(page, [{ kind: 'buttons', labels: ['Next', 'Stop'] }, { kind: 'text', text: 'and below it' }, { kind: 'buttons', labels: ['Next'] }]);
+  await page.evaluate("[...document.querySelectorAll('.plg-btn')].at(-1).click(), true");
+  // A button that stays while another of its name goes is then the first of them.
+  await band(page, [{ kind: 'buttons', labels: ['Stop'] }, { kind: 'text', text: 'and below it' }, { kind: 'buttons', labels: ['Next'] }]);
+  await page.evaluate("[...document.querySelectorAll('.plg-btn')].at(-1).click(), true");
+  assert.deepEqual(page.posted.filter((m) => m.type.startsWith('plugin.')).map((m) => [m.type, m.label, m.n]), [['plugin.press', 'prev', 0], ['plugin.press', 'Next', 1], ['plugin.press', 'Next', 0]]);
+  assert.equal(await page.evaluate("/terminal/i.test(document.getElementById('plugin-panel').outerHTML)"), false);
   await page.close();
 });
 

@@ -10,16 +10,19 @@
 // in the extension host on every repaint, so no pattern here may backtrack and one band has a time budget. O(characters of the band).
 const { inputBoxTop, aboveBand } = require('./screen-reply');
 const { visibleLine } = require('./visible-text');
+const { wcwidth } = require('./cell-widths');
 
 const MARK = '[-]';
 /** What the CLI says in the band's place, in its secondary colour, when the panel is hidden there (2.1.357), with the keys that show it. */
 const HIDDEN = /^▸ plugin panel hidden(?: · ((?:[a-z]+\+)+\S+(?: (?:[a-z]+\+)+\S+)?) or click to show)?$/;
-/** The keys Familiar can press (input-frames.js `pluginPanel`). Never those of the row: a plugin could draw one that names others. */
+/** The keys Familiar presses (input-frames.js `pluginPanel`). Never other ones a row names: a plugin could draw a row like it. */
 const SHOW_KEYS = 'ctrl+x ctrl+a';
+/** A column of that row with a word in it. */
+const HIDDEN_COLUMN = 5;
 /** Lines the CLI itself sets between the band and the box. Only these are left out: anything else under a plugin's rows is the plugin's. */
 const CLI_NOTICE = /^\s*⚠\s.*(?:claude\.ai|ANTHROPIC_)|tmux focus-events off/;
 /** The notices it sets at the right edge. */
-const EDGE_NOTICE = /\d% until auto-compact|Checking for updates…|✘ Auto-update failed/;
+const EDGE_NOTICE = /\d% until auto-compact|Checking for updates…|✘ Auto-update failed|\S \S+ · \/effort$|ctrl\+y to paste deleted text$/;
 /** Such a row ends this near the edge at least: the emulator counts an emoji one column narrower than the CLI. */
 const NOTICE_EDGE = 4;
 const MAX_SUMMARY_CHARS = 400;
@@ -335,10 +338,8 @@ function runOf(lines, from, match, least) {
 
 const levelOf = (text) => Math.floor((text.length - text.trimStart().length) / 2);
 
-/** Characters the CLI counts two columns wide, and those it counts none: what stands after them starts where the CLI put it. */
-const WIDE = /\p{Emoji_Presentation}|[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6]/u;
-const NO_WIDTH = /[\uFE0F\u200D]|\p{M}/u;
-const widthOf = (text) => [...text].reduce((n, c) => n + (NO_WIDTH.test(c) ? 0 : WIDE.test(c) ? 2 : 1), 0);
+/** The columns `text` takes: what stands after an emoji starts where the CLI put it. O(length). */
+const widthOf = (text) => [...text].reduce((n, c) => n + wcwidth(c.codePointAt(0)), 0);
 
 /** `[{ at, text }]`: the cells of a row, cut at runs of two blanks or more, each with the column it starts in. O(length). */
 function cellsAt(text) {
@@ -665,17 +666,22 @@ function briefOf(blocks, text) {
   return { ...(percent === undefined ? {} : { percent }), counts: total?.counts || [], text };
 }
 
-/** True for a row of the CLI's own, `width` being that of the input box. */
-const isNotice = ({ text }, width) => CLI_NOTICE.test(text) || (text.startsWith('  ') && text.length >= width - NOTICE_EDGE && EDGE_NOTICE.test(text));
+/** True for a row that is set in and ends at the right edge, where the CLI writes its notices; `width` is that of the input box. */
+const isAtEdge = ({ text }, width) => text.startsWith('  ') && widthOf(text) >= width - NOTICE_EDGE;
+/** True for a row of the CLI's own. */
+const isNotice = (row, width) => CLI_NOTICE.test(row.text) || (isAtEdge(row, width) && EDGE_NOTICE.test(row.text));
+/** The cell (from 1) of column `col` in row `y` (from 0), where the CLI takes clicks. */
+const cellAt = (term, col, y) => (term.modes.mouseTrackingMode === 'none' ? undefined : { col, row: y + 1 });
 
 /**
- * The panel the CLI hides, or null when the row above the input box (rule `box`) does not say so. `shut` is `keys` when the row names the keys
- * Familiar can press, else `other`.
+ * The panel the CLI hides, or null when the row above the input box (rule `box`) does not say so, whatever the CLI writes at the right edge
+ * between them. `shut` is `keys` when the row names the keys Familiar presses, else `other`; `at` a cell of the row, where clicks are taken.
  */
-function hiddenIn(rows, box) {
-  const row = rows.slice(0, box).findLast((above) => above.text && !isNotice(above, rows[box].text.length));
-  const [said, keys] = (row && row.tone === 'grey' && HIDDEN.exec(row.text)) || [];
-  return said ? { blocks: [], shut: keys === SHOW_KEYS ? 'keys' : 'other' } : null;
+function hiddenIn(rows, term, box) {
+  const width = rows[box].text.length;
+  const y = rows.slice(0, box).findLastIndex((above) => above.text && !isNotice(above, width) && !isAtEdge(above, width));
+  const [said, keys] = (y >= 0 && rows[y].tone === 'grey' && HIDDEN.exec(rows[y].text)) || [];
+  return said ? { blocks: [], shut: keys === SHOW_KEYS ? 'keys' : 'other', at: cellAt(term, HIDDEN_COLUMN, y) } : null;
 }
 
 /** The rows of the band whose first row is `top`, above the input box (rule `box`), styled. */
@@ -691,7 +697,7 @@ function bandOf(rows, term, top, box) {
 
 /**
  * A reader of the plugin panel of one screen after another: `(rows, term)`, `rows` as screen-reply.js gives them for the terminal `term`, gives
- * `{ blocks, brief }`; `{ blocks: [], shut }` when the CLI hides the panel; null when the input box is there and nothing is drawn above it;
+ * `{ blocks, brief }`; `{ blocks: [], shut, at }` when the CLI hides the panel; null when the input box is there and nothing is drawn above it;
  * undefined when the screen shows no box, so nothing can be told. A band whose rows are the ones of last time is not understood again.
  */
 function panelReader({ read = understand } = {}) {
@@ -701,7 +707,7 @@ function panelReader({ read = understand } = {}) {
     const box = inputBoxTop(rows, term.cols);
     if (box < 0) return undefined;
     const top = aboveBand(rows, box);
-    if (top === box) return hiddenIn(rows, box);
+    if (top === box) return hiddenIn(rows, term, box);
     const lines = bandOf(rows, term, top, box);
     const key = lines.map((line) => line.ansi).join('\n');
     if (key !== last) {
@@ -716,4 +722,33 @@ function panelReader({ read = understand } = {}) {
 /** The plugin panel of one screen, as a `panelReader` gives it. */
 const readPanel = (rows, term) => panelReader()(rows, term);
 
-module.exports = { panelReader, readPanel, understand };
+/** `[{ label, col, y }]` of the drawn buttons in row `y` of the screen, `text` being the row. O(length). */
+function buttonsIn(text, y) {
+  let from = 0;
+  return (labelsOf(text) || []).map((label) => {
+    const at = text.indexOf(label, from);
+    from = at + label.length;
+    return { label: shownLine(label), col: widthOf(text.slice(0, at)) + 1 + Math.floor(widthOf(label) / 2), y };
+  });
+}
+
+/**
+ * The cell `{ col, row }` (from 1) of the `n`-th button named `label` among those the panel shows, undefined when this screen has none such or
+ * takes no clicks. The buttons are the ones `understand` tells, found again row by row: a row that only looks like one is passed over.
+ */
+function buttonAt(rows, term, label, n) {
+  const box = inputBoxTop(rows, term.cols);
+  const top = box < 0 ? box : aboveBand(rows, box);
+  if (top === box) return undefined;
+  const lines = bandOf(rows, term, top, box);
+  const told = understand(lines, { width: term.cols }).flatMap((block) => (block.kind === 'buttons' ? block.labels : []));
+  const places = [];
+  lines.forEach((line, i) => {
+    const found = buttonsIn(line.text, top + i);
+    if (found.length && found.every((button, k) => button.label === told[places.length + k])) places.push(...found);
+  });
+  const place = places.length === told.length ? places.filter((button) => button.label === label)[n] : undefined;
+  return place && cellAt(term, place.col, place.y);
+}
+
+module.exports = { panelReader, readPanel, buttonAt, understand };

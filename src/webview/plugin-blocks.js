@@ -104,16 +104,16 @@ function barNode({ value, before, after }) {
 }
 
 /**
- * The plugin's buttons work in the terminal only: a click opens it. A well-known label is an icon, named by the word. A plug stands before them
- * and says whose they are, so that none passes for a request of ours.
+ * The plugin's buttons: a click presses the one of that name in the session, the `nth` of them where several have it. A well-known label is an icon,
+ * named by the word. A plug stands before them and says whose they are, so that none passes for a request of ours.
  */
-function buttonsNode({ labels }, { button: { title, press }, drawnBy, ensureIcon }) {
+function buttonsNode({ labels }, { press, nth, drawnBy, ensureIcon }) {
   const plug = h('span', { class: 'plg-plug', role: 'img', 'aria-label': drawnBy, title: drawnBy }, glyph('cv-plug'));
   return h('div', { class: 'plg-btns' }, plug, labels.map((label) => {
     const icon = buttonIcon(label);
-    const attrs = icon ? { class: 'plg-btn plg-icon-btn', 'aria-label': label, 'aria-description': title, title: label } : { class: 'plg-btn', title, dir: 'auto', text: label };
-    const node = h('button', { type: 'button', ...attrs }, icon && iconNode(icon, ensureIcon));
-    node.addEventListener('click', press);
+    const attrs = icon ? { class: 'plg-btn plg-icon-btn', 'aria-label': label, title: label } : { class: 'plg-btn', dir: 'auto', text: label };
+    const node = h('button', { type: 'button', 'data-n': String(nth(label)), ...attrs }, icon && iconNode(icon, ensureIcon));
+    node.addEventListener('click', () => press(label, Number(node.dataset.n)));
     return node;
   }));
 }
@@ -154,13 +154,19 @@ const NODES = {
 
 /**
  * The elements of the blocks. A heading, pairs and buttons share one line, also with a bar drawn between them: the bar then follows the line. A
- * kind this page does not know is shown as its words. `page` is `{ button: { title, press }, drawnBy, names: { state: word }, ensureIcon }`.
+ * kind this page does not know is shown as its words. `page` is `{ press(label, n), drawnBy, names: { state: word }, ensureIcon }`.
  */
 function blockNodes(blocks, page) {
   const out = [];
+  const seen = new Map();
+  const nth = (label) => {
+    const n = seen.get(label) ?? 0;
+    seen.set(label, n + 1);
+    return n;
+  };
   let line;
   for (const block of blocks) {
-    const nodes = [(NODES[block.kind] || NODES.text)(block, page)].flat();
+    const nodes = [(NODES[block.kind] || NODES.text)(block, { ...page, nth })].flat();
     if (!ONE_LINE.has(block.kind)) {
       if (block.kind !== 'bar') line = undefined;
       out.push(...nodes);

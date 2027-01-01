@@ -12,6 +12,7 @@ const { Transcript } = require('../core/transcript-fixture');
 const { cleanup } = require('../core/helpers');
 const protocol = require('../../src/core/panel-protocol');
 const { STORE_KEY } = require('../../src/core/bookmarks');
+const { TranscriptSession } = require('../../src/core/transcript-session');
 
 test.after(cleanup);
 
@@ -68,6 +69,31 @@ test('ready: the page gets the list: epoch, every height, the last window and th
     assert.equal(msg.v, protocol.PROTOCOL_VERSION);
     assert.ok(msg.epoch >= 1);
   } finally {
+    t.cleanup();
+  }
+});
+
+test('a file that moves while the first list is read (a /cd): the page gets the list from the new place by itself, and the records that follow', async () => {
+  const t = setup();
+  const { initPayload } = TranscriptSession.prototype;
+  try {
+    const { tr } = sample();
+    const file = writeSession(t, 1, tr);
+    const moved = path.join(t.configDir, 'projects', '-work-beta', path.basename(file));
+    TranscriptSession.prototype.initPayload = function once(...args) {
+      TranscriptSession.prototype.initPayload = initPayload;
+      fs.mkdirSync(path.dirname(moved), { recursive: true });
+      fs.renameSync(file, moved);
+      return initPayload.apply(this, args);
+    };
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init from the new place');
+    assert.deepEqual([init(panel).status, init(panel).n], ['ready', 5]);
+    tr.text('Written after the move.');
+    fs.writeFileSync(moved, tr.text_());
+    await waitFor(() => JSON.stringify([...panel.got('transcript.append'), ...inits(panel)]).includes('Written after the move.'), 'the new record');
+  } finally {
+    TranscriptSession.prototype.initPayload = initPayload;
     t.cleanup();
   }
 });

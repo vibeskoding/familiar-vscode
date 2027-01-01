@@ -874,9 +874,13 @@ const WINDOW_ITEMS = 60;
   function endStale() {
     const was = stale;
     stale = false;
+    dropCopyNote();
+    return was;
+  }
+
+  function dropCopyNote() {
     clearTimeout(noteTimer);
     tail.querySelector('.copy-note')?.remove();
-    return was;
   }
 
   /** The items of the copy that lie before the ones the host just sent: it looks at those too, and sends the ones that differ. O(items held). */
@@ -1052,7 +1056,10 @@ const WINDOW_ITEMS = 60;
       else sessionStates.session(msg);
     },
     'transcript.status'(msg) {
-      if (msg.epoch === epoch) showStatus(msg.status, list.n, msg.note);
+      // A first load that failed says so over the client's copy too: that copy has no epoch the host knows, and would wait for news for ever.
+      const failedLoad = stale && msg.status === 'error';
+      if (failedLoad) dropCopyNote();
+      if (failedLoad || msg.epoch === epoch) showStatus(msg.status, list.n, msg.note);
     },
     'transcript.working'(msg) {
       const working = isObject(msg.working) ? msg.working : null;

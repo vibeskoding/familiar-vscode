@@ -160,6 +160,7 @@ class Transcripts {
     const tx = this.runtime(entry);
     tx.inited = false;
     tx.errored = false;
+    tx.loadFailed = false;
     // The first read of a long file takes a moment: the page says so meanwhile instead of staying blank.
     // A session that was just started keeps saying "starting": its start and its first read are one wait.
     if (tx.session.size === 0 && !entry.unnamed) this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, 'loading')));
@@ -176,6 +177,7 @@ class Transcripts {
   /** The error that takes the bar's place while nothing is shown yet; later problems keep the list and use `fail`. */
   failLoad(entry, tx) {
     if (entry.tx !== tx || entry.disposed || tx.inited) return;
+    tx.loadFailed = true;
     notify.record('transcript.failed');
     this.post(entry, panelProtocol.message('transcript.status', { epoch: tx.session.epoch, status: 'error' }));
   }
@@ -299,9 +301,19 @@ class Transcripts {
     done();
   }
 
-  /** The tail saw new records (or a rewrite): send the changed tail of the list, or the whole init again after a reset. */
+  /**
+   * The tail saw new records (or a rewrite): send the changed tail of the list, or the whole init again after a reset. After a first load that failed, for
+   * example because a `/cd` moved the file while it was read, the tail's next news is that load: the page gets the list without a Retry.
+   */
   async pushUpdate(entry, tx, result) {
-    if (entry.disposed || !entry.ready || !tx.inited) return;
+    if (entry.disposed || !entry.ready) return;
+    if (!tx.inited && tx.loadFailed) {
+      tx.loadFailed = false;
+      await this.sendInit(entry, tx).catch(() => this.failLoad(entry, tx));
+    } else if (tx.inited) await this.pushNews(entry, tx, result);
+  }
+
+  async pushNews(entry, tx, result) {
     const { session } = tx;
     if (result.reset || session.epoch !== tx.epoch) {
       await this.sendInit(entry, tx);

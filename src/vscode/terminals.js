@@ -4,6 +4,7 @@ const fs = require('fs');
 const vscode = require('vscode');
 const { host } = require('../core');
 const { requireTrust } = require('./cli');
+const loginEnv = require('../core/login-env');
 
 /** A shell that took longer than this to start does not take the keyboard back: the user may be typing elsewhere by then. */
 const SHOW_AGAIN_MS = 1000;
@@ -35,7 +36,7 @@ class Terminals {
     try {
       const launch = await this.plan(this.program(), args);
       const terminal = vscode.window.createTerminal({
-        name: title, shellPath: launch.file, shellArgs: launch.args, cwd: cwd && fs.existsSync(cwd) ? cwd : undefined,
+        name: title, shellPath: launch.file, shellArgs: launch.args, cwd: cwd && fs.existsSync(cwd) ? cwd : undefined, env: loginEnv.terminalEnv(undefined),
         iconPath: new vscode.ThemeIcon('terminal'),
         location: panel ? vscode.TerminalLocation.Panel : vscode.TerminalLocation.Editor,
       });

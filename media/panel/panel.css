@@ -365,7 +365,8 @@ body.vscode-high-contrast :is(.bubble, .agt-prompt, .agt-trace-prompt) {
   --dock-floor-chips: 0px;
   --dock-floor-shell: 0px;
   --dock-floor-size: 0px;
-  max-height: min(calc(100% - var(--familiar-hdr-h, var(--familiar-header-height))), max(min(var(--familiar-dock-max-share), calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-dock-tx-min))), calc(var(--familiar-dock-floor) + var(--dock-floor-cards) + var(--dock-floor-bar) + var(--dock-floor-chips) + var(--dock-floor-shell) + var(--dock-floor-size))));
+  --dock-floor-plugin: 0px;
+  max-height: min(calc(100% - var(--familiar-hdr-h, var(--familiar-header-height))), max(min(var(--familiar-dock-max-share), calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-dock-tx-min))), calc(var(--familiar-dock-floor) + var(--dock-floor-cards) + var(--dock-floor-bar) + var(--dock-floor-chips) + var(--dock-floor-shell) + var(--dock-floor-size) + var(--dock-floor-plugin))));
   background: var(--familiar-bg);
 }
 
@@ -421,6 +422,194 @@ body.vscode-high-contrast :is(.bubble, .agt-prompt, .agt-trace-prompt) {
 
 .dock > .composer-region {
   flex: 0 1 auto;
+}
+
+/* The plugin panel (webview/plugin-panel.js): what plugins of the CLI draw above its input box, in a box of the column's width between the cards
+   and the message box, with the look of the cards. It gives way before a card does, keeps its header line, takes a third of the panel at most and
+   scrolls inside. */
+.plugin-panel {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
+  margin: 0 auto var(--familiar-crd-gap);
+  overflow: hidden;
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
+  border-radius: var(--familiar-crd-radius);
+  background: var(--familiar-crd-bg);
+}
+
+.dock > .plugin-panel {
+  flex: 0 1000000 auto;
+  min-height: var(--dock-floor-plugin);
+  max-height: 33vh;
+}
+
+.dock:has(.plugin-panel:not([hidden])) {
+  --dock-floor-plugin: var(--familiar-crd-bar-height);
+}
+
+.plugin-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: var(--familiar-crd-bar-height);
+  padding-inline-end: var(--familiar-crd-gap);
+}
+
+.plugin-head {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
+  align-self: stretch;
+  min-width: 0;
+  padding: 0 var(--familiar-crd-pad);
+  border: 0;
+  background: transparent;
+  color: var(--familiar-muted);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.plugin-panel[data-folded] .plugin-head {
+  color: var(--familiar-fg);
+}
+
+.plugin-head:focus-visible,
+.plugin-body:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(0px - var(--familiar-focus-width));
+}
+
+.plugin-head > .icon {
+  flex: none;
+}
+
+.plugin-head[aria-expanded="false"] > .plugin-fold {
+  transform: rotate(-90deg);
+}
+
+.plugin-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.plugin-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-crd-gap);
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--familiar-crd-pad) var(--familiar-crd-pad);
+  line-height: var(--familiar-tx-body-line);
+}
+
+.plugin-body > * {
+  flex: none;
+  margin: 0;
+}
+
+.plugin-body > .md > .table {
+  display: block;
+  margin: 0;
+}
+
+/* One line height for every block: the body's. */
+.plugin-body .table th,
+.plugin-body .table td {
+  padding-block: 0;
+  line-height: var(--familiar-tx-body-line);
+}
+
+.plugin-body > .md table {
+  width: 100%;
+}
+
+/* A list in columns: no lines, only as wide as its words, a wide one scrolls sideways. */
+.plugin-columns table {
+  border-collapse: collapse;
+}
+
+.plugin-body .plugin-columns table,
+.plugin-body .plugin-columns tr,
+.plugin-body .plugin-columns .table tbody tr td {
+  border: 0;
+  background: transparent;
+}
+
+.plugin-body .plugin-columns .table td {
+  padding-inline: 0 var(--familiar-crd-pad);
+  text-align: start;
+  vertical-align: top;
+}
+
+.plugin-columns .table-scroll {
+  overflow-x: auto;
+}
+
+.plugin-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
+}
+
+.plugin-bar > progress {
+  appearance: none;
+  flex: 1 1 8em;
+  height: var(--familiar-crd-gap);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--familiar-crd-gap);
+  background: var(--familiar-crd-bar-border);
+}
+
+.plugin-bar > progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.plugin-bar > progress::-webkit-progress-value {
+  background: var(--familiar-focus);
+}
+
+.plugin-list {
+  padding: 0;
+  list-style: none;
+}
+
+.plugin-body .plugin-list > [data-level="1"], .plugin-body .plugin-columns .table td[data-level="1"] { padding-inline-start: 1.5em; }
+.plugin-body .plugin-list > [data-level="2"], .plugin-body .plugin-columns .table td[data-level="2"] { padding-inline-start: 3em; }
+.plugin-body .plugin-list > [data-level="3"], .plugin-body .plugin-columns .table td[data-level="3"] { padding-inline-start: 4.5em; }
+.plugin-body .plugin-list > [data-level="4"], .plugin-body .plugin-columns .table td[data-level="4"] { padding-inline-start: 6em; }
+
+.plugin-pairs dt,
+.plugin-pairs dd {
+  display: inline;
+  margin: 0;
+}
+
+.plugin-pairs dt,
+.plugin-more {
+  color: var(--familiar-muted);
+}
+
+.plugin-heading {
+  font: inherit;
+  font-weight: 600;
+}
+
+/* What is of no known shape, as the terminal draws it: its columns and colours, scrolling sideways. */
+.plugin-body > .plugin-drawn {
+  overflow-x: auto;
+  font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-body-line);
+  white-space: pre;
+  text-align: start;
 }
 
 .dock::before {

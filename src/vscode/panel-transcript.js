@@ -282,6 +282,9 @@ class Transcripts {
       ...(this.stream.held(entry) ? { previewHeld: true } : {}),
     }, { fresh: true });
     this.stream.sync(entry);
+    // A page that was loaded again holds no plugin panel; a tab opened on a session at rest reads it once.
+    if (entry.pluginPanel) this.stream.sendPanel(entry);
+    if (history === undefined) this.stream.lookOnce(entry, { opened: true });
     if (!partial) this.onInit(entry);
   }
 

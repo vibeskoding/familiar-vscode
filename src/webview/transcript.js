@@ -32,6 +32,7 @@ const { ChatCopy } = require('./chat-copy');
 const { isPrivate } = require('../core/copy-privacy');
 const { createItemRenderer, COLLAPSE_ABOVE_LINES } = require('./render');
 const { createTodoHeader } = require('./todo');
+const { mountPluginPanel } = require('./plugin-panel');
 const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
 const { decorateSource } = require('./source-view');
@@ -190,6 +191,7 @@ const WINDOW_ITEMS = 60;
   // A plan card (media/panel/cards.js) draws its plan as the transcript and the review tab do: the same escaping, the same long-text parts.
   const drawPlan = (box, source, key) => markdownInto(box, source, { long: ui.long, render: planMarkdown, key, root: null });
   const renderMarkdown = (source) => markdown(source);
+  const pluginPanel = mountPluginPanel({ root: byId('plugin-panel'), cards: byId('crd'), post, focusNext: () => byId('cmp-text') });
   const copier = createCopier({ t, clip: (text) => post('transcript.clip', { text }), announce: (text) => { live.textContent = text; } });
   /** A clipboard write that no button waits for: its answer is taken off the queue all the same. */
   // A web address or a found path has a Copy link button while the pointer or the focus is on it (link-copy.js).
@@ -989,6 +991,9 @@ const WINDOW_ITEMS = 60;
       const reply = msg.items.find((i) => i && i.k === 'assistant' && i.last === 2);
       if (reply && stuck) announceReply(reply.md);
       if (workingNow()) renderWorking();
+    },
+    'transcript.pluginPanel'(msg) {
+      pluginPanel.set(msg);
     },
     'transcript.preview'(msg) {
       if (typeof msg.text === 'string') setPreview(whole(msg.text, msg.at), msg.held === true);

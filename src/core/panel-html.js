@@ -234,6 +234,7 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
   </div>
   <div class="dock" id="dock">
     ${cardHtml((key) => cardText[key])}
+    ${transcript ? pluginMarkup(t) : ''}
     ${composerHtml(t)}
   </div>
   ${dirsDialog(t)}
@@ -245,6 +246,21 @@ ${historyUri === undefined ? '' : `<script nonce="${nonce}" src="${historyUri}">
 </html>
 `;
   return withSprite(page);
+}
+
+/**
+ * The plugin panel above the message box (webview/plugin-panel.js fills it, and shows it while there is one). Its header folds it to one line;
+ * the button at the right opens the session in a terminal. Not a live region: it changes as often as a plugin draws.
+ */
+function pluginMarkup(t) {
+  const title = escapeHtml(t('plugin.title') || '');
+  return `<section class="plugin-panel" id="plugin-panel" aria-label="${title}" hidden>
+      <div class="plugin-top">
+        <button type="button" class="plugin-head" aria-expanded="true" aria-controls="plugin-body">${svg('chevron-down', 'plugin-fold')}${svg('cv-plug', 'plugin-mark')}<span class="sr-only plugin-name" hidden>${title}: </span><span class="plugin-title">${title}</span></button>
+        ${iconButton({ id: 'plugin-open', icon: 'terminal', label: t('plugin.terminal'), extra: ' data-plugin-open' }).replace('class="icon-button', 'class="icon-button plugin-open')}
+      </div>
+      <div class="plugin-body" id="plugin-body" role="group" aria-label="${title}" tabindex="0"></div>
+    </section>`;
 }
 
 /**

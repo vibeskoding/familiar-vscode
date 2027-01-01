@@ -464,6 +464,8 @@ const COPY = Object.freeze({
   'tool.kind.other': 'Tool',
   'tool.kind.todo': 'Task list',
   'tool.todo': 'Task list',
+  'plugin.title': 'Plugin panel',
+  'plugin.terminal': 'Open in Terminal: the buttons of a plugin work there',
   'todo.progress': '{done} of {total}',
   'todo.tip.all': 'Task list: all {total} done',
   'todo.tip': 'Task list: {done} of {total} done',
@@ -534,6 +536,7 @@ const WORKING_VERBS = Object.freeze([
 
 /** The keys the webview needs (it never reads the whole table). */
 const WEBVIEW_KEYS = Object.freeze([
+  'plugin.title', 'plugin.terminal',
   ...Object.keys(composerCopy.COPY),
   'hdr.todo', 'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon',
   ...Object.keys(COPY).filter((key) => key.startsWith('smn.') || key.startsWith('dirs.')),

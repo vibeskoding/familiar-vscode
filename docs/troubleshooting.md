@@ -27,7 +27,7 @@ A request ran, was refused or a plan went ahead, and no card showed. Check in th
 4. **Watching.** Click the shield button in the panel header. It says whether this session is watched and why not.
 5. **Platform.** On Windows, answer in the session's terminal. Cards for terminal sessions need Claude Code CLI 2.1.280 or later.
 
-## Ctrl+T does not open a terminal
+## Ctrl+Shift+T does not open a terminal
 
 The key works in a Familiar chat tab, with focus outside the sidebar, panel and terminal. Check that `familiar.attachInTerminal.enabled` is on. A notice says why when Familiar cannot open it: a new chat that has not started, a session open somewhere else, or Restricted Mode.
 

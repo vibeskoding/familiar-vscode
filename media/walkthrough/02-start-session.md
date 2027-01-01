@@ -1,6 +1,6 @@
 ## Start a session
 
-Start a new session in this project, or pick up any saved conversation under **Projects**. It opens in Familiar's own chat panel. Pick the permission mode under the message box, and press **Ctrl+T** (**Cmd+T** on a Mac) when you want the session in a terminal.
+Start a new session in this project, or pick up any saved conversation under **Projects**. It opens in Familiar's own chat panel. Pick the permission mode under the message box, and press **Ctrl+Shift+T** (**Cmd+Shift+T** on a Mac) when you want the session in a terminal.
 
 [New Session (This Project)](command:familiar.newSession)
 

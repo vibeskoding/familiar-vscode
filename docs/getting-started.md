@@ -34,7 +34,7 @@ When a background session needs input, its dot turns yellow and one notice appea
 ## 5. Try another direction, or use the terminal
 
 - Open the **⋯** menu of the chat and choose **Fork**. A copy of the conversation opens in a new tab, and the original is not changed.
-- Press **Ctrl+T** (**Cmd+T** on a Mac) to open the session of this chat in a terminal. The chat stays open.
+- Press **Ctrl+Shift+T** (**Cmd+Shift+T** on a Mac) to open the session of this chat in a terminal. The chat stays open.
 
 ## 6. Search
 

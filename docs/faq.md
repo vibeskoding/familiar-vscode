@@ -23,7 +23,7 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 **Can I try something else without losing the conversation?** Yes. Choose **Fork** in the chat's **⋯** menu, or **Fork Session** in the sidebar's right-click menu. The copy opens in a new tab and the original is only read. Fork needs a saved conversation, a trusted workspace and the session's folder open in this window.
 
-**How do I get from a chat to its terminal?** Press **Ctrl+T** (**Cmd+T** on a Mac), or choose **Open in Terminal** in the **⋯** menu. The chat stays open. Turn `familiar.attachInTerminal.enabled` off to remove it and give the key back to Visual Studio Code.
+**How do I get from a chat to its terminal?** Press **Ctrl+Shift+T** (**Cmd+Shift+T** on a Mac), or choose **Open in Terminal** in the **⋯** menu. The chat stays open. Turn `familiar.attachInTerminal.enabled` off to remove it and give the key back to Visual Studio Code.
 
 **Can I approve requests from the panel?** Yes, on Linux and macOS. Sessions started from the panel, sessions started in a terminal of this editor and requests a session is already waiting on show cards; both settings for the last two are on by default. On Windows, answer in the session's terminal. See [approvals](guide.md#approvals-in-the-familiar-panel).
 

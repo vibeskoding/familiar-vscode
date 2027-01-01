@@ -21,7 +21,7 @@
 | "How much may it do without asking?" | Pick **Ask first**, **Edit freely**, **Plan only**, **Auto** or **Bypass** (in a session started with it) in the chat. It asks only where a switch can end in Bypass. <!-- CHECK: held mode --> A safer mode picked while a turn runs is applied when the turn ends. |
 | "I want to check the plan first." | Review it in one card in the chat: read it drawn, approve it, edit it in the editor before you approve, or say what should change and send it back.\* <!-- CHECK: plan card --> |
 | "I want to try another approach without losing this one." | **Fork** copies the conversation into a new session, from the chat or the sidebar. |
-| "Sometimes I need the terminal." | **Ctrl+T** (**Cmd+T** on a Mac) opens the chat's session there. The chat stays open. |
+| "Sometimes I need the terminal." | **Ctrl+Shift+T** (**Cmd+Shift+T** on a Mac) opens the chat's session there. The chat stays open. |
 | "I can't type while it is busy." | Send or queue the next message. **Esc** stops the turn. |
 | "Which one is waiting for me?" | A colour for every state, and one notice per wait when a session needs input. |
 | "I fell behind and don't know what to decide." | The **Decisions** button lists open questions; answer with one click.\*\* |
@@ -44,7 +44,7 @@ You need Visual Studio Code 1.94 or newer and the [Claude Code](https://code.cla
 |---|---|
 | **Ctrl+K** (**Cmd+K**) | Command menu |
 | **Ctrl+F** (**Cmd+F**) | Chat history |
-| **Ctrl+T** (**Cmd+T**) | This session in a terminal (`familiar.attachInTerminal.enabled` turns it off) |
+| **Ctrl+Shift+T** (**Cmd+Shift+T**) | This session in a terminal (`familiar.attachInTerminal.enabled` turns it off) |
 | **Shift+Tab** | Next permission mode |
 | **Esc** | Close a popup, or stop the turn |
 | **Esc Esc** | Session at rest: clear the draft, or rewind if the box is empty |

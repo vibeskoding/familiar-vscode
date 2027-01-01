@@ -138,15 +138,16 @@ function closedOnResize(channelTerminal, jobId, size, sizeNow, everyMs) {
 class PanelInput {
   /**
    * `claudePath()` returns the program; `agents` is the `AgentsSource`; `configDir` the CLI's config folder; `onDelivery(sessionId, clientId,
-   * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels; `showAttach(target)` opens the user's own attach terminal (core/input-channel.js). `runner`, `openTerminal`, `platform`, `sizeOf` and `sizeWatchMs` are test seams.
+   * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels; `showAttach(target)` opens the user's own attach terminal (core/input-channel.js). `beforeAttach(args, cwd)` runs before an attach, which wakes a job that has no process. `runner`, `openTerminal`, `platform`, `sizeOf` and `sizeWatchMs` are test seams.
    */
-  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onDrawn, onStep, showAttach, runner = host.run, openTerminal, platform = process.platform, sizeOf = sessionSize, sizeWatchMs = SIZE_WATCH_MS,
+  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], beforeAttach = async () => undefined, cliVersion = () => undefined, onDelivery, onDrawn, onStep, showAttach, runner = host.run, openTerminal, platform = process.platform, sizeOf = sessionSize, sizeWatchMs = SIZE_WATCH_MS,
     acquireWalkLock = (sessionId) => lock.acquire(sessionId, { dir: `${lock.defaultDir()}-walk` }) }) {
     this.life = life;
     this.claudePath = claudePath;
     this.agents = agents;
     this.configDir = configDir;
     this.folders = folders;
+    this.beforeAttach = beforeAttach;
     this.platform = platform;
     this.sizeOf = sizeOf;
     this.sizeWatchMs = sizeWatchMs;
@@ -227,6 +228,7 @@ class PanelInput {
   /** The attached, hidden terminal of a job. Refused in Restricted Mode (a terminal runs the CLI in a folder). */
   async open({ jobId, cwd }) {
     if (!ids.isJobId(jobId) || !requireTrust('Typing into a session')) throw new Error('the session cannot be attached');
+    await this.beforeAttach(['attach', jobId], cwd);
     const plan = await host.spawnPlan(this.claudePath(), ['attach', jobId]);
     const sized = this.platform !== 'win32';
     const size = sized ? await this.attachSize(jobId) : undefined;

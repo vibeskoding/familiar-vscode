@@ -13,13 +13,17 @@ const CLOCK_SLACK_MS = 1000;
 /** The job id the CLI gives a session's own job: the first eight characters of the session id. */
 const ownJobId = (sessionId) => sessionId.slice(0, 8);
 
-/** True when the CLI keeps a job record of the session, listed (`rows`) or on disk. O(rows) plus one bounded read. */
-async function hasJobRecord(rows, sessionId, configDir) {
-  if (!ids.isSessionId(sessionId)) return false;
-  if (rows.some((r) => r.kind === 'background' && r.sessionId === sessionId)) return true;
+/** The id of the job record the CLI keeps of the session, listed (`rows`) or on disk, or undefined. O(rows) plus one bounded read. */
+async function jobRecordId(rows, sessionId, configDir) {
+  if (!ids.isSessionId(sessionId)) return undefined;
+  const listed = rows.find((r) => r.kind === 'background' && r.sessionId === sessionId);
+  if (listed) return listed.id || ownJobId(sessionId);
   const read = await sources.readJobState(configDir, ownJobId(sessionId));
-  return Boolean(read) && (read.job.sessionId === sessionId || read.job.resumeSessionId === sessionId);
+  return read && (read.job.sessionId === sessionId || read.job.resumeSessionId === sessionId) ? ownJobId(sessionId) : undefined;
 }
+
+/** True when the CLI keeps a job record of the session. */
+const hasJobRecord = async (rows, sessionId, configDir) => Boolean(await jobRecordId(rows, sessionId, configDir));
 
 /**
  * Undefined unless job `id`, the one a launch for `sessionId` named, holds another session, which makes it a copy; then `{ empty }`.
@@ -39,4 +43,4 @@ async function copyOf(id, sessionId, { rows, known, since, configDir }) {
   return { empty: made && marked && ids.isSessionId(other) && !await locateTranscript(other, { configDir }) };
 }
 
-module.exports = { hasJobRecord, copyOf };
+module.exports = { jobRecordId, hasJobRecord, copyOf };

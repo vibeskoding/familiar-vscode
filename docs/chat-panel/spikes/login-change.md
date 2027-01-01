@@ -41,14 +41,48 @@ A job keeps the gateway it was dispatched with (`providerEnv` of its record; `CL
 
 No public command clears the stored gateway (`claude respawn --help` offers only `<id>` and `--all`).
 
+## Restarting the background service: measured, not built (CLI 2.1.357, 2027-01-01)
+
+`claude daemon stop --any --keep-workers` is documented (https://code.claude.com/docs/en/agent-view#the-supervisor-process, read 2027-01-01). After a
+stop, a turn that was running finished, and the next `--bg` started a service again in 3.1 to 3.8 s. With no `--bg` for 80 s, every session was `failed`.
+Familiar therefore never runs it: a start that does not come (a crash, a refused start, a closed laptop) would take down every running session.
+
+## An empty value in the session's own settings file (live, 2027-01-01)
+
+`--settings <file>` with `{"env":{"<NAME>":""}}` for the removed names only, the service started while the token was in the user settings. Fake
+gateways; CLI 2.1.357, the token case also on 2.1.348, with the same result.
+
+| Case | Sign-in and address used |
+|---|---|
+| Token removed, address kept or changed: new background sessions, first and third | The stored login at the address of now; no empty token is sent |
+| Token and address removed | Nothing reaches the removed gateway; the default address is used |
+| API key removed | The stored login |
+| A copy (`--resume <copy> --bg`), a saved session continued, the next message, a respawn of such a job | The login of now |
+| The name is back in the user settings, the file unchanged | **The file's empty value still wins** |
+| The same, the name taken out of the file | The user's value, also at a respawn: the file is read at each start of the process |
+| A process that already runs | Keeps the removed token, whatever the file says |
+
+Familiar's own code, the extension activated over a fake editor (2.1.357, token removed): **New Session** (`--bg --settings <approval hook file>`) and the
+copy after **Fork** (`--resume <copy> --bg --name=… --settings <file of its folder>`) sent the stored login at their first message, while a plain `--bg`
+beside them still sent the removed token.
+
+Not measured: `CLAUDE_CODE_OAUTH_TOKEN`, provider flags, client certificates, macOS, Windows.
+
 ## What Familiar does with it
 
 - A changed or added credential needs nothing: the session follows it.
+- After a removal, Familiar's starts carry the removed names with empty values (`core/login-override.js`). The value wins over every file below it and
+  over the environment, so a name stays out of the block when the managed settings, or the settings of the session's folder in a trusted workspace, set it to a text that is
+  not empty (`null` or `""` in a cloned project must not bring the removed token back beside the project's address), or when the environment Familiar
+  passes on carries it. A file that cannot be written stops no start; the user is told. A name goes in only where the folder is known: a background start, and before a `respawn` or an `attach` (a Send, Open
+  Terminal) wakes a job, which reads the file it was started with again. A `--resume` of a session that has a job record, a `respawn` and an `attach` get no
+  new argument: with one the CLI starts a copy instead of waking the job (table above). A change of the login only takes names out of the files.
+- Not reached: a job woken outside Familiar keeps the block of its last start; a job that was started without a settings file of Familiar gets none.
 - After a removal, Familiar only says so: a background session whose job started before the removal, and used what was removed, shows **This session
   still uses the old login** with **Continue in a copy**, once per session and login change, when the change is noticed and when a message goes to it.
   The line stays until it is answered or closed. The message goes to the session as it is. `core/login-held.js` decides from the job record (`createdAt`, the marker in `providerEnv`) and the names
   removed from the settings; no value is read.
-- A turn refused for the login offers **Sign in**, and after a change **Retry** (that message once more), not where the session keeps a removed login.
+- A turn refused for the login offers **Sign in**, and after each write of the settings or the sign-in file **Retry** (that message once more), not where the session keeps a removed login.
 - Restricted Mode: nothing is listed or read for this.
 
 ## A copy, and new sessions, after a removal (live, 2027-01-01)

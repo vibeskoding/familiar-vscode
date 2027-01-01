@@ -10,7 +10,7 @@ const NODE = 'C:\\tools\\node.exe';
 const EXE = 'C:\\tools\\claude.exe';
 
 /** Terminals over a fresh fake whose spawn plan behaves as on Windows with the given files. */
-function setup({ program = SHIM, files = { [SHIM]: SHIM_TEXT, [NODE]: '' }, platform = 'win32', trusted = true } = {}) {
+function setup({ program = SHIM, files = { [SHIM]: SHIM_TEXT, [NODE]: '' }, platform = 'win32', trusted = true, before } = {}) {
   const fake = createFake({ trusted });
   const hook = installFake(fake);
   const { host } = require(path.join(REPO, 'src', 'core'));
@@ -19,7 +19,7 @@ function setup({ program = SHIM, files = { [SHIM]: SHIM_TEXT, [NODE]: '' }, plat
   const plan = (file, args) => host.spawnPlan(file, args, {
     platform, env: { PATH: 'C:\\tools' }, exists: (f) => f in files, readFile: async (f) => Buffer.from(files[f] || ''),
   });
-  const terminals = new Terminals({ program: () => program, onError: (e) => errors.push(e), plan });
+  const terminals = new Terminals({ program: () => program, onError: (e) => errors.push(e), plan, before });
   return { fake, terminals, errors, done: hook.uninstall };
 }
 
@@ -32,6 +32,19 @@ test('on Windows a .cmd shim runs as node plus its JS entry, never through cmd.e
     assert.equal(shellPath, NODE);
     assert.deepEqual(shellArgs, ['C:\\tools\\node_modules\\@vendor\\claude\\cli.js', 'attach', 'ab12cd34']);
     assert.equal(t.errors.length, 0);
+  } finally {
+    t.done();
+  }
+});
+
+test('what runs before a terminal starts gets its arguments and folder, and has finished when it opens', async () => {
+  const seen = [];
+  let t;
+  t = setup({ before: async (args, cwd) => { await null; seen.push([args, cwd, t.fake.state.terminals.length]); } });
+  try {
+    await t.terminals.open('attach:ab12cd34', 'claude · x', ['attach', 'ab12cd34'], 'C:\\work');
+    assert.deepEqual(seen, [[['attach', 'ab12cd34'], 'C:\\work', 0]]);
+    assert.equal(t.fake.state.terminals.length, 1);
   } finally {
     t.done();
   }

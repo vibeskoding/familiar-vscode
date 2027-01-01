@@ -18,7 +18,7 @@ const PROGRAM = process.execPath;
 const DOCS = path.resolve('work-docs');
 const { SCRIPT_BIN } = require('../../src/core/attach-plan');
 
-function setup({ trusted = true, rows = [], runner, folders = [path.resolve('work-docs')], platform = 'linux', sizeOf = async () => ({ cols: 160, rows: 45 }), sizeWatchMs = 5 } = {}) {
+function setup({ trusted = true, rows = [], runner, folders = [path.resolve('work-docs')], platform = 'linux', sizeOf = async () => ({ cols: 160, rows: 45 }), sizeWatchMs = 5, beforeAttach } = {}) {
   // The cases play a POSIX editor, whose attach goes through `script`: a Windows host has none, so it is said to be there.
   const realExists = fs.existsSync;
   if (process.platform === 'win32') fs.existsSync = (file) => file === SCRIPT_BIN || realExists(file);
@@ -38,7 +38,7 @@ function setup({ trusted = true, rows = [], runner, folders = [path.resolve('wor
   const configDir = tempDir('test-input-');
   const calls = { list: 0 };
   const agents = { list: async () => { calls.list += 1; return rows; } };
-  const input = new PanelInput({ life, claudePath: () => PROGRAM, agents, configDir, folders: () => folders, onDelivery() {}, onStep() {}, runner, platform, sizeOf, sizeWatchMs });
+  const input = new PanelInput({ life, claudePath: () => PROGRAM, agents, configDir, folders: () => folders, onDelivery() {}, onStep() {}, runner, platform, sizeOf, sizeWatchMs, beforeAttach });
   return { fake, input, created, closeListeners, configDir, calls, rows, cleanup() { input.dispose(); life.dispose(); hook.uninstall(); fs.existsSync = realExists; } };
 }
 
@@ -58,6 +58,20 @@ test('agentRow: the live background job of the session, its folder, and a state 
     assert.equal(await stopped.input.agentRow(SID), undefined);
   } finally {
     stopped.cleanup();
+  }
+});
+
+test('an attach, which can wake a job, is prepared before its terminal is made', async () => {
+  const seen = [];
+  let t;
+  t = setup({ rows: [row()], beforeAttach: async (args, cwd) => { await null; seen.push([args, cwd, t.created.length]); } });
+  try {
+    const cwd = path.resolve('work-docs');
+    await t.input.open({ jobId: JOB, cwd });
+    assert.deepEqual(seen, [[['attach', JOB], cwd, 0]]);
+    assert.equal(t.created.length, 1);
+  } finally {
+    t.cleanup();
   }
 });
 

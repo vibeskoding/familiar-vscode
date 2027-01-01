@@ -17,6 +17,9 @@ const { PlanUsage } = require('../core/plan-usage');
 const { LoginState } = require('../core/login-state');
 const { findRefused } = require('../core/login-failure');
 const { LoginHeld } = require('./login-held');
+const { LoginOverride } = require('./login-override');
+const { jobRecordId } = require('../core/resume-copy');
+const sources = require('../core/sources');
 const { watchLogin } = require('./login-watch');
 const { figureText } = require('../core/usage-view');
 const panelCopy = require('../core/panel-copy');
@@ -301,6 +304,7 @@ class ChatPanels {
       this.planUsage.onAccount((account) => this.login.answered(account));
     }
     this.loginHeld = this.heldOf(input);
+    this.loginOverride = this.overrideOf(context, input);
     /** The refused turns already sent again, by their record: Retry sends a message once. */
     this.retried = new Set();
     this.composer = new PanelComposer({
@@ -413,6 +417,26 @@ class ChatPanels {
     return held;
   }
 
+  /** Keeps a removed login out of the sessions Familiar starts or wakes (login-override.js), or undefined in a host without the watch on the login. */
+  overrideOf(context, input) {
+    if (!this.login) return undefined;
+    const rows = async () => (input.agents ? input.agents.listLight({ maxAgeMs: 10000 }).catch(() => []) : []);
+    return new LoginOverride({
+      login: this.login, own: path.join(context.globalStorageUri.fsPath, 'login-settings'), log: (line) => console.warn(`Familiar: ${line}`),
+      trusted: (cwd) => this.trustOf(cwd) === panelTrust.TRUSTED, warn: () => notify.warn(panelCopy.copy('login.unwritten')),
+      cards: () => (this.cards && this.cards.storageDir ? this.cards.settingsRoot : undefined),
+      jobs: {
+        of: async (sessionId) => jobRecordId(await rows(), sessionId, this.configDir),
+        record: async (jobId) => { const read = await sources.readJobState(this.configDir, jobId); return read && read.job; },
+      },
+    });
+  }
+
+  /** The arguments a CLI call of the extension in `cwd` is to be run with. */
+  prepareStart(args, cwd) {
+    return this.loginOverride ? this.loginOverride.prepare(args, cwd) : Promise.resolve(args);
+  }
+
   /** The line about the old login in the chat of the session; false when no such chat is on screen, where it would be lost. */
   sayOldLogin(sessionId) {
     const shown = [...this.entries.values()].filter((entry) => entry.state.sessionId === sessionId && entry.ready && entry.panel.visible);
@@ -433,25 +457,26 @@ class ChatPanels {
     await this.composer.send(entry, { text: failed.prompt, clientId: `retry-${failed.key}`.slice(0, 64), attachments: [] });
   }
 
-  /** What an open chat is told after a change: that its session keeps the old login, else, with `offer`, that a message it refused can be sent again. */
-  async tellLogin(entry, offer) {
+  /** What an open chat is told after a change: that its session keeps the old login, else that a message it refused can be sent again. */
+  async tellLogin(entry) {
     const { sessionId } = entry.state;
     if (!sessionId) return;
     // A session that keeps the old login would refuse the message again: it gets that line, not Retry.
-    if (this.loginHeld && await this.loginHeld.tell(sessionId) || !offer) return;
+    if (this.loginHeld && await this.loginHeld.tell(sessionId)) return;
     const failed = findRefused(this.recordsOf(entry));
     if (failed && failed.prompt && !this.retried.has(failed.key)) this.composer.note(entry, 'login.retry.offer', 'info', undefined, 'retry');
   }
 
   /** Another login, or other variables in the settings: the model list, the limits, the footers and the session list are the ones of the login now. */
-  onLogin({ account, names, stored }) {
+  onLogin({ account, names }) {
     if (names && this.loginHeld) {
       this.loginHeld.forget();
       // A line said for the names before goes; a session that still holds a removed one says it again.
       for (const entry of this.entries.values()) this.post(entry, panelProtocol.message('composer.notice', { text: '', tone: 'info', action: 'fork' }));
     }
-    // A settings file written again with the same account, names and stored login is no reason to offer a refused message.
-    for (const entry of this.entries.values()) this.tellLogin(entry, Boolean(account || names || stored)).catch(NOOP);
+    // Each write of the settings or the sign-in file: a token replaced under its name changes neither the account nor a name, and may let a refused message through.
+    for (const entry of this.entries.values()) this.tellLogin(entry).catch(NOOP);
+    if (names && this.loginOverride) this.loginOverride.apply().catch(NOOP);
     if (!account && !names) return;
     if (this.caps) this.caps.refresh({ force: true }).catch(NOOP);
     this.planUsage.reset();
@@ -467,6 +492,8 @@ class ChatPanels {
   register() {
     // Pasted files stay while a transcript can show them; only old files that no session names are removed (30 days).
     this.composer.sweep().catch(NOOP);
+    // A name that came back, or that the environment now carries, while no window was open is taken out of the session settings.
+    if (this.loginOverride) setImmediate(() => this.loginOverride.apply().catch(NOOP));
     return [
       ...(this.login ? watchLogin(this.login, this.configDir) : []),
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),

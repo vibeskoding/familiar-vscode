@@ -14,10 +14,11 @@ class Terminals {
   /**
    * `program()` returns the claude path (it may throw); `onError(err)` reports a launch that cannot happen; `plan` turns
    * a program and arguments into what the terminal runs (default: core's spawn plan, which resolves a bare name on the
-   * absolute PATH and turns a Windows `.cmd` shim into `node <entry.js>`, or refuses it).
+   * absolute PATH and turns a Windows `.cmd` shim into `node <entry.js>`, or refuses it); `before(args, cwd)` runs before the terminal starts.
    */
-  constructor({ program, onError, plan = (file, args) => host.spawnPlan(file, args) }) {
+  constructor({ program, onError, plan = (file, args) => host.spawnPlan(file, args), before = async () => undefined }) {
     this.program = program;
+    this.before = before;
     this.onError = onError;
     this.plan = plan;
     this.byKey = new Map();
@@ -34,6 +35,7 @@ class Terminals {
     if (this.starting.has(key) || !requireTrust('Opening a terminal')) return undefined;
     this.starting.add(key);
     try {
+      await this.before(args, cwd);
       const launch = await this.plan(this.program(), args);
       const terminal = vscode.window.createTerminal({
         name: title, shellPath: launch.file, shellArgs: launch.args, cwd: cwd && fs.existsSync(cwd) ? cwd : undefined, env: loginEnv.terminalEnv(undefined),

@@ -43,10 +43,7 @@ class LoginState {
     this.queue = Promise.resolve();
   }
 
-  /**
-   * `listener({ account, names, stored })` after a change: `account` when who is signed in (or how) changed, `names` when the settings' variables did,
-   * `stored` (only when true) when the stored login was written. None of them: the settings file was written and the login is as before.
-   */
+  /** `listener({ account, names })` after a change: `account` when who is signed in (or how) changed, `names` when the settings' variables did. */
   onChange(listener) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -125,9 +122,6 @@ class LoginState {
     if (stamp === this.stamp) return;
     const first = this.stamp === undefined;
     const renamed = configured ? await this.note(configured) : false;
-    // The first of the times is the stored login's.
-    const stored = times[0] !== this.storedAt;
-    this.storedAt = times[0];
     this.stamp = stamp;
     if (!first) this.changedAt = this.clock();
     // The first look only takes note. The CLI is asked then only when no login was ever noted, so that the first change has one to be compared with.
@@ -137,7 +131,7 @@ class LoginState {
     }
     const seen = await this.account().then((account) => this.compare(account)).catch(() => undefined);
     // An account that cannot be asked counts as another one: reading too much again costs less than showing the one before.
-    this.emit({ account: !seen || !seen.same, names: renamed, ...(stored ? { stored } : {}) });
+    this.emit({ account: !seen || !seen.same, names: renamed });
   }
 
   /** Take `configured` as the names the settings hold now; true when they are other ones than before. */

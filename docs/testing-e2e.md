@@ -166,7 +166,7 @@ One test opens a session in the Familiar chat panel (`familiar.openPanel`) in th
 
 ### The chat panel suites (epics E2 to E8, `panel-*.e2e.js` and `open-flow.e2e.js`)
 
-Expected results come from the contract (`docs/chat-panel/contract/feature-contracts.md` 0.4) and `docs/chat-panel-decisions.md`, never from what the panel draws. A suite is tagged with the epics it needs (`lib/features.js`): it is skipped, with the reason, until its probe finds the epic in the build; `FAMILIAR_E2E_FEATURES=all` runs every tagged suite, so a missing epic fails instead of skipping (use it for the final run). The tags `e5` (approval cards), `e7b` (bookmarks) and `polish` skip today.
+Expected results come from the contract (`docs/chat-panel/contract/feature-contracts.md` 0.4) and `docs/chat-panel-decisions.md`, never from what the panel draws. A suite is tagged with the epics it needs (`lib/features.js`): it is skipped, with the reason, until its probe finds the epic in the build; `FAMILIAR_E2E_FEATURES=all` runs every tagged suite, so a missing epic fails instead of skipping (use it for the final run). No tag skips today.
 
 | File | Covers | Needs |
 |---|---|---|
@@ -178,7 +178,7 @@ Expected results come from the contract (`docs/chat-panel/contract/feature-contr
 | `panel-diffs.e2e.js`, `panel-changes.e2e.js` | Show in editor opens a diff; the diff pill counts the session's own edits (D-18) and opens the changes tab | e6 / e2 |
 | `panel-flags.e2e.js` | `familiar.attachInTerminal.enabled` and `familiar.officialPanel.enabled` default to off; commands, row menu and New Session follow them | e8 |
 | `panel-lifecycle.e2e.js` | Closing a tab stops, removes and restarts nothing; the conversation is the same in a new tab | e2, e3, e4 |
-| `panel-cards.e2e.js`, `panel-bookmarks.e2e.js`, `panel-polish.e2e.js` | E5 approval cards (the test plays the hook through the spool folder), E7b bookmarks; polish skips until it lands | e5 / e7b / polish |
+| `panel-cards.e2e.js`, `panel-bookmarks.e2e.js`, `panel-polish.e2e.js` | E5 approval cards (the test plays the hook through the spool folder), E7b bookmarks; what every visual change must keep true | e5 / e7b / none |
 
 Open product bugs are kept as runnable reproductions wrapped in `knownBug({ bug, owner, added, expires })(it)(...)` (`test/e2e/lib/expect-fail.js`, unit-tested in `test/e2e/expect-fail.test.js`): while the bug is open the test passes and prints `# TODO <bug>`; when the bug is fixed the test **fails** ("now passes: remove the knownBug marker"); it also fails after its expiry date (at most 14 days after it was added). It is not `skip`, and not node:test's `todo` option, which the Node 20 runner of the floor refuses and which reports no unexpected pass. The stories are in `.cache/20261222_chat-panel/reviews/e9-bugs.md` (E9-B1 to B7).
 

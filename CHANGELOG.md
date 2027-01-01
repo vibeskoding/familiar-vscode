@@ -17,6 +17,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - **Open in Terminal** is now called **Open Claude TUI** (**Open This Session in Terminal**: **Open Claude TUI of This Session**), and other buttons and notices that open Claude Code's own screen say Claude TUI. Command ids, settings and Ctrl+Shift+T are unchanged.
 
+### Security
+
+- A folder whose name holds `${` is no longer given to a terminal: Visual Studio Code would replace it with something else and could open another place, such as a link to a network share. A notice says why.
+
 ## [2.5.3] - 2027-01-01
 
 A plan can be approved, edited or sent back from one card, switching the permission mode asks only where it can end in Bypass, and Ctrl+Shift+T (Cmd+Shift+T on a Mac) opens the session of a chat in a terminal. What your plugins draw in the terminal shows behind the message box. One viewer steps through every picture, diagram and page of a chat. The command menu shows your plan limits and who you are signed in as, and new sessions use the login you have now. No question opens a system dialog any more. 75 commands and 27 settings in total.

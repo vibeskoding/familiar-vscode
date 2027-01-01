@@ -13,7 +13,7 @@ const { realpathNoShare } = require('../core/safe-path');
 const text = require('../core/text');
 const { requireTrust } = require('./cli');
 const notify = require('./notify');
-const { showWithKeyboard } = require('./terminals');
+const { showWithKeyboard, refuseVariableFolder } = require('./terminals');
 
 /** `found`, `gone`, `share` (a network place that neither `folders` nor the home folder holds) or `unreachable`. */
 async function lookAt(folder, folders) {
@@ -47,6 +47,7 @@ async function openFolderTerminal(find, folders) {
     notify.info(panelCopy.copy('smn.shell.none'));
     return;
   }
+  if (refuseVariableFolder(folder)) return;
   const state = await lookAt(folder, folders);
   if (state !== 'found') {
     notify.info(panelCopy.copy(`smn.shell.${state}`, { folder: text.forNotice(folder) }));

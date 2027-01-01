@@ -73,6 +73,14 @@ function safeJoin(base, parts, p = path) {
 }
 
 /**
+ * True for a folder that must not be given to a terminal as `cwd`: VS Code expands `${...}` in it after every check of ours, so the
+ * terminal would open another path (a link to a network share, say). `$` or `{` alone are ordinary characters. O(length).
+ */
+function holdsVariable(folder) {
+  return typeof folder === 'string' && folder.includes('${');
+}
+
+/**
  * `p` with case-insensitive comparison, for file systems that fold case (macOS default volume; Windows already does).
  * `relative` of the result lower-cases both paths, so use it for containment checks only, not to build paths.
  */
@@ -83,4 +91,4 @@ function insensitive(p) {
   return folded;
 }
 
-module.exports = { isSessionId, parseSessionIds, isJobId, isAbsolutePath, isInside, isSafeRel, safeJoin, insensitive };
+module.exports = { isSessionId, parseSessionIds, isJobId, holdsVariable, isAbsolutePath, isInside, isSafeRel, safeJoin, insensitive };

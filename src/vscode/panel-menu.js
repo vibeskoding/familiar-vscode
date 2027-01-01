@@ -24,6 +24,8 @@ const DISMISS = 'Dismiss';
 /** A CLI answer that means the job was kept: it offers one of the two flags that force the removal, which Familiar never passes. */
 const KEPT = /--discard-unpushed|--force-remove-worktree|not removed|\bkept\b/i;
 const MAX_NOTICE_CHARS = 600;
+/** How long after Open Terminal the page's next request of that panel is ignored. */
+const SHELL_COOLDOWN_MS = 1000;
 const WORKTREE_SEGMENT = `${path.sep}.claude${path.sep}worktrees${path.sep}`;
 
 /** The folder of the job's own git worktree, when the session folder is one: under `.claude/worktrees`, or a folder whose `.git` is a file. */
@@ -110,6 +112,19 @@ class PanelMenu {
     return vscode.commands.executeCommand('familiar.attach', { session: row });
   }
 
+  /** Open Terminal for the page: one at a time per panel, then a short pause, so a page cannot pile up terminals that take the keyboard. */
+  async openShell(entry) {
+    const since = Date.now() - entry.shellAt;
+    if (entry.shellBusy || (since >= 0 && since < SHELL_COOLDOWN_MS)) return;
+    entry.shellBusy = true;
+    try {
+      await openFolderTerminal(() => folderOf(entry), this.panels.folders());
+    } finally {
+      entry.shellBusy = false;
+      entry.shellAt = Date.now();
+    }
+  }
+
   /** Whether `/compact` can be typed into this session: the composer's own rule (a running job that is not read only). O(1). */
   compactable(entry) {
     const facts = entry.composer && entry.composer.facts;
@@ -121,7 +136,7 @@ class PanelMenu {
     if (item === 'fork') return this.fork.run(entry.state, entry);
     if (item === 'copyTitle' || item === 'copyId' || item === 'copyDir') return this.copy(entry, item);
     if (item === 'terminal') return this.openInTerminal(entry);
-    if (item === 'shell') return openFolderTerminal(() => folderOf(entry), this.panels.folders());
+    if (item === 'shell') return this.openShell(entry);
     const row = this.rowOf(entry);
     if (!row) {
       notify.info(panelCopy.copy('smn.gone'));

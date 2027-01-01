@@ -39,6 +39,7 @@ const COPY = Object.freeze({
   'smn.shell.gone': 'The folder {folder} no longer exists, so no terminal was opened.',
   'smn.shell.share': 'The folder {folder} is on a network share that is not open in this window, so no terminal was opened.',
   'smn.shell.unreachable': 'The folder {folder} cannot be reached, so no terminal was opened.',
+  'smn.shell.variable': 'The name of the folder {folder} holds ${, which Visual Studio Code would replace with something else, so no terminal was opened.',
   'smn.terminal.key': 'Ctrl+Shift+T',
   'smn.terminal.key.mac': 'Cmd+Shift+T',
   'smn.rename': 'Rename Session',

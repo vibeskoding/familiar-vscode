@@ -218,3 +218,55 @@ test('sidebar command: the folder the transcript last named, the row\'s own when
     t.cleanup();
   }
 });
+
+const HOSTILE = ['${pathSeparator}lnk', 'a ${env:HOME}', 'x${'];
+const PLAIN = ['$HOME', 'a{b}', '$ {c}', '{$'];
+const VARIABLE = /holds \$\{, which Visual Studio Code would replace/;
+
+test('a real folder whose name holds ${ opens no terminal, from Open Terminal or from a terminal that runs the CLI; $ and { alone are allowed', async () => {
+  const t = host();
+  const { Terminals } = require('../../src/vscode/terminals');
+  const cli = new Terminals({ program: () => 'claude', onError: (e) => assert.fail(e.message), plan: async (file, args) => ({ file, args }) });
+  try {
+    for (const [i, name] of HOSTILE.entries()) {
+      const dir = folder(name);
+      await t.run(dir);
+      assert.equal(await cli.open(`k${i}`, 'x', [], dir), undefined, name);
+    }
+    assert.deepEqual(optionsOf(t.fake), []);
+    assert.equal(said(t.fake).filter((m) => VARIABLE.test(m)).length, HOSTILE.length * 2);
+    for (const [i, name] of PLAIN.entries()) {
+      const dir = folder(name);
+      await t.run(dir);
+      await cli.open(`p${i}`, 'x', [], dir);
+      assert.deepEqual(optionsOf(t.fake).slice(-2).map((o) => o.cwd), [dir, dir], name);
+    }
+    assert.equal(said(t.fake).length, HOSTILE.length * 2);
+  } finally {
+    t.done();
+  }
+});
+
+test('the page repeating Open Terminal gets one terminal per panel until a second has passed', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: 10000 });
+  const cwd = folder('cooldown');
+  const t = setup();
+  try {
+    const entry = { state: { cwd } };
+    const other = { state: { cwd } };
+    const press = (of = entry) => t.panels.menu.run(of, 'shell');
+    const opened = () => t.fake.state.terminals.length;
+    await Promise.all([press(), press(), press()]);
+    assert.equal(opened(), 1, 'one in flight');
+    context.mock.timers.tick(999);
+    await press();
+    assert.equal(opened(), 1, 'still cooling down');
+    await press(other);
+    assert.equal(opened(), 2, 'another panel has its own');
+    context.mock.timers.tick(1);
+    await press();
+    assert.equal(opened(), 3);
+  } finally {
+    t.cleanup();
+  }
+});

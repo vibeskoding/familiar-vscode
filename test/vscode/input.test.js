@@ -561,3 +561,15 @@ test('a plugin\'s button is pressed only while its panel says what the user saw'
   assert.notEqual(other.panel.sign, sign);
   hook.uninstall();
 });
+
+test('a job folder VS Code would rewrite (${...}) is not given to the hidden attach terminal', async () => {
+  const t = setup({ rows: [row()] });
+  try {
+    const cwd = path.join(tempDir('test-input-folder-'), '${pathSeparator}lnk');
+    fs.mkdirSync(cwd, { recursive: true });
+    await t.input.open({ jobId: JOB, cwd });
+    assert.equal(t.created[0].options.cwd, undefined);
+  } finally {
+    t.cleanup();
+  }
+});

@@ -36,7 +36,7 @@ test.after(async () => {
 
 const SESSION = (extra = {}) => ({
   type: 'composer.session', live: true, working: false, readOnly: false, holder: null, mode: 'default', modes: ['default', 'plan'], modePending: false, modeNext: 'plan',
-  modeNeedsConfirm: false, model: 'opus-4', effort: 'high', tokens: { used: 90000, limit: 200000 }, agents: 2, clock: { visible: true, state: 'warm', minutes: 4 }, drift: false,
+  model: 'opus-4', effort: 'high', tokens: { used: 90000, limit: 200000 }, agents: 2, clock: { visible: true, state: 'warm', minutes: 4 }, drift: false,
   version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
 });
 const ID = (n) => `17660000000000000${String(n).padStart(3, '0')}-${n}`;

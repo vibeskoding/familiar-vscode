@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [2.5.3] - 2027-01-01
+
+Switching the permission mode no longer asks first, except where it can end in Bypass, and no question opens a system dialog any more. 74 commands and 27 settings in total.
+
+### Changed
+
+- Chat panel: a switch between Ask first, Edit freely, Plan only and Auto, from the mode menu or with Shift+Tab, happens at once. So do **Approve, use auto mode** and **Approve, edit freely** on a plan.
+- Chat panel: a question stays where it matters: a switch to Bypass, **Approve, bypass permissions**, and, where Familiar cannot read the session's screen (always on Windows), the step out of Plan, whose next mode may be Bypass. It is an ordinary Visual Studio Code notification, like every other question: no dialog of the operating system, and no answer within 60 seconds means no.
+- Chat panel: the mode menu lists Bypass last.
+
+### Fixed
+
+- Chat panel: in a session that is not running, the mode menu said "One step at a time" and offered a switch that could only fail. Every other mode is now off and says why, also in a session that is open elsewhere.
+
 ## [2.5.2] - 2026-12-31
 
 Fork a session from the sidebar, a status sort that shows running sessions right after those that need you, and no message that waits forever. 74 commands and 27 settings in total.

@@ -1,8 +1,7 @@
 'use strict';
 // The Familiar chat panel, composer side (epic E4): what the panel writes into a session goes through `claude attach <job id>` in a hidden
 // terminal, and the fake CLI records every byte. Checked here: one message is one bracketed paste plus CR; Stop is Esc; a waiting session is
-// never written to; a `!` command is the shell state of the box and the same frame. The mode picker (FC-CMP-16) asks in a modal dialog, which this window cannot show:
-// its tests are in ../dialog-suite/panel-mode-dialog.e2e.js.
+// never written to; a `!` command is the shell state of the box and the same frame. The mode picker is in panel-mode.e2e.js.
 // Contract rules: FC-SND-01/02/03/09, FC-SHL-01 to 05 and 11/12, FC-TRN-21 (docs/chat-panel/contract/feature-contracts.md).
 // Skipped with its reason until epic E4 is in the build (lib/features.js).
 const assert = require('node:assert/strict');

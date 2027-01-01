@@ -44,12 +44,8 @@ const KEY = /^[A-Za-z0-9_-]{1,64}$/;
 const BYPASS = 'bypassPermissions';
 const PERMISSION_CHOICES = Object.freeze(['once', 'session', 'always', 'no', 'tell']);
 const PLAN_CHOICES = Object.freeze(['approve', 'auto', 'revise', 'feedback']);
-/** The CLI's first plan option by the mode it switches to: the mode's name and effect in the question, and the outcome line. */
-const AUTO_CHOICE = Object.freeze({
-  auto: { name: 'mode.auto', hint: 'mode.auto.hint', outcome: 'auto' },
-  acceptEdits: { name: 'mode.acceptEdits', hint: 'mode.acceptEdits.hint', outcome: 'autoEdits' },
-  bypassPermissions: { name: 'mode.bypassPermissions.full', hint: 'mode.bypassPermissions.hint', outcome: 'autoBypass' },
-});
+/** The outcome line of the CLI's first plan option, by the mode it switches to. */
+const AUTO_OUTCOME = Object.freeze({ auto: 'auto', acceptEdits: 'autoEdits', bypassPermissions: 'autoBypass' });
 const CLIENT = Object.freeze({ terminal: 'card.client.terminal', window: 'card.client.window' });
 
 /** One open tab's cards: its store, its mode and its timers. */
@@ -82,15 +78,14 @@ class PanelCards {
    * cards are off, because no hook would print an unsigned decision. Seams: `openTerminal(sessionId)`, `openPlan(markdown, entry)` (the review tab),
    * `openText(text)`, `now`, `life` (timers), `spoolOptions` (scan and lease timing for tests). `answers` is `{ gateway, records(sessionId),
    * enabled() }` of the key route (panel-waiting.js); without it only hook cards exist. `planAuto(entry)` says which mode the CLI's first
-   * plan option switches the session to (a key of AUTO_CHOICE); `confirm` asks the user before it (the panel passes its modal question). `configDir` (the CLI's config folder) lets the read-only
+   * plan option switches the session to (a key of AUTO_OUTCOME). `configDir` (the CLI's config folder) lets the read-only
    * cards of sessions Familiar cannot answer exist (panel-terminal.js); `terminalFiles` replaces its reader in tests. With `configDir` a request that another hook
    * or the terminal decided gives no card (core/request-gate.js).
    */
-  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = () => undefined, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers, configDir, terminalFiles, planAuto = () => 'auto', execPath = process.execPath, programRisk, confirm = (question, effect, button) => notify.confirm(question, effect, button, { life }) }) {
+  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = () => undefined, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers, configDir, terminalFiles, planAuto = () => 'auto', execPath = process.execPath, programRisk }) {
     this.planAuto = planAuto;
     this.execPath = execPath;
     this.programRisk = programRisk;
-    this.confirm = confirm;
     this.panels = panels;
     this.storageDir = storageDir;
     this.hookDir = hookDir;
@@ -898,24 +893,32 @@ class PanelCards {
   }
 
   /**
-   * The CLI's first plan option loosens the permission mode: the HOST asks first, a question the page cannot answer. Nothing is written
-   * on no, when the card was resolved while the question stood, or when the label on screen no longer says what would be sent.
+   * The CLI's first plan option loosens the permission mode: at once, except to Bypass, which the HOST asks first, a question the page cannot
+   * answer. Nothing is written on no, when the card was resolved while the question stood, or when the label on screen no longer says what
+   * would be sent.
    */
   async answerAuto(rec, item, answer) {
     if (item.confirming) return undefined;
     const mode = this.autoModeOf(rec);
     if (mode !== item.autoShown) return this.push(rec, item);
-    const { name, hint } = AUTO_CHOICE[mode];
-    let yes;
+    if (mode === BYPASS) {
+      const yes = await this.confirmBypass(item);
+      if (rec.disposed || item.state !== 'pending') return undefined;
+      // On no, the card is drawn again: the click had switched its buttons off.
+      if (!yes) return this.push(rec, item);
+    }
+    return this.commit(rec, item, { ...answer, mode });
+  }
+
+  /** The HOST's question before a plan approval switches to Bypass; while it stands a second click on the card asks nothing. */
+  async confirmBypass(item) {
     item.confirming = true;
     try {
-      yes = await this.confirm(copyTable.copy('card.plan.confirm', { mode: panelCopy.copy(name) }), panelCopy.copy(hint), copyTable.copy('card.plan.confirm.button'));
+      const question = copyTable.copy('card.plan.confirm', { mode: panelCopy.copy('mode.bypassPermissions.full') });
+      return await notify.confirm(question, panelCopy.copy('mode.bypassPermissions.hint'), copyTable.copy('card.plan.confirm.button'), { life: this.life });
     } finally {
       item.confirming = false;
     }
-    if (rec.disposed || item.state !== 'pending') return undefined;
-    // On no, the card is drawn again: the click had switched its buttons off.
-    return yes ? this.commit(rec, item, { ...answer, mode }) : this.push(rec, item);
   }
 
   /** Build the decision of `answer` from the stored request and write it once. */
@@ -923,7 +926,7 @@ class PanelCards {
     const decision = hook.buildDecision(item.kind, item.request, answer);
     if (!decision) return undefined;
     item.pendingDecision = decision;
-    item.pendingOutcome = answer.mode ? AUTO_CHOICE[answer.mode].outcome : card.outcomeOf(item.kind, answer);
+    item.pendingOutcome = answer.mode ? AUTO_OUTCOME[answer.mode] : card.outcomeOf(item.kind, answer);
     this.push(rec, rec.store.move(item.id, 'sending'));
     return this.write(rec, item);
   }

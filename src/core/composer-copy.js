@@ -181,9 +181,10 @@ const COPY = Object.freeze({
   'cmp.note.mode.lost': 'The mode could not be confirmed. Pick it again',
   'cmp.mode.unknown': 'Mode unknown',
   'cmp.mode.step': 'One step at a time',
+  'cmp.mode.off': 'Only while the session runs',
   'mode.locked': 'A mode change is in progress',
-  'cmp.mode.modal': 'Switch this session to {mode}?',
-  'cmp.mode.modal.button': 'Switch',
+  'cmp.mode.ask': 'Switch this session to {mode}?',
+  'cmp.mode.ask.button': 'Switch',
   'cmp.note.waiting': 'Answer the request first', // catalogue key wait.reason (FC-SND-09)
   'cmp.note.waiting.open': 'Open terminal',
   'cmp.hidden': 'Hidden characters in this text: {list}',

@@ -137,23 +137,50 @@ hookTest('the tab answers only with the plan choices, and opens only checked lin
   await settle();
   assert.equal(sim.decision(id), undefined);
   assert.deepEqual(sim.notes, []);
-  host.state.answers.push('Approve');
   await sim.page({ type: 'answer', key: planKey(PLAN), choice: 'auto' });
   assert.equal(sim.decision(id).updatedPermissions[0].mode, 'auto');
 });
 
 const decisionFiles = (sim) => (fs.existsSync(sim.cards.spool.paths.dec(sim.id)) ? 1 : 0);
 
-hookTest('auto mode is asked first, by the host: declined, card.answer auto writes 0 decision files', async () => {
+for (const [variant, mode] of [['auto', 'auto'], ['acceptEdits', 'acceptEdits']]) {
+  for (const [from, send] of [['the card', (sim, id) => sim.router.dispatch(sim.entry, { v: 1, type: 'card.answer', id, choice: 'auto' })], ['the review tab', (sim) => sim.page({ type: 'answer', key: planKey(PLAN), choice: 'auto' })]]) {
+    hookTest(`where the CLI's own first option is ${variant}, ${from} sends that mode at once, with no question`, async () => {
+      const sim = await setup({ planAuto: () => variant });
+      const id = await sim.request(PLAN);
+      assert.equal(sim.card().autoMode, variant);
+      await sim.review.reopen(sim.entry);
+      await sim.page({ type: 'ready' });
+      assert.equal(sim.last().autoMode, variant);
+      host.state.messages.length = 0;
+      await send(sim, id);
+      await settle();
+      assert.equal(host.state.messages.length, 0);
+      assert.equal(sim.decision(id).updatedPermissions[0].mode, mode);
+    });
+  }
+}
+
+hookTest('two clicks on a plan option that asks nothing write one decision', async () => {
   const sim = await setup();
+  const id = await sim.request(PLAN);
+  const first = sim.cards.answer(sim.entry, { id, choice: 'auto' });
+  await sim.cards.answer(sim.entry, { id, choice: 'approve' });
+  await first;
+  assert.equal(sim.decision(id).updatedPermissions[0].mode, 'auto');
+});
+
+hookTest('bypass is asked first, by the host, in a notification: declined, card.answer auto writes 0 decision files, whatever the page adds', async () => {
+  const sim = await setup({ planAuto: () => 'bypassPermissions' });
   sim.id = await sim.request(PLAN);
   host.state.messages.length = 0;
-  await sim.router.dispatch(sim.entry, { v: 1, type: 'card.answer', id: sim.id, choice: 'auto' });
+  await sim.router.dispatch(sim.entry, { v: 1, type: 'card.answer', id: sim.id, choice: 'auto', confirmed: true });
   await settle();
   assert.equal(decisionFiles(sim), 0);
   assert.equal(host.state.messages.length, 1);
-  assert.match(host.state.messages[0].message, /^Approve the plan and switch this session to Auto\?/);
-  assert.deepEqual(host.state.messages[0].items, ['Approve']);
+  const [asked] = host.state.messages;
+  assert.ok(asked.message.startsWith('Approve the plan and switch this session to Bypass permissions?'), asked.message);
+  assert.deepEqual([asked.items, asked.modal], [['Approve'], false]);
   assert.equal(sim.card().state, 'pending', 'the card is drawn again, its buttons on');
   await sim.review.reopen(sim.entry);
   await sim.page({ type: 'ready' });
@@ -161,10 +188,34 @@ hookTest('auto mode is asked first, by the host: declined, card.answer auto writ
   await settle();
   assert.equal(decisionFiles(sim), 0);
   assert.equal(sim.last().status, 'pending');
+  host.state.answers.push('Approve');
+  await sim.page({ type: 'answer', key: planKey(PLAN), choice: 'auto' });
+  assert.equal(sim.decision(sim.id).updatedPermissions[0].mode, 'bypassPermissions');
 });
 
-hookTest('a second click while the question stands asks once, and a card that was resolved meanwhile writes nothing', async () => {
-  const sim = await setup();
+hookTest('a bypass question nobody answers in time writes 0 decision files', async () => {
+  const sim = await setup({ planAuto: () => 'bypassPermissions' });
+  sim.id = await sim.request(PLAN);
+  const window = require('vscode').window;
+  const show = window.showWarningMessage;
+  const { CONFIRM_TIMEOUT_MS } = require('../../src/vscode/notify');
+  window.showWarningMessage = () => new Promise(() => {});
+  // The question's 60 s pass at once; the other timers of the cards stay unfired.
+  sim.cards.life.setTimeout = (fn, ms) => {
+    if (ms === CONFIRM_TIMEOUT_MS) setImmediate(fn);
+    return {};
+  };
+  try {
+    await sim.cards.answer(sim.entry, { id: sim.id, choice: 'auto' });
+    assert.equal(decisionFiles(sim), 0);
+    assert.equal(sim.card().state, 'pending');
+  } finally {
+    window.showWarningMessage = show;
+  }
+});
+
+hookTest('a second click while the bypass question stands asks once, and a card that was resolved meanwhile writes nothing', async () => {
+  const sim = await setup({ planAuto: () => 'bypassPermissions' });
   sim.id = await sim.request(PLAN);
   const window = require('vscode').window;
   const show = window.showWarningMessage;
@@ -185,22 +236,6 @@ hookTest('a second click while the question stands asks once, and a card that wa
     window.showWarningMessage = show;
   }
 });
-
-for (const [variant, label, mode] of [['acceptEdits', 'Edit freely', 'acceptEdits'], ['bypassPermissions', 'Bypass permissions', 'bypassPermissions']]) {
-  hookTest(`where the CLI's own first option is ${variant}, the card says so and sends that mode`, async () => {
-    const sim = await setup({ planAuto: () => variant });
-    const id = await sim.request(PLAN);
-    assert.equal(sim.card().autoMode, variant);
-    await sim.review.reopen(sim.entry);
-    await sim.page({ type: 'ready' });
-    assert.equal(sim.last().autoMode, variant);
-    host.state.messages.length = 0;
-    host.state.answers.push('Approve');
-    await sim.page({ type: 'answer', key: planKey(PLAN), choice: 'auto' });
-    assert.ok(host.state.messages[0].message.startsWith(`Approve the plan and switch this session to ${label}?`), host.state.messages[0].message);
-    assert.equal(sim.decision(id).updatedPermissions[0].mode, mode);
-  });
-}
 
 hookTest('a mode that changed since the card was drawn redraws the card and writes nothing', async () => {
   let variant = 'auto';

@@ -39,25 +39,23 @@ const ranInBypass = (records) => records.some((r) => r.permissionMode === BYPASS
 
 /**
  * The one step Shift+Tab may take now, or why none: `{ ok: true, next, needsConfirm }` or `{ ok: false, reason }` with `unknown` (the mode is not
- * known: nothing is pressed), `far` (`target` is not the next mode: modes change one step at a time), `same` or `bypass` (the step needs the user's
- * confirmation: it lands on Bypass, or it leaves Plan, whose next mode is Bypass in a session that allows it, which the outside cannot see).
- * Nothing is ever pressed twice from one reading: after a press the mode is unknown until a prompt shows it. O(modes).
+ * known: nothing is pressed), `far` (`target` is not the next mode: modes change one step at a time) or `same`. `needsConfirm`: the step can end
+ * in Bypass, so the host asks first: it lands on Bypass, or it leaves Plan, whose next mode is Bypass in a session that allows it, which the
+ * outside cannot see. Nothing is ever pressed twice from one reading: after a press the mode is unknown until a prompt shows it. O(modes).
  */
-function modeStep({ modes, current, target, confirmed = false }) {
+function modeStep({ modes, current, target }) {
   const at = modes.indexOf(current);
   if (at < 0) return { ok: false, reason: 'unknown' };
   const next = modes[(at + 1) % modes.length];
   if (target === current) return { ok: false, reason: 'same' };
   if (target !== next) return { ok: false, reason: 'far', next };
-  const needsConfirm = next === BYPASS || current === 'plan';
-  if (needsConfirm && !confirmed) return { ok: false, reason: 'bypass', next };
-  return { ok: true, next, needsConfirm };
+  return { ok: true, next, needsConfirm: next === BYPASS || current === 'plan' };
 }
 
-/** What the page needs to offer the step: `{ modeNext, modeNeedsConfirm }`, with no next while the mode is unknown. */
+/** What the page needs to offer the step: `{ modeNext }`, null while the mode is unknown. */
 function modeOffer(modes, current) {
-  const step = modeStep({ modes, current, target: modes[(modes.indexOf(current) + 1) % modes.length] || '', confirmed: true });
-  return step.ok ? { modeNext: step.next, modeNeedsConfirm: step.needsConfirm } : { modeNext: null, modeNeedsConfirm: false };
+  const step = modeStep({ modes, current, target: modes[(modes.indexOf(current) + 1) % modes.length] || '' });
+  return { modeNext: step.ok ? step.next : null };
 }
 
 /**

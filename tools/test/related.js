@@ -66,7 +66,7 @@ const SUITE_RULES = [
   [/inline|action|menu|dragdrop|batch/, ['inline-actions']],
   [/idle|heartbeat/, ['panel-idle']],
   [/load|boot/, ['panel-loads']],
-  [/dialog|composer/, ['dialog']],
+  [/composer|mode-screen/, ['panel-mode']],
   [/extension|heartbeat|^panel\.js$/, ['reload']],
 ];
 
@@ -154,7 +154,6 @@ function pagesFor(file, pages) {
 function suitesFor(file, root, read) {
   const suite = /^test\/e2e\/suite\/(.+)\.e2e\.js$/.exec(file);
   if (suite) return { own: [suite[1]] };
-  if (file.startsWith('test/e2e/dialog-suite/')) return { own: ['dialog'] };
   if (file === 'test/e2e/reload-check.js') return { own: ['reload'] };
   if (file.startsWith('test/e2e/fixtures/')) return { own: ['all'] };
   if (file.startsWith('test/')) {
@@ -276,7 +275,7 @@ function runTests(unit, page) {
 }
 
 function runEndToEnd(names) {
-  const chosen = names === 'all' ? '' : names.map((n) => (n === 'reload' || n === 'dialog' ? n : `${n}.e2e`)).join(',');
+  const chosen = names === 'all' ? '' : names.map((n) => (n === 'reload' ? n : `${n}.e2e`)).join(',');
   const only = process.env.FAMILIAR_E2E_ONLY || chosen;
   if (names !== 'all' && !only) return true;
   return node(['esbuild.js', '--production']) && node(['test/e2e/run.js'], { FAMILIAR_E2E_ONLY: only });

@@ -771,3 +771,17 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 **Decision.** `familiar.cards.keyAnswers` and `familiar.cards.terminalSessions` have `"default": true` in 2.0.0, as in D-9c. This supersedes the earlier plan to ship them off.
 
 **Condition.** A release with `keyAnswers` on needs the owner's written approval in `docs/security/key-route-release-approval.md` (conditions in D-9c); only the owner writes that file, and `tools/release/key-route-approval.js` fails the release preflight without it.
+
+## D-mode-ask. A mode change asks only where it can end in Bypass, and never in a modal dialog (2027-01-01, owner)
+
+**Decision.** Supersedes decision #25 and contract rule FC-CMP-16 ("a modal dialog of the host" for every mode step) and point (2) of D-10 (every mode step is confirmed). A question is asked only when the switch can end in Bypass: the target is Bypass; or, where the screen cannot be read, the one blind step leaves Plan, whose next mode may be Bypass. A plan approval asks only for **Approve, bypass permissions**. The question is the notification of every other question (`notify.confirm`): the host asks it, and 60 s without an answer is no. `notify.js` has no `modal` option any more, and `test/vscode/batch2.test.js` refuses `modal: true` anywhere in `src/vscode`. The mode menu lists Bypass last (display only: the CLI's Shift+Tab cycle, `MODES`, is unchanged).
+
+**Why.** Owner, 2027-01-01: a system dialog when switching to Plan mode is wrong; confirmation is for Bypass permissions only.
+
+**What the page can now trigger without a question of the host.** In a live session that is not open elsewhere: a switch to Ask first, Edit freely, Plan only or Auto (a walk the screen verifies, or one blind step that does not leave Plan), and the plan approvals that switch to Auto or to Edit freely. A script that took over the page could therefore loosen a session as far as Auto.
+
+**What it cannot.** Switch to Bypass, or step blind out of Plan, or approve a plan into Bypass: those need the click on the host's notification, which nothing the page sends stands for. Press into a session that waits for an answer, does not run or is open elsewhere. Pass a looser mode while a turn runs (the turn is read fresh before the walk). Start a second change while one is under way, or press twice from one reading.
+
+**Accepted limit.** In a session that has Bypass, the CLI's cycle leads through Bypass, for example from Plan to Auto. No turn runs during such a walk, but a walk that stops half-way (a lost screen, a prompt that appears) can leave the session in Bypass without a question; the footer then shows Bypass or "Mode unknown".
+
+**Undo.** `git revert` the commit "Ask about the permission mode only where it can end in Bypass".

@@ -112,18 +112,16 @@ test('a changed file no test relates to is reported', () => {
 test('test files, harness and fixtures', () => {
   assert.deepEqual(pick(['test/core/trash.test.js']).unit, ['test/core/trash.test.js']);
   assert.deepEqual(pick(['test/e2e/suite/states.e2e.js']).e2e, ['states']);
-  assert.deepEqual(pick(['test/e2e/dialog-suite/panel-mode-dialog.e2e.js']).e2e, ['dialog']);
   assert.equal(pick(['test/e2e/run.js']).e2e, 'all');
   assert.ok(pick(['test/page/browser.js']).page.length > 100);
   assert.ok(pick(['test/fixtures/digest/schema.json']).unit.some((file) => file.startsWith('test/core/digest')));
 });
 
-test('end-to-end window selection accepts reload and dialog in a list', () => {
-  assert.deepEqual(windowsOf(undefined), { suite: true, reload: true, dialog: true });
-  assert.deepEqual(windowsOf('reload'), { suite: false, reload: true, dialog: false });
-  assert.deepEqual(windowsOf('states.e2e,reload'), { suite: true, reload: true, dialog: false });
-  assert.deepEqual(windowsOf('panel-smoke.e2e,dialog'), { suite: true, reload: false, dialog: true });
-  assert.deepEqual(windowsOf('states'), { suite: true, reload: false, dialog: false });
+test('end-to-end window selection accepts reload in a list', () => {
+  assert.deepEqual(windowsOf(undefined), { suite: true, reload: true });
+  assert.deepEqual(windowsOf('reload'), { suite: false, reload: true });
+  assert.deepEqual(windowsOf('states.e2e,reload'), { suite: true, reload: true });
+  assert.deepEqual(windowsOf('states'), { suite: true, reload: false });
 });
 
 /** A scratch repository: tags v1.0.0, v1.2.0 and v1.10.0 behind HEAD, v2.0.0 on HEAD. */

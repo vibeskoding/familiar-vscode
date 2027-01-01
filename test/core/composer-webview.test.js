@@ -755,13 +755,13 @@ test('Shift+Tab takes the one next step, with no confirmation when none is neede
   assert.equal(t.posted('composer.mode').length, 0);
 });
 
-test('the page never asks for a confirmation and never sends one: a step posts only the mode (the extension asks the user, every time)', () => {
+test('the page never asks for a confirmation and never sends one: a step posts only the mode (where a question is due, the extension asks it)', () => {
   const t = load();
-  live(t, { mode: 'plan', modeNext: 'auto', modeNeedsConfirm: true });
+  live(t, { mode: 'plan', modeNext: 'auto' });
   t.key('Tab', { shiftKey: true });
   assert.deepEqual(t.posted('composer.mode'), [{ mode: 'auto', type: 'composer.mode' }]);
   assert.equal(t.el('pop').hidden, true, 'no question in the page');
-  t.host(SESSION({ mode: 'acceptEdits', modeNext: 'bypassPermissions', modeNeedsConfirm: true, modes: ['default', 'acceptEdits', 'bypassPermissions', 'auto'] }));
+  t.host(SESSION({ mode: 'acceptEdits', modeNext: 'bypassPermissions', modes: ['default', 'acceptEdits', 'bypassPermissions', 'auto'] }));
   t.el('mode').emit('click');
   const bypass = t.el('pop').querySelectorAll('[role="option"]').find((r) => r.children[1].textContent === 'Bypass');
   assert.equal(bypass.dataset.tone, 'danger');
@@ -1679,13 +1679,64 @@ test('where the screen can be read every mode of the session is offered; a waiti
   const rows = () => t.el('pop').querySelectorAll('[role="option"]');
   assert.deepEqual(rows().map((r) => r.attrs['aria-disabled']), ['false', 'false', 'false', 'false', 'false']);
   assert.equal(rows()[2].children[2].textContent, 'Plans first; may still act without asking');
-  assert.deepEqual(rows().map((r) => r.attrs['aria-checked']), ['false', 'false', 'false', 'true', 'false']);
+  assert.deepEqual(rows().map((r) => r.attrs['aria-checked']), ['false', 'false', 'false', 'false', 'true']);
   rows()[0].emit('click');
   assert.deepEqual(t.posted('composer.mode'), [{ mode: 'default', type: 'composer.mode' }]);
   t.host(SESSION({ mode: 'default', modes: ['default', 'acceptEdits', 'plan', 'auto'], modeAny: true, waiting: true }));
   t.el('mode').emit('click');
   assert.deepEqual(rows().map((r) => r.children[2].textContent), ['Asks before edits and commands', 'Answer the waiting prompt first', 'Answer the waiting prompt first', 'Answer the waiting prompt first', 'Only in a session started with Bypass']);
 });
+
+const WITH_BYPASS = ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto'];
+const MENU_ORDER = ['Ask first', 'Edit freely', 'Plan only', 'Auto', 'Bypass'];
+const modeRowsOf = (t) => t.el('pop').querySelectorAll('[role="option"]');
+const modeTitles = (rows) => rows.map((r) => r.children[1].textContent);
+const lines = (rows) => rows.map((r) => r.children[2].textContent);
+
+for (const [what, modes] of [['a session with Bypass', WITH_BYPASS], ['a session without it', ['default', 'acceptEdits', 'plan', 'auto']]]) {
+  test(`the mode menu of ${what} lists Bypass last, and the check and the highlighted row follow that order`, () => {
+    const t = load();
+    live(t, { mode: 'auto', modes, modeNext: 'default', modeAny: true });
+    t.el('mode').emit('click');
+    const rows = modeRowsOf(t);
+    assert.deepEqual(modeTitles(rows), MENU_ORDER);
+    assert.deepEqual(rows.map((r) => r.attrs['aria-checked']), ['false', 'false', 'false', 'true', 'false']);
+    assert.deepEqual(rows.map((r) => r.attrs['aria-selected']), ['false', 'false', 'false', 'true', 'false']);
+  });
+}
+
+test('in a session that is not running every mode but the current one is off and says why, never one step at a time; Shift+Tab is left to the browser', () => {
+  const t = load();
+  t.host(SESSION({ live: false, mode: 'bypassPermissions', modes: WITH_BYPASS, modeNext: 'auto', modeAny: false }));
+  t.el('mode').emit('click');
+  const rows = modeRowsOf(t);
+  assert.deepEqual(modeTitles(rows), MENU_ORDER);
+  assert.deepEqual(rows.map((r) => r.attrs['aria-disabled']), ['true', 'true', 'true', 'true', 'false']);
+  assert.deepEqual(lines(rows).slice(0, 4), Array(4).fill('Only while the session runs'));
+  for (const row of rows.slice(0, 4)) row.emit('click');
+  assert.equal(t.key('Tab', { shiftKey: true }).defaultPrevented, false);
+  assert.equal(t.posted('composer.mode').length, 0);
+});
+
+test('a chat that has not started has no running session: its modes say the same, and a session without Bypass says so on that row', () => {
+  const t = load();
+  t.host(SESSION({ live: false, draft: true, mode: 'default', modeNext: 'acceptEdits' }));
+  t.el('mode').emit('click');
+  assert.deepEqual(lines(modeRowsOf(t)), ['Asks before edits and commands', ...Array(3).fill('Only while the session runs'), 'Only in a session started with Bypass']);
+});
+
+for (const [holder, client] of [['a terminal', 'a terminal'], [null, 'another program']]) {
+  test(`in a session open in ${client} every mode but the current one is off and says where it is open, also where the screen could be read`, () => {
+    const t = load();
+    t.host(SESSION({ readOnly: true, holder, mode: 'default', modes: WITH_BYPASS, modeNext: 'acceptEdits', modeAny: true }));
+    t.el('mode').emit('click');
+    const rows = modeRowsOf(t);
+    assert.deepEqual(rows.map((r) => r.attrs['aria-disabled']), ['false', 'true', 'true', 'true', 'true']);
+    assert.deepEqual(lines(rows).slice(1), Array(4).fill(`Open in ${client}. You can read it here.`));
+    assert.equal(t.key('Tab', { shiftKey: true }).defaultPrevented, false);
+    assert.equal(t.posted('composer.mode').length, 0);
+  });
+}
 
 // ---------- the queue: send now (Ctrl+Enter) and take back (Up from the first line) ----------
 

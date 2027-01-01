@@ -189,7 +189,7 @@ test('the Stop button keeps its name and announces Esc; Esc in the box still sto
   await browser.load(page);
   await page.waitFor("document.getElementById('cmp-box') && window.familiarComposerLogic", { what: 'the composer' });
   try {
-    await page.post({ type: 'composer.session', live: true, working: true, readOnly: false, holder: null, mode: 'default', modes: ['default', 'plan'], modePending: false, modeNext: 'plan', modeNeedsConfirm: false, model: 'claude-opus-5-5', effort: 'medium', tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' });
+    await page.post({ type: 'composer.session', live: true, working: true, readOnly: false, holder: null, mode: 'default', modes: ['default', 'plan'], modePending: false, modeNext: 'plan', model: 'claude-opus-5-5', effort: 'medium', tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' });
     await page.frames();
     const stop = JSON.parse(await page.evaluate(`JSON.stringify((() => { const b = document.getElementById('cmp-stop'); return { hidden: b.hidden, name: b.getAttribute('aria-label'), keys: b.getAttribute('aria-keyshortcuts'), kbd: document.querySelectorAll('kbd').length, text: b.textContent.trim() }; })())`));
     assert.equal(stop.hidden, false);

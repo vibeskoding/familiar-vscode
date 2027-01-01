@@ -47,7 +47,7 @@
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;
 
-  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, compacting: false, compactQueued: false, compactWindow: null, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
+  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, model: null, effort: null, tokens: null, compacting: false, compactQueued: false, compactWindow: null, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
   let chips = [];
   /** The editor context the host last described: `{ file, selection, key }` or null; `dropped` holds the parts of it the user left out (cleared when the key changes). */
   let context = null;
@@ -1139,10 +1139,18 @@
   const MODE_ICONS = Object.freeze({ default: 'question', acceptEdits: 'edit', plan: 'checklist', auto: 'play', bypassPermissions: 'shield-off' });
   const BYPASS = 'bypassPermissions';
 
+  /** Why no mode of this session can be changed now, or '': it is open elsewhere, or it does not run (a chat not started yet does not either). */
+  function modesOff() {
+    if (session.readOnly) return t('cmp.readonly', { client: session.holder || t('cmp.readonly.unknown') });
+    return session.live ? '' : t('cmp.mode.off');
+  }
+
   /** Why `mode` cannot be picked now, or ''. Where the host reads the screen (`modeAny`) every mode the session has can be picked; else only the next one. */
   function modeBlocked(mode) {
     if (mode === session.mode) return '';
     if (!session.modes.includes(mode)) return t('cmp.mode.bypass.off');
+    const off = modesOff();
+    if (off) return off;
     if (session.waiting === true) return t('cmp.mode.waiting');
     if (session.modeAny) return '';
     if (session.modePending) return t('mode.locked');
@@ -1171,8 +1179,8 @@
     return node;
   }
 
-  /** Every mode; Bypass is listed where the session has it, else it says why not. */
-  const allModes = () => (session.modes.includes(BYPASS) ? session.modes : [...session.modes, BYPASS]);
+  /** Every mode in the menu's order: the session's, then Bypass, always last; where the session does not have it, its row says why not. */
+  const allModes = () => [...session.modes.filter((mode) => mode !== BYPASS), BYPASS];
   const modeRows = () => allModes().map(modeRow);
 
   /** The mode menu, above its footer button. `keep` redraws in place and keeps the highlighted row. */
@@ -1188,9 +1196,8 @@
     keepActive(before, at >= 0 ? at : firstShown());
   }
 
-  /** One step to the next mode. The extension asks the user to confirm every step; the page sends no confirmation. */
+  /** A change of the permission mode. The page only names the mode: where a question is due (Bypass) the extension asks it. */
   function stepMode(mode) {
-    // The host asks the user, every time; the page only names the step.
     post('composer.mode', { mode });
     closePop(true);
   }
@@ -2076,7 +2083,7 @@
       if (action === 'arm') leaveNext = true;
       // While the turn runs a held or composing Esc does nothing else in the box either.
       else if (session.working) event.preventDefault();
-    } else if (event.key === 'Tab' && event.shiftKey && !leave && session.modeNext && !session.modePending) {
+    } else if (event.key === 'Tab' && event.shiftKey && !leave && session.modeNext && !session.modePending && !modesOff()) {
       // Only when one step is possible, and not right after Esc (which hands the key back to the browser): otherwise the key keeps its usual job of moving focus back.
       event.preventDefault();
       stepMode(session.modeNext);

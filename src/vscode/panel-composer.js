@@ -1385,62 +1385,66 @@ class PanelComposer {
     return typeof this.input.modeScreenSupported === 'function' && this.input.modeScreenSupported();
   }
 
-  /** What a step to `next` does, in the words of the question the host asks. */
-  modeEffect(current, next) {
-    if (next === 'bypassPermissions') return copy('cmp.mode.bypass.effect');
-    return current === 'plan' ? copy('cmp.mode.confirm.text') : copy(`mode.${next}.hint`);
-  }
-
-  /** The HOST's question (a modal dialog the page cannot answer; nothing the page sends can stand for the answer). */
-  confirmMode(mode, effect) {
-    return this.confirmModal(copy('cmp.mode.modal', { mode: copy(`mode.${mode}`) }), effect, copy('cmp.mode.modal.button'));
-  }
-
-  /** The one modal question of the panel, for a step that loosens the permission mode: a mode step here, a plan approval of the cards. */
-  confirmModal(question, effect, button) {
-    return notify.confirm(question, effect, button, { life: this.life, modal: true });
+  /**
+   * The HOST's question before a step that can end in Bypass: a notification the page cannot answer (nothing it sends can stand for the answer).
+   * `mode` is where the step is meant to go; where that is not Bypass, the step leaves Plan blind and the next mode may be Bypass.
+   */
+  confirmMode(mode) {
+    const effect = copy(mode === 'bypassPermissions' ? 'cmp.mode.bypass.effect' : 'cmp.mode.confirm.text');
+    return notify.confirm(copy('cmp.mode.ask', { mode: copy(`mode.${mode}`) }), effect, copy('cmp.mode.ask.button'), { life: this.life });
   }
 
   /**
-   * A change of the permission mode, only after the HOST asked the user. Where the session's screen can be read, any mode: the screen says where
-   * Shift+Tab is before the first press and after each one (core/mode-screen.js). Elsewhere one step from the mode the transcript showed.
+   * A change of the permission mode, at once; only a step that can end in Bypass is asked by the HOST first. Where the session's screen can be
+   * read, any mode: the screen says where Shift+Tab is before the first press and after each one (core/mode-screen.js). Elsewhere one step from
+   * the mode the transcript showed. One change at a time: the claim is taken before the first await, so a second click starts no second one.
    */
   async setMode(entry, msg) {
     const sessionId = entry.state.sessionId;
     const composer = this.state(entry);
     const facts = composer.facts;
     if (!sessionId || !this.active || !facts || !facts.live) return this.note(entry, 'cmp.note.noLive');
-    if (composer.stepping) return this.note(entry, 'cmp.note.mode.pending');
+    // As for Send: a page with a stale state must not press into a conversation that is open elsewhere.
+    if (facts.readOnly) return this.note(entry, 'cmp.readonly', 'info', { client: facts.holder || copy('cmp.readonly.unknown') });
+    if (composer.stepping) return this.note(entry, 'mode.locked', 'info');
     if (!this.screenModes()) return this.stepMode(entry, sessionId, facts, msg.mode);
     composer.stepping = true;
     let from;
     try {
       from = await this.input.screenMode(sessionId);
       if (this.disposed || entry.disposed) return undefined;
-      if (from) return await this.switchMode(entry, sessionId, facts, from, msg.mode);
+      if (from) return await this.switchMode(entry, sessionId, from, msg.mode);
     } finally {
       composer.stepping = false;
     }
     return this.stepMode(entry, sessionId, facts, msg.mode);
   }
 
-  async switchMode(entry, sessionId, facts, from, target) {
+  /**
+   * The looser mode a walk from `start` to `target` would pass while a turn runs, which would let the turn run tools the user did not allow; else
+   * undefined. The turn is read fresh: no question delays the walk, so the footer's last reading may be from before the turn started. O(modes).
+   */
+  async looserWhileWorking(entry, start, target) {
+    const through = modeScreen.looserOnTheWay(start, target);
+    if (!through) return undefined;
+    await this.refresh(entry, { maxAgeMs: 0 });
+    return this.state(entry).facts.working ? through : undefined;
+  }
+
+  async switchMode(entry, sessionId, from, target) {
     if (from === 'bypassPermissions') await this.rememberBypass(sessionId);
     if (from === target) {
       await this.setPress(sessionId, this.clock(), from);
       return this.refresh(entry);
     }
-    // While a turn runs, passing through a looser mode would let it run tools the user did not allow.
-    const refusal = (start) => (this.state(entry).facts.working ? modeScreen.looserOnTheWay(start, target) : undefined);
-    const noteWorking = (through) => this.note(entry, 'cmp.note.mode.working', 'info', { mode: copy(`mode.${through}`) });
-    if (refusal(from)) return noteWorking(refusal(from));
-    if (!(await this.confirmMode(target, this.modeEffect(from, target)))) return undefined;
+    if (target === 'bypassPermissions' && !(await this.confirmMode(target))) return undefined;
     if (this.disposed || entry.disposed) return undefined;
     const read = () => this.input.screenMode(sessionId);
     const press = () => this.input.pressMode(sessionId);
-    // The question may have stood for a while: the screen and the turn are looked at again.
+    // A question may have stood for a while: the screen is looked at again, and the turn with it.
     const start = (await read()) || from;
-    if (refusal(start)) return noteWorking(refusal(start));
+    const through = await this.looserWhileWorking(entry, start, target);
+    if (through) return this.note(entry, 'cmp.note.mode.working', 'info', { mode: copy(`mode.${through}`) });
     await this.setPress(sessionId, this.clock());
     this.refresh(entry).catch(NOOP);
     const { result, mode } = await modeScreen.walkTo({ from: start, target, read, press });
@@ -1462,19 +1466,19 @@ class PanelComposer {
   async stepMode(entry, sessionId, facts, target) {
     const composer = this.state(entry);
     if (this.pressed(sessionId) !== undefined) return this.note(entry, 'cmp.note.mode.pending');
-    const step = session.modeStep({ modes: facts.modes, current: facts.mode, target, confirmed: true });
+    const step = session.modeStep({ modes: facts.modes, current: facts.mode, target });
     if (!step.ok) return this.note(entry, MODE_REFUSED_NOTE[step.reason]);
     composer.stepping = true;
     try {
-      return await this.pressOnce(entry, sessionId, facts, step.next);
+      return await this.pressOnce(entry, sessionId, facts, step);
     } finally {
       composer.stepping = false;
     }
   }
 
-  async pressOnce(entry, sessionId, facts, next) {
-    if (!(await this.confirmMode(next, this.modeEffect(facts.mode, next)))) return undefined;
-    // The facts are read again by every refresh while the question stands: what matters is that the session is still in the mode it was asked from.
+  async pressOnce(entry, sessionId, facts, { next, needsConfirm }) {
+    if (needsConfirm && !(await this.confirmMode(next))) return undefined;
+    // The facts are read again by every refresh while a question stands: what matters is that the session is still in the mode it was asked from.
     const now = this.state(entry).facts;
     if (this.disposed || entry.disposed || !now || !now.live || now.mode !== facts.mode) return this.note(entry, 'cmp.note.mode.unknown');
     await this.setPress(sessionId, this.clock());
@@ -1733,7 +1737,7 @@ class PanelComposer {
     this.refresh(entry).catch(NOOP);
   }
 
-  /** Clear: a new session, so the user is asked first, in a notification (only a mode step is a modal dialog, decision #25); the tab follows the new transcript. */
+  /** Clear: a new session, so the user is asked first, in a notification; the tab follows the new transcript. */
   async clearSession(entry) {
     if (!(await notify.confirm(copy('menu.clear.ask'), copy('menu.clear.detail'), copy('menu.clear.button'), { life: this.life }))) return;
     await this.runCommand(entry, 'clear');

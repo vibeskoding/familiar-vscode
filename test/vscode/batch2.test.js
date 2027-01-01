@@ -1039,17 +1039,11 @@ test('the guard recognises "modal: true" in its spellings and not unrelated text
   for (const no of ['{ modal: false }', 'modal: trueish', 'modality: true', 'const modal = true', '// no modal at all', 'modal: !x']) assert.doesNotMatch(no, MODAL_TRUE);
 });
 
-// Decision #25 (FC-CMP-16): the chat panel's mode steps are confirmed in a modal dialog of the host. `notify.js` builds it and `panel-composer.js` asks for it; nothing else may.
-const MODAL_ALLOWED = ['src/vscode/notify.js', 'src/vscode/panel-composer.js'];
-
-test('only the mode step of the chat panel asks for a modal dialog (decision #25)', () => {
+// D-mode-ask (2027-01-01): no question of the product is a modal dialog, the mode changes of the chat panel included.
+test('nothing in src/vscode asks for a modal dialog', () => {
   const files = sourceFiles(path.join(REPO, 'src', 'vscode'));
   assert.ok(files.length >= 15, `${files.length} source files found`);
-  const offenders = files.filter((f) => MODAL_TRUE.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(REPO, f).split(path.sep).join('/'));
-  assert.deepEqual(offenders.filter((f) => !MODAL_ALLOWED.includes(f)), []);
-  assert.equal(fs.readFileSync(path.join(REPO, 'src/vscode/panel-composer.js'), 'utf8').match(/modal\s*:\s*true/g).length, 1, 'one call asks for a modal');
-  // A plan approval that loosens the mode is a mode step too: the cards ask through that same call.
-  assert.match(fs.readFileSync(path.join(REPO, 'src/vscode/panel.js'), 'utf8'), /confirm: \(question, effect, button\) => this\.composer\.confirmModal\(question, effect, button\)/);
+  assert.deepEqual(files.filter((f) => MODAL_TRUE.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(REPO, f).split(path.sep).join('/')), []);
 });
 
 
